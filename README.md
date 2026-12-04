@@ -1,9 +1,6 @@
 # RayTuned for Windows
 
-A desktop tuning program for Subarus, written fresh in C# (.NET 8, WPF). It doesn't use the web app's code. It carries
-over only the proven facts: ROM layouts, checksums, the stock ROM list and the RayTune signature format, so tunes from
-the web app and the phone app open here too.
-
+A desktop tuning program for Subarus, written fresh in C# (.NET 8, WPF). 
 ## Stages
 1. **Tune editor**: done.
    - Open a ROM, and the matching definition is picked from your folders (EcuFlash or RomRaider).
