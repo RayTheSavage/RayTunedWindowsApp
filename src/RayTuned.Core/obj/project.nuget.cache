@@ -1,8 +1,13 @@
 {
   "version": 2,
-  "dgSpecHash": "0XJbJ0nJEPY=",
+  "dgSpecHash": "Cz9rLZQHsiY=",
   "success": true,
   "projectFilePath": "C:\\Users\\Raymond\\Documents\\RayTunedwindowsapp\\src\\RayTuned.Core\\RayTuned.Core.csproj",
-  "expectedPackageFiles": [],
+  "expectedPackageFiles": [
+    "C:\\Users\\Raymond\\.nuget\\packages\\microsoft.net.illink.tasks\\8.0.34\\microsoft.net.illink.tasks.8.0.34.nupkg.sha512",
+    "C:\\Users\\Raymond\\.nuget\\packages\\microsoft.netcore.app.runtime.win-x86\\8.0.34\\microsoft.netcore.app.runtime.win-x86.8.0.34.nupkg.sha512",
+    "C:\\Users\\Raymond\\.nuget\\packages\\microsoft.windowsdesktop.app.runtime.win-x86\\8.0.34\\microsoft.windowsdesktop.app.runtime.win-x86.8.0.34.nupkg.sha512",
+    "C:\\Users\\Raymond\\.nuget\\packages\\microsoft.aspnetcore.app.runtime.win-x86\\8.0.34\\microsoft.aspnetcore.app.runtime.win-x86.8.0.34.nupkg.sha512"
+  ],
   "logs": []
 }

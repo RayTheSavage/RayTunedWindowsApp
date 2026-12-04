@@ -41,6 +41,7 @@ public static class SubUdsDef
     /// </summary>
     private static readonly Dictionary<string, string> CalIdToStockEcuId = new(StringComparer.OrdinalIgnoreCase)
     {
+        ["LF9G001T"] = "CD29B07207",
         ["LF9G002T"] = "CD29B07207",
     };
 
@@ -64,7 +65,7 @@ public static class SubUdsDef
         return Parse(fs);
     }
 
-    /// <summary>Finds and parses DIT_Logger_SUBUDS.xml under any of <paramref name="folders"/>. Empty on failure.</summary>
+    /// <summary>Finds and parses DIT_Logger_SUBUDS.xml under any of <paramref name="folders"/>, falling back to the embedded copy.</summary>
     public static List<SubUdsParamDef> LoadFromFolders(IEnumerable<string> folders)
     {
         foreach (var folder in folders)
@@ -75,7 +76,20 @@ public static class SubUdsDef
             try { return ParseFile(file); }
             catch { /* try the next folder */ }
         }
-        return new List<SubUdsParamDef>();
+        return LoadEmbedded();
+    }
+
+    /// <summary>Loads the copy of DIT_Logger_SUBUDS.xml embedded in RayTuned.Core.</summary>
+    public static List<SubUdsParamDef> LoadEmbedded()
+    {
+        var asm = typeof(SubUdsDef).Assembly;
+        var name = asm.GetManifestResourceNames()
+            .FirstOrDefault(n => n.EndsWith("DIT_Logger_SUBUDS.xml", StringComparison.OrdinalIgnoreCase));
+        if (name == null) return new List<SubUdsParamDef>();
+        using var stream = asm.GetManifestResourceStream(name);
+        if (stream == null) return new List<SubUdsParamDef>();
+        try { return Parse(stream); }
+        catch { return new List<SubUdsParamDef>(); }
     }
 
     /// <summary>
