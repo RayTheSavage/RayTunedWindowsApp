@@ -100,11 +100,11 @@ public partial class LiveDock : UserControl
         try
         {
             // SUBUDS is keyed by the UDS ECU id (22 F182), read straight from the ECU — present even when the
-            // SSM init reports no ROM id. A Cobb/flashed last-byte bump is handled by ForEcu's prefix match.
+            // SSM init reports no ROM id. A Cobb/flashed ID shift is handled by ForEcu's prefix + CAL ID match.
             var udsId = await SubUds.IdentifyWithRetryAsync(session.Ecu) ?? info.RomId;
             var subuds = udsId == "53494D3031"
                 ? SubUdsDef.SimulatorParams()
-                : SubUdsDef.ForEcu(SubUdsDef.LoadFromFolders(Settings.Current.DefinitionFolders), udsId);
+                : SubUdsDef.ForEcu(SubUdsDef.LoadFromFolders(Settings.Current.DefinitionFolders), udsId, info.CalId);
             bool usingSubuds = subuds.Count > 0;
             var catalog = usingSubuds ? subuds : StandardParams.Available(info.SupportedPids, info.RomId, info.CalId);
             LoggedParams = PickForLogging(catalog, Settings.Current.FastLogging);
@@ -123,7 +123,7 @@ public partial class LiveDock : UserControl
                     // LoadFromFolders does, per folder (exists? SUBUDS file? parse count or exception), so a
                     // failure that only shows in this running process (not a cold start) is pinned down.
                     var hb = new System.Text.StringBuilder();
-                    hb.AppendLine($"SUBUDS decision: udsId={udsId ?? "(null)"}  subudsParams={subuds.Count}  cwd={Environment.CurrentDirectory}");
+                    hb.AppendLine($"SUBUDS decision: udsId={udsId ?? "(null)"}  calId={info.CalId ?? "(null)"}  subudsParams={subuds.Count}  cwd={Environment.CurrentDirectory}");
                     var defFolders = Settings.Current.DefinitionFolders;
                     hb.AppendLine($"DefinitionFolders.Count={defFolders.Count}");
                     foreach (var f in defFolders)

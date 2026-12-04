@@ -35,6 +35,15 @@ public static class SubUdsDef
     /// <summary>The knock corrections a tuner watches live, on by default when the car exposes them.</summary>
     private static readonly HashSet<string> DefaultOnIds = new() { "L04", "L05" };
 
+    /// <summary>
+    /// CAL ID → stock 5-byte ECU ID fallback for Cobb-flashed ROMs whose modified ECU ID
+    /// collides with sibling calibrations in DIT_Logger_SUBUDS.xml.
+    /// </summary>
+    private static readonly Dictionary<string, string> CalIdToStockEcuId = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["LF9G002T"] = "CD29B07207",
+    };
+
     public static List<SubUdsParamDef> Parse(Stream input)
     {
         var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
@@ -146,15 +155,27 @@ public static class SubUdsDef
     }
 
     /// <summary>The parameters <paramref name="defs"/> offer on the ECU whose ID is <paramref name="ecuId"/>.</summary>
-    public static List<LogParam> ForEcu(IEnumerable<SubUdsParamDef> defs, string? ecuId)
+    public static List<LogParam> ForEcu(IEnumerable<SubUdsParamDef> defs, string? ecuId, string? calId = null)
     {
-        if (string.IsNullOrEmpty(ecuId)) return new List<LogParam>();
-        var key = ecuId!.ToUpperInvariant();
+        var keys = new List<string>(2);
+        if (!string.IsNullOrWhiteSpace(ecuId)) keys.Add(ecuId.Trim().ToUpperInvariant());
+        if (!string.IsNullOrWhiteSpace(calId) && CalIdToStockEcuId.TryGetValue(calId.Trim(), out var mapped)
+            && !keys.Contains(mapped))
+            keys.Add(mapped);
+
+        if (keys.Count == 0) return new List<LogParam>();
+
         var result = new List<LogParam>();
         foreach (var d in defs)
         {
-            if (ResolveAddress(d.Addresses, key, out var ad))
-                result.Add(ToParam(d, ad.Address, ad.Length));
+            foreach (var key in keys)
+            {
+                if (ResolveAddress(d.Addresses, key, out var ad))
+                {
+                    result.Add(ToParam(d, ad.Address, ad.Length));
+                    break;
+                }
+            }
         }
         return result;
     }
@@ -164,15 +185,15 @@ public static class SubUdsDef
     /// SSM ROM ID to mark the ROM modified — the last byte alone, or, as seen on a Cobb-flashed LF9G002T car
     /// (stock CD29B072·07 → flashed CD29B070·87), the last byte and part of the one before it. The base
     /// calibration, and so the RAM layout SUBUDS addresses depend on, is unchanged. So after an exact miss,
-    /// match on the longest run of leading bytes (down to a 3-byte floor) that points at a SINGLE address, and
+    /// match on the longest run of leading hex chars (8, then 7, then 6) that points at a SINGLE address, and
     /// refuse to guess when that run spans entries with different addresses (an ambiguous match is worse than none
     /// for a knock monitor). The def already groups IDs that share RAM, so a non-ambiguous near-match is reliable.
     /// </summary>
     private static bool ResolveAddress(IReadOnlyDictionary<string, (long Address, int Length)> addresses, string key, out (long Address, int Length) ad)
     {
         if (addresses.TryGetValue(key, out ad)) return true;
-        // 8 hex chars = first 4 bytes (a pure last-byte bump), then 6 = first 3 bytes (a wider flash marker).
-        foreach (int hexLen in new[] { 8, 6 })
+        // 8 hex chars = first 4 bytes (last-byte bump), 7 = last 1.5 bytes (e.g. CD29B07207 → CD29B07087), 6 = 3-byte floor.
+        foreach (int hexLen in new[] { 8, 7, 6 })
         {
             if (key.Length < hexLen) continue;
             var prefix = key[..hexLen];
