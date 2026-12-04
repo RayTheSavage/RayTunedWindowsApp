@@ -1,0 +1,43 @@
+<UserControl x:Class="RayTuned.App.DtcView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:RayTuned.App">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel MaxWidth="1040" Margin="32,34">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+          <Button x:Name="BtnRead" Content="Read codes" Style="{StaticResource Primary}" Click="Read_Click"/>
+          <Button x:Name="BtnClear" Content="Clear codes" Margin="10,0,0,0" Click="Clear_Click"/>
+        </StackPanel>
+        <TextBlock Text="Trouble codes" Style="{StaticResource H1}"/>
+      </DockPanel>
+      <TextBlock Style="{StaticResource MutedText}" Margin="0,6,0,16" TextWrapping="Wrap"
+                 Text="Reads the car's diagnostic trouble codes (DTCs) — the same ones a scan tool shows — and can clear them and the check-engine light. Stored codes are confirmed faults; pending codes aren't confirmed yet; permanent codes only clear once the fault is actually gone. Connect from the top bar, then Read."/>
+      <TextBlock x:Name="TxtStatus" Style="{StaticResource MutedText}" Margin="0,0,0,14" TextWrapping="Wrap"/>
+
+      <!-- Count banner -->
+      <Border x:Name="Banner" CornerRadius="10" Padding="20,16" Background="{StaticResource Panel2}" BorderThickness="1" BorderBrush="{StaticResource Line}">
+        <TextBlock x:Name="TxtBanner" Text="Not read yet" FontSize="22" FontWeight="Bold" Foreground="{StaticResource Text}"/>
+      </Border>
+
+      <!-- Codes -->
+      <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="18" Margin="0,16,0,24" BorderBrush="{StaticResource Line}" BorderThickness="1">
+        <StackPanel>
+          <TextBlock x:Name="TxtListHeader" Text="Codes" Style="{StaticResource H2}"/>
+          <TextBlock x:Name="TxtEmpty" Text="Nothing read yet. Connect and press Read codes." Style="{StaticResource MutedText}" Margin="0,8,0,0"/>
+          <DataGrid x:Name="CodeGrid" Margin="0,12,0,0" AutoGenerateColumns="False" IsReadOnly="True"
+                    HeadersVisibility="Column" GridLinesVisibility="Horizontal" CanUserAddRows="False"
+                    Background="Transparent" RowBackground="{StaticResource Panel2}" BorderBrush="{StaticResource Line}"
+                    Foreground="{StaticResource Text}" HorizontalGridLinesBrush="{StaticResource Line}"
+                    Visibility="Collapsed" MaxHeight="440">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Code" Binding="{Binding Code}" Width="110" FontWeight="SemiBold"/>
+              <DataGridTextColumn Header="Type" Binding="{Binding KindLabel}" Width="120"/>
+              <DataGridTextColumn Header="What it means" Binding="{Binding Description}" Width="*"/>
+            </DataGrid.Columns>
+          </DataGrid>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

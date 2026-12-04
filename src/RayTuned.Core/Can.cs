@@ -1,0 +1,56 @@
+namespace RayTuned.Core;
+
+/// <summary>One raw CAN bus frame: an 11-bit id (e.g. 0x7E0) and up to 8 data bytes.</summary>
+public sealed class CanFrame
+{
+    public int Id { get; }
+    public byte[] Data { get; }
+
+    public CanFrame(int id, byte[] data)
+    {
+        Id = id;
+        Data = data;
+    }
+
+    public override string ToString() => $"{Id:X3}  {CanBytes.ToHex(Data)}";
+}
+
+/// <summary>Byte helpers for the CAN/UDS/SSM layer (kept apart from <see cref="Bytes"/>, which is ROM-focused).</summary>
+public static class CanBytes
+{
+    /// <summary>Read byte [i] as an unsigned value 0..255.</summary>
+    public static int U(this byte[] b, int i) => b[i] & 0xFF;
+
+    public static string ToHex(byte[] b, string separator = " ") =>
+        string.Join(separator, b.Select(x => (x & 0xFF).ToString("X2")));
+
+    public static byte[] Of(params int[] v)
+    {
+        var b = new byte[v.Length];
+        for (int i = 0; i < v.Length; i++) b[i] = (byte)v[i];
+        return b;
+    }
+}
+
+/// <summary>
+/// Anything that can put CAN frames on the car's bus and read them back. Every cable type (J2534 /
+/// Tactrix OpenPort 2.0, CANable over SLCAN, the test simulator) implements this, so the rest of the app
+/// never cares which cable is plugged in.
+/// </summary>
+public interface ICanTransport
+{
+    string DisplayName { get; }
+
+    /// <summary>When set, every frame/command is reported here for the debug console.</summary>
+    Action<string>? TrafficListener { get; set; }
+
+    Task OpenAsync(int bitrate = 500_000, CancellationToken ct = default);
+    Task CloseAsync();
+    Task SendAsync(CanFrame frame, CancellationToken ct = default);
+
+    /// <summary>Next received frame, or null if nothing arrives within <paramref name="timeoutMs"/>.</summary>
+    Task<CanFrame?> ReceiveAsync(long timeoutMs, CancellationToken ct = default);
+
+    /// <summary>Throw away anything waiting in the receive buffer.</summary>
+    void ClearReceive();
+}

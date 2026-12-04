@@ -1,0 +1,116 @@
+<UserControl x:Class="RayTuned.App.StartView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:RayTuned.App">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel MaxWidth="980" Margin="32,36">
+      <TextBlock Text="What do you want to do?" Style="{StaticResource H1}"/>
+      <TextBlock Text="Pick one. You can drop a ROM file anywhere on this window too." Style="{StaticResource MutedText}" Margin="0,6,0,24"/>
+
+      <UniformGrid Columns="5" Margin="-8,0">
+        <Button Style="{StaticResource Card}" Margin="8" Click="OpenTune_Click">
+          <StackPanel>
+            <TextBlock Text="🔧" FontSize="30"/>
+            <TextBlock Text="Open a tune" Style="{StaticResource H2}" Margin="0,10,0,4"/>
+            <TextBlock TextWrapping="Wrap" Style="{StaticResource MutedText}"
+                       Text="Open a ROM file (stock backup or a RayTune), change tables, and save a new tune."/>
+          </StackPanel>
+        </Button>
+        <Button Style="{StaticResource Card}" Margin="8" Click="LogCar_Click">
+          <StackPanel>
+            <TextBlock Text="📈" FontSize="30"/>
+            <TextBlock Text="Connect my car" Style="{StaticResource H2}" Margin="0,10,0,4"/>
+            <TextBlock TextWrapping="Wrap" Style="{StaticResource MutedText}"
+                       Text="Connect over the Tactrix OpenPort 2.0 (J2534), read the VIN and ROM ID, and back up your ROM."/>
+          </StackPanel>
+        </Button>
+        <Button Style="{StaticResource Card}" Margin="8" Click="ReviewLog_Click">
+          <StackPanel>
+            <TextBlock Text="🔍" FontSize="30"/>
+            <TextBlock Text="Review a log" Style="{StaticResource H2}" Margin="0,10,0,4"/>
+            <TextBlock TextWrapping="Wrap" Style="{StaticResource MutedText}"
+                       Text="Open a saved log for a virtual dyno (estimated power on a pull) and MAF-scaling auto-tune from your fuel data."/>
+          </StackPanel>
+        </Button>
+        <Button Style="{StaticResource Card}" Margin="8" Click="Knock_Click">
+          <StackPanel>
+            <TextBlock Text="⚠️" FontSize="30"/>
+            <TextBlock Text="Knock monitor" Style="{StaticResource H2}" Margin="0,10,0,4"/>
+            <TextBlock TextWrapping="Wrap" Style="{StaticResource MutedText}"
+                       Text="Watch DAM, Feedback Knock Correction and Fine Knock Learning live while you drive, with alerts when timing is pulled."/>
+          </StackPanel>
+        </Button>
+        <Button Style="{StaticResource Card}" Margin="8" Click="Codes_Click">
+          <StackPanel>
+            <TextBlock Text="📋" FontSize="30"/>
+            <TextBlock Text="Trouble codes" Style="{StaticResource H2}" Margin="0,10,0,4"/>
+            <TextBlock TextWrapping="Wrap" Style="{StaticResource MutedText}"
+                       Text="Read stored, pending and permanent diagnostic codes with plain-language descriptions, and clear the check-engine light."/>
+          </StackPanel>
+        </Button>
+      </UniformGrid>
+
+      <Grid Margin="0,28,0,0">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="24"/>
+          <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <Border Background="{StaticResource Panel}" CornerRadius="10" Padding="18" BorderBrush="{StaticResource Line}" BorderThickness="1">
+          <StackPanel>
+            <TextBlock Text="Recent files" Style="{StaticResource H2}"/>
+            <TextBlock x:Name="TxtNoRecent" Text="Nothing yet." Style="{StaticResource MutedText}" Margin="0,8,0,0"/>
+            <ItemsControl x:Name="Recent" Margin="0,8,0,0">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Button Style="{StaticResource Ghost}" HorizontalContentAlignment="Left" HorizontalAlignment="Stretch"
+                          Click="Recent_Click" Tag="{Binding}" ToolTip="{Binding}">
+                    <TextBlock Text="{Binding Converter={x:Static local:FileNameConverter.Instance}}"
+                               TextTrimming="CharacterEllipsis"/>
+                  </Button>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </Border>
+
+        <Border Grid.Column="2" Background="{StaticResource Panel}" CornerRadius="10" Padding="18" BorderBrush="{StaticResource Line}" BorderThickness="1">
+          <StackPanel>
+            <TextBlock Text="Definitions" Style="{StaticResource H2}"/>
+            <TextBlock TextWrapping="Wrap" Style="{StaticResource MutedText}" Margin="0,6,0,10"
+                       Text="A definition tells RayTuned where each table is in the ROM. Download the latest WRX definitions (2015–2026, FA20DIT + FA24DIT) straight from Jengacat's subaru-dit-defs, or add your own folders (EcuFlash or RomRaider .xml). RayTuned picks the right one when you open a ROM. None are built in."/>
+            <ItemsControl x:Name="Folders">
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <DockPanel Margin="0,2">
+                    <Button DockPanel.Dock="Right" Style="{StaticResource Ghost}" Content="Remove" Click="RemoveFolder_Click" Tag="{Binding}"/>
+                    <TextBlock Text="{Binding}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding}"/>
+                  </DockPanel>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock x:Name="TxtDefCount" Style="{StaticResource MutedText}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+            <TextBlock x:Name="TxtDownload" Style="{StaticResource MutedText}" Margin="0,8,0,0" TextWrapping="Wrap" Visibility="Collapsed"/>
+            <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+              <Button x:Name="BtnDownload" Style="{StaticResource Primary}" Content="⬇ Download latest definitions" Click="DownloadDefs_Click"/>
+              <Button Content="Add a folder…" Margin="10,0,0,0" Click="AddFolder_Click"/>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+      </Grid>
+
+      <Border Background="{StaticResource Panel}" CornerRadius="10" Padding="18" Margin="0,24,0,0" BorderBrush="{StaticResource Line}" BorderThickness="1">
+        <StackPanel>
+          <TextBlock Text="Safety rules RayTuned always follows" Style="{StaticResource H2}"/>
+          <TextBlock TextWrapping="Wrap" Style="{StaticResource MutedText}" Margin="0,8,0,0" LineHeight="20">
+            • Factory ROMs and RayTunes edit directly; an unrecognised ROM opens read-only but can be edited with "Edit anyway".<LineBreak/>
+            • Every saved tune keeps what's needed to rebuild the exact factory ROM.<LineBreak/>
+            • Checksums are fixed on every save, and the finished file is checked again before it's written.<LineBreak/>
+            • Writing only happens over the cable, never Bluetooth, and always checks the ECU and the ROM first.
+          </TextBlock>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

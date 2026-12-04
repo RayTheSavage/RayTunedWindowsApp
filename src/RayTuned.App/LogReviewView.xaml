@@ -1,0 +1,116 @@
+<UserControl x:Class="RayTuned.App.LogReviewView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:RayTuned.App">
+  <ScrollViewer x:Name="Scroller" VerticalScrollBarVisibility="Auto">
+    <StackPanel MaxWidth="1040" Margin="32,34">
+      <TextBlock Text="Review a log" Style="{StaticResource H1}"/>
+      <TextBlock Style="{StaticResource MutedText}" Margin="0,6,0,20" TextWrapping="Wrap"
+                 Text="Open a saved log to estimate power on a pull (virtual dyno) and get MAF-scaling corrections from your fuel data. Works best on a clean, single-gear wide-open-throttle pull."/>
+
+      <StackPanel Orientation="Horizontal">
+        <Button x:Name="BtnOpen" Style="{StaticResource Primary}" Content="📂 Open log…" Click="Open_Click"/>
+        <ComboBox x:Name="CmbRecent" Width="420" Margin="12,0,0,0" VerticalContentAlignment="Center"
+                  SelectionChanged="Recent_Changed" ToolTip="Recent logs from this PC"/>
+      </StackPanel>
+      <TextBlock x:Name="TxtStatus" Style="{StaticResource MutedText}" Margin="0,12,0,0" TextWrapping="Wrap"/>
+
+      <!-- Summary + pull picker -->
+      <Border x:Name="SummaryPanel" Background="{StaticResource Panel}" CornerRadius="8" Padding="18" Margin="0,18,0,0"
+              BorderBrush="{StaticResource Line}" BorderThickness="1" Visibility="Collapsed">
+        <StackPanel>
+          <TextBlock x:Name="TxtSummary" TextWrapping="Wrap"/>
+          <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+            <TextBlock Text="Pull:" VerticalAlignment="Center" Style="{StaticResource MutedText}"/>
+            <ComboBox x:Name="CmbPull" Width="360" Margin="8,0,0,0" VerticalContentAlignment="Center" SelectionChanged="Pull_Changed"/>
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Virtual dyno -->
+      <Border x:Name="DynoPanel" Background="{StaticResource Panel}" CornerRadius="8" Padding="18" Margin="0,16,0,0"
+              BorderBrush="{StaticResource Line}" BorderThickness="1" Visibility="Collapsed">
+        <StackPanel>
+          <TextBlock Text="Virtual dyno" Style="{StaticResource H2}"/>
+          <TextBlock Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap"
+                     Text="Power is estimated from how hard the car accelerates and the weight/drag you set below — a trend between tunes, not a chassis dyno."/>
+          <WrapPanel Margin="0,12,0,0">
+            <StackPanel Margin="0,0,20,8">
+              <TextBlock Text="Weight (lb, incl. driver + fuel)" Style="{StaticResource MutedText}"/>
+              <TextBox x:Name="TxtWeight" Width="140" Text="3500" Margin="0,3,0,0" TextChanged="DynoInput_Changed"/>
+            </StackPanel>
+            <StackPanel Margin="0,0,20,8">
+              <TextBlock Text="Drivetrain loss (%)" Style="{StaticResource MutedText}"/>
+              <TextBox x:Name="TxtLoss" Width="90" Text="15" Margin="0,3,0,0" TextChanged="DynoInput_Changed"/>
+            </StackPanel>
+            <StackPanel x:Name="GearInputs" Margin="0,0,20,8">
+              <TextBlock Text="Overall ratio (gear × final)" Style="{StaticResource MutedText}"/>
+              <TextBox x:Name="TxtRatio" Width="110" Text="5.1" Margin="0,3,0,0" TextChanged="DynoInput_Changed"/>
+            </StackPanel>
+            <StackPanel x:Name="TyreInputs" Margin="0,0,20,8">
+              <TextBlock Text="Tyre diameter (in)" Style="{StaticResource MutedText}"/>
+              <TextBox x:Name="TxtTyre" Width="90" Text="26" Margin="0,3,0,0" TextChanged="DynoInput_Changed"/>
+            </StackPanel>
+          </WrapPanel>
+          <TextBlock x:Name="TxtPeaks" Margin="0,6,0,10" FontSize="15"/>
+          <Border Background="{StaticResource Panel2}" CornerRadius="6" Padding="6">
+            <Canvas x:Name="Chart" Height="280" ClipToBounds="True" SizeChanged="Chart_SizeChanged"/>
+          </Border>
+          <TextBlock x:Name="TxtDynoNote" Style="{StaticResource MutedText}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+        </StackPanel>
+      </Border>
+
+      <!-- MAF auto-tune -->
+      <Border x:Name="MafPanel" Background="{StaticResource Panel}" CornerRadius="8" Padding="18" Margin="0,16,0,24"
+              BorderBrush="{StaticResource Line}" BorderThickness="1" Visibility="Collapsed">
+        <StackPanel>
+          <TextBlock Text="MAF scaling auto-tune" Style="{StaticResource H2}"/>
+          <TextBlock x:Name="TxtMafIntro" Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap"
+                     Text="Turns your fuel data into corrections for the MAF sensor scaling table. In closed loop it uses the fuel trims; at wide-open throttle it uses measured-vs-commanded AFR. Load the ROM this log came from to line the corrections up with the table."/>
+          <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
+            <Button x:Name="BtnLoadRom" Content="Load ROM for MAF table…" Click="LoadRom_Click"/>
+            <Button x:Name="BtnCopyMaf" Content="Copy table" Margin="10,0,0,0" IsEnabled="False" Click="CopyMaf_Click"/>
+            <Button x:Name="BtnSaveMaf" Style="{StaticResource Primary}" Content="💾 Save corrected tune…" Margin="10,0,0,0" IsEnabled="False" Click="SaveMaf_Click"/>
+          </StackPanel>
+          <TextBlock x:Name="TxtMafStatus" Style="{StaticResource MutedText}" Margin="0,10,0,0" TextWrapping="Wrap"/>
+          <DataGrid x:Name="MafGrid" Margin="0,12,0,0" AutoGenerateColumns="False" IsReadOnly="True"
+                    HeadersVisibility="Column" GridLinesVisibility="Horizontal" CanUserAddRows="False"
+                    Background="Transparent" RowBackground="{StaticResource Panel2}" BorderBrush="{StaticResource Line}"
+                    Foreground="{StaticResource Text}" HorizontalGridLinesBrush="{StaticResource Line}"
+                    Visibility="Collapsed" MaxHeight="420">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="MAF voltage" Binding="{Binding Voltage, StringFormat=F3}" Width="110"/>
+              <DataGridTextColumn Header="Current" Binding="{Binding Current, StringFormat=F2}" Width="100"/>
+              <DataGridTextColumn Header="Suggested" Binding="{Binding Suggested, StringFormat=F2}" Width="100"/>
+              <DataGridTextColumn Header="Change" Binding="{Binding Delta}" Width="90"/>
+              <DataGridTextColumn Header="Samples" Binding="{Binding Samples}" Width="90"/>
+            </DataGrid.Columns>
+          </DataGrid>
+        </StackPanel>
+      </Border>
+
+      <!-- Channels over time: plot, scrub, and overlay a second log -->
+      <Border x:Name="TimelinePanel" Background="{StaticResource Panel}" CornerRadius="8" Padding="18" Margin="0,16,0,24"
+              BorderBrush="{StaticResource Line}" BorderThickness="1" Visibility="Collapsed">
+        <StackPanel>
+          <DockPanel>
+            <Button x:Name="BtnCompare" DockPanel.Dock="Right" Content="Compare a second log…" VerticalAlignment="Top" Click="Compare_Click"/>
+            <TextBlock Text="Channels over time" Style="{StaticResource H2}"/>
+          </DockPanel>
+          <TextBlock Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap"
+                     Text="Pick channels to plot across the whole drive, then move the slider (or hover the chart) to scrub — the readout shows each value at that moment. Load a second log to overlay it (dashed) for a before/after comparison."/>
+          <WrapPanel x:Name="ChannelChips" Margin="0,12,0,2"/>
+          <Border Background="{StaticResource Panel2}" CornerRadius="6" Padding="6" Margin="0,10,0,0">
+            <Canvas x:Name="TraceChart" Height="300" ClipToBounds="True" Background="Transparent"
+                    SizeChanged="TraceChart_SizeChanged" MouseMove="TraceChart_MouseMove"/>
+          </Border>
+          <Slider x:Name="Scrub" Margin="0,10,0,0" Minimum="0" Maximum="1" SmallChange="0.1" LargeChange="1"
+                  IsSnapToTickEnabled="False" ValueChanged="Scrub_Changed"/>
+          <TextBlock x:Name="TxtCursor" Margin="0,2,0,0" FontSize="13"/>
+          <TextBlock x:Name="TxtCompareInfo" Style="{StaticResource MutedText}" FontSize="11" Margin="0,2,0,0" TextWrapping="Wrap"/>
+          <WrapPanel x:Name="Readout" Margin="0,10,0,0"/>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

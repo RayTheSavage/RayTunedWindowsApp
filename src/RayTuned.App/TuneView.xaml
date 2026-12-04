@@ -1,0 +1,237 @@
+<UserControl x:Class="RayTuned.App.TuneView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:RayTuned.App">
+  <UserControl.Resources>
+    <!-- A category folder in the table list: a clean caret + name header that opens/closes its tables. -->
+    <Style x:Key="CatFolder" TargetType="Expander">
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="Expander">
+            <StackPanel>
+              <ToggleButton Focusable="False" HorizontalContentAlignment="Stretch"
+                            IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="hdr" Background="Transparent" Padding="10,7,8,7">
+                      <DockPanel>
+                        <TextBlock x:Name="caret" DockPanel.Dock="Left" Text="▶" FontSize="9" Width="16"
+                                   Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+                        <ContentPresenter VerticalAlignment="Center"/>
+                      </DockPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsChecked" Value="True"><Setter TargetName="caret" Property="Text" Value="▼"/></Trigger>
+                      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="hdr" Property="Background" Value="{StaticResource Panel2}"/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+                <ContentPresenter ContentSource="Header"/>
+              </ToggleButton>
+              <ContentPresenter x:Name="body" Visibility="Collapsed"/>
+            </StackPanel>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsExpanded" Value="True"><Setter TargetName="body" Property="Visibility" Value="Visible"/></Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </UserControl.Resources>
+  <Grid>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/>
+      <RowDefinition Height="*"/>
+    </Grid.RowDefinitions>
+
+    <!-- What RayTuned found when it checked the ROM, plus the main actions -->
+    <Border x:Name="Banner" Padding="16,10" BorderThickness="0,0,0,1" BorderBrush="{StaticResource Line}" MouseLeftButtonDown="Banner_Click">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <ToggleButton x:Name="TglLive" Content="📈 Live" Margin="0,0,8,0" Click="ToggleLive_Click"
+                        ToolTip="Connect to the car and trace cells on the open table as you drive"/>
+          <Button x:Name="BtnChanged" Style="{StaticResource Ghost}" Click="ChangedCount_Click" ToolTip="Show only the tables you've changed"/>
+          <Button x:Name="BtnExpert" Content="Edit anyway…" Margin="8,0,0,0" Click="Expert_Click" Visibility="Collapsed"
+                  ToolTip="Edit this ROM even though RayTuned doesn't have it on its factory list (expert mode)"/>
+          <Button x:Name="BtnRestore" Content="Save factory ROM…" Margin="8,0,0,0" Click="Restore_Click"
+                  ToolTip="Rebuild the exact factory ROM this tune was made from"/>
+          <Button x:Name="BtnSave" Content="Save tune…" Style="{StaticResource Primary}" Margin="8,0,0,0" Click="Save_Click" ToolTip="Ctrl+S"/>
+        </StackPanel>
+        <TextBlock x:Name="BannerIcon" FontSize="20" VerticalAlignment="Center" Margin="0,0,12,0"/>
+        <StackPanel VerticalAlignment="Center">
+          <TextBlock x:Name="BannerTitle" FontWeight="SemiBold" FontSize="14"/>
+          <TextBlock x:Name="BannerText" TextWrapping="Wrap" Style="{StaticResource MutedText}" Margin="0,2,0,0"/>
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <Grid Grid.Row="1">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="330" MinWidth="240"/>
+        <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition Width="*"/>
+        <ColumnDefinition Width="Auto"/>
+        <ColumnDefinition x:Name="DockCol" Width="0"/>
+      </Grid.ColumnDefinitions>
+
+      <!-- Table list -->
+      <DockPanel Background="{StaticResource Panel}">
+        <StackPanel DockPanel.Dock="Top" Margin="12,12,12,6">
+          <Grid>
+            <TextBox x:Name="Search" TextChanged="Filter_Changed" PreviewKeyDown="Search_KeyDown"/>
+            <TextBlock x:Name="SearchHint" Text="Search tables  (Ctrl+F)" IsHitTestVisible="False" Margin="9,0,0,0"
+                       VerticalAlignment="Center" Style="{StaticResource MutedText}"/>
+          </Grid>
+          <WrapPanel Margin="0,8,0,0">
+            <ToggleButton x:Name="TglChanged" Content="● Changed" Margin="0,0,6,4" Click="Filter_Changed"/>
+            <ToggleButton x:Name="TglStarred" Content="★ Starred" Margin="0,0,6,4" Click="Filter_Changed"/>
+            <ToggleButton x:Name="TglAll" Content="Show all" Margin="0,0,6,4" Click="Filter_Changed"
+                          ToolTip="Also show advanced and unidentified tables"/>
+            <Button x:Name="BtnStarEssentials" Content="★ Star essentials" Margin="0,0,6,4" Click="StarEssentials_Click"
+                    ToolTip="Star the core WRX tuning tables (fuel, timing, boost, cams, limits) so they're easy to find"/>
+          </WrapPanel>
+        </StackPanel>
+        <TextBlock x:Name="ListFoot" DockPanel.Dock="Bottom" Margin="14,6,14,10" Style="{StaticResource MutedText}" FontSize="11" TextWrapping="Wrap"/>
+        <ListBox x:Name="List" SelectionChanged="List_SelectionChanged"
+                 VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.IsVirtualizingWhenGrouping="True"
+                 VirtualizingPanel.VirtualizationMode="Recycling">
+          <ListBox.GroupStyle>
+            <!-- Level 1: top-level folder (before "//"), collapsible like Atlas -->
+            <GroupStyle>
+              <GroupStyle.ContainerStyle>
+                <Style TargetType="{x:Type GroupItem}">
+                  <Setter Property="Template">
+                    <Setter.Value>
+                      <ControlTemplate TargetType="{x:Type GroupItem}">
+                        <Expander Style="{StaticResource CatFolder}"
+                                  local:GroupExpander.Owner="{Binding RelativeSource={RelativeSource AncestorType={x:Type local:TuneView}}}">
+                          <Expander.Header>
+                            <DockPanel>
+                              <TextBlock DockPanel.Dock="Right" Text="{Binding ItemCount}" Style="{StaticResource MutedText}"
+                                         FontSize="11" VerticalAlignment="Center" Margin="6,0,8,0"/>
+                              <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Text}"
+                                         TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                            </DockPanel>
+                          </Expander.Header>
+                          <ItemsPresenter/>
+                        </Expander>
+                      </ControlTemplate>
+                    </Setter.Value>
+                  </Setter>
+                </Style>
+              </GroupStyle.ContainerStyle>
+            </GroupStyle>
+            <!-- Level 2: sub-group within a folder (after "//") — a quiet sub-header, hidden when there's none -->
+            <GroupStyle>
+              <GroupStyle.HeaderTemplate>
+                <DataTemplate>
+                  <TextBlock Text="{Binding Name}" Margin="30,7,10,2" FontSize="10.5" FontWeight="SemiBold"
+                             Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis">
+                    <TextBlock.Style>
+                      <Style TargetType="TextBlock">
+                        <Style.Triggers>
+                          <DataTrigger Binding="{Binding Name}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                        </Style.Triggers>
+                      </Style>
+                    </TextBlock.Style>
+                  </TextBlock>
+                </DataTemplate>
+              </GroupStyle.HeaderTemplate>
+            </GroupStyle>
+          </ListBox.GroupStyle>
+          <ListBox.ItemTemplate>
+            <DataTemplate DataType="{x:Type local:TableItem}">
+              <DockPanel Margin="18,0,0,0">
+                <TextBlock DockPanel.Dock="Right" Text="{Binding Size}" Style="{StaticResource MutedText}" FontSize="11" Margin="8,0,0,0" VerticalAlignment="Center"/>
+                <TextBlock DockPanel.Dock="Left" Text="{Binding Mark}" Foreground="#FF9F1C" Width="14" VerticalAlignment="Center"/>
+                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Name}"/>
+              </DockPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
+
+      <GridSplitter Grid.Column="1" Width="4" Background="{StaticResource Line}" HorizontalAlignment="Stretch"/>
+
+      <!-- The open table -->
+      <Grid Grid.Column="2" x:Name="Editor">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="Auto"/>
+          <RowDefinition Height="*"/>
+          <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <StackPanel Margin="18,14,18,6">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+              <Button x:Name="BtnStar" Style="{StaticResource Ghost}" Content="☆" FontSize="16" Click="Star_Click" ToolTip="Star this table"/>
+              <Button Style="{StaticResource Ghost}" Content="‹" FontSize="16" Click="Prev_Click" ToolTip="Previous table in the list"/>
+              <Button Style="{StaticResource Ghost}" Content="›" FontSize="16" Click="Next_Click" ToolTip="Next table in the list"/>
+            </StackPanel>
+            <TextBlock x:Name="TblName" Style="{StaticResource H2}" TextWrapping="Wrap"/>
+          </DockPanel>
+          <TextBlock x:Name="TblMeta" Style="{StaticResource MutedText}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+          <TextBlock x:Name="TblDesc" TextWrapping="Wrap" Margin="0,6,0,0" MaxHeight="64" Foreground="#C4CAD4" TextTrimming="WordEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        </StackPanel>
+
+        <!-- Tools -->
+        <Border Grid.Row="1" x:Name="ToolBar" Margin="18,4,18,8" Padding="10,8" Background="{StaticResource Panel}" CornerRadius="8">
+          <WrapPanel>
+            <TextBox x:Name="ValueBox" Width="80" Margin="0,0,6,0" ToolTip="A number for Set / Add / %" KeyDown="ValueBox_KeyDown"/>
+            <Button Content="Set to" Margin="0,0,4,0" Click="Set_Click" ToolTip="Set every selected cell to this value"/>
+            <Button Content="+ Add" Margin="0,0,4,0" Click="Add_Click" ToolTip="Add this to every selected cell (use a minus number to take away)"/>
+            <Button Content="% Change" Margin="0,0,14,0" Click="Percent_Click" ToolTip="Change every selected cell by this percent, e.g. 5 or -3"/>
+            <Button Content="Interpolate" Margin="0,0,4,0" Click="Interpolate_Click" ToolTip="Fill the selection with straight lines between its edges"/>
+            <Button Content="Smooth" Margin="0,0,14,0" Click="Smooth_Click" ToolTip="Average each selected cell with its neighbours"/>
+            <Button x:Name="BtnUndo" Content="↶ Undo" Margin="0,0,4,0" Click="Undo_Click"/>
+            <Button x:Name="BtnRedo" Content="↷ Redo" Margin="0,0,14,0" Click="Redo_Click"/>
+            <Button Content="Copy" Margin="0,0,4,0" Click="Copy_Click" ToolTip="Ctrl+C"/>
+            <Button Content="Paste" Margin="0,0,4,0" Click="Paste_Click" ToolTip="Ctrl+V (from this table, Excel or another editor)"/>
+            <Button Content="Back to stock" Margin="0,0,14,0" Click="Revert_Click" ToolTip="Put this whole table back to the factory values"/>
+            <ToggleButton x:Name="TglStock" Content="Show stock values" VerticalAlignment="Center" Click="TglStock_Click"
+                          ToolTip="Show the factory values instead of yours (view only)"/>
+          </WrapPanel>
+        </Border>
+
+        <!-- Grid + graph -->
+        <Grid Grid.Row="2" Margin="18,0,18,0">
+          <Grid.RowDefinitions>
+            <RowDefinition Height="*" MinHeight="120"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition x:Name="GraphRow" Height="260" MinHeight="0"/>
+          </Grid.RowDefinitions>
+          <ScrollViewer x:Name="GridScroll" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
+            <local:TableGrid x:Name="Cells" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+          </ScrollViewer>
+          <StackPanel x:Name="SwitchPanel" Visibility="Collapsed" Margin="0,4,0,0"/>
+          <StackPanel x:Name="HomePanel" Visibility="Collapsed" Margin="0,10,0,0">
+            <TextBlock Text="Pick a table on the left to start." Style="{StaticResource H2}"/>
+            <TextBlock Style="{StaticResource MutedText}" Margin="0,8,0,0" TextWrapping="Wrap" LineHeight="20">
+              Click a cell and type a number, then Enter, to change it. Drag or Shift-click to select many cells.<LineBreak/>
+              + and − nudge the selection by one step. Ctrl+Z undoes. Orange corners mark cells that differ from stock.<LineBreak/>
+              When you're happy, click Save tune. RayTuned fixes the checksums and keeps everything needed to get back to stock.
+            </TextBlock>
+          </StackPanel>
+          <GridSplitter x:Name="GraphSplit" Grid.Row="1" Height="6" HorizontalAlignment="Stretch" Background="Transparent"/>
+          <Grid Grid.Row="2" Margin="0,4,0,8">
+            <local:SurfaceGraph x:Name="Surface"/>
+            <local:LineChart x:Name="Line"/>
+          </Grid>
+        </Grid>
+
+        <!-- Selection info / messages -->
+        <Border Grid.Row="3" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="18,6">
+          <DockPanel>
+            <TextBlock x:Name="Msg" DockPanel.Dock="Right" Foreground="{StaticResource Warn}" TextTrimming="CharacterEllipsis" MaxWidth="600"/>
+            <TextBlock x:Name="SelInfo" Style="{StaticResource MutedText}"/>
+          </DockPanel>
+        </Border>
+      </Grid>
+
+      <GridSplitter x:Name="DockSplit" Grid.Column="3" Width="4" Background="{StaticResource Line}" HorizontalAlignment="Stretch" Visibility="Collapsed"/>
+      <local:LiveDock x:Name="Live" Grid.Column="4"/>
+    </Grid>
+  </Grid>
+</UserControl>

@@ -1,0 +1,146 @@
+using System.Text;
+using System.Windows;
+using RayTuned.App.Hardware;
+using RayTuned.Core;
+
+namespace RayTuned.App;
+
+public enum ConnState { Disconnected, Connecting, Connected }
+
+/// <summary>
+/// The app's single connection to the car. Owned by <see cref="MainWindow"/> and shared by every screen —
+/// the editor's live dock, ROM backup, flashing, codes — so there's one adapter, one session, no fighting
+/// over the port, and the editor and live data stay in sync. Connect once from the top bar; use it anywhere.
+/// </summary>
+public sealed class AppConnection
+{
+    public ConnState State { get; private set; } = ConnState.Disconnected;
+    public EcuSession? Session { get; private set; }
+    public EcuInfo? Info { get; private set; }
+    public AdapterChoice? Adapter { get; private set; }
+    /// <summary>The transport's own name, e.g. "OBDX Pro VX (COM7, DVI)" — shows which path connected.</summary>
+    public string? Mode { get; private set; }
+    public double? Volts { get; private set; }
+    public string? Error { get; private set; }
+
+    /// <summary>Achieved logging rate (Hz) while a screen is actively logging, else null. This is the real
+    /// end-to-end speed of the adapter + connection — the "cable speed".</summary>
+    public double? Hz { get; private set; }
+    /// <summary>How long the last read took, in ms, while logging — the per-sample round trip.</summary>
+    public double? LastReadMs { get; private set; }
+
+    public bool IsConnected => State == ConnState.Connected && Session != null;
+
+    /// <summary>Raised on the UI thread whenever the connection state changes.</summary>
+    public event Action? Changed;
+
+    /// <summary>Raised (UI thread) when the live logging rate updates — cheap, fired often, separate from
+    /// <see cref="Changed"/> so the bar can refresh the Hz without rebuilding everything.</summary>
+    public event Action? RateChanged;
+
+    /// <summary>Called by whichever screen is logging to publish the live rate; pass null when it stops.</summary>
+    public void ReportRate(double? hz, double? lastReadMs = null)
+    {
+        Hz = hz;
+        LastReadMs = lastReadMs;
+        RateChanged?.Invoke();
+    }
+
+    private readonly StringBuilder _traffic = new();
+    /// <summary>Raised (UI thread) when a line is added to the raw-traffic log.</summary>
+    public event Action? TrafficChanged;
+    public string Traffic => _traffic.ToString();
+    public void ClearTraffic() { _traffic.Clear(); TrafficChanged?.Invoke(); }
+
+    private ICanTransport? _transport;
+    private bool _captureTraffic;
+
+    /// <summary>
+    /// Turn raw-frame capture on ONLY while the traffic window is open. Capturing marshals every TX/RX CAN frame
+    /// to the UI thread (a Dispatcher hop + string work per frame), which competes with the gauges and throttles
+    /// the logging rate — so it stays off during normal logging.
+    /// </summary>
+    public void SetTrafficCapture(bool on)
+    {
+        _captureTraffic = on;
+        if (_transport != null) _transport.TrafficListener = on ? OnTraffic : null;
+    }
+
+    private void OnTraffic(string line)
+    {
+        Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            _traffic.AppendLine(line);
+            if (_traffic.Length > 24000) _traffic.Remove(0, _traffic.Length - 18000);
+            TrafficChanged?.Invoke();
+        });
+    }
+
+    public async Task ConnectAsync(AdapterChoice choice)
+    {
+        await DisconnectAsync();
+        State = ConnState.Connecting;
+        Adapter = choice;
+        Error = null;
+        Changed?.Invoke();
+        try
+        {
+            var transport = choice.Create();
+            transport.TrafficListener = _captureTraffic ? OnTraffic : null;
+            _transport = transport;
+            var session = new EcuSession(new CanLink(transport, wired: choice.Wired));
+            var info = await session.ConnectAsync();
+            double? volts = null;
+            try { volts = await Obd2.ReadVoltageAsync(session.Ecu); } catch { /* optional */ }
+
+            Session = session;
+            Info = info;
+            Volts = volts;
+            Mode = transport.DisplayName;
+            State = ConnState.Connected;
+        }
+        catch (Exception ex)
+        {
+            Error = ex.Message;
+            await DisconnectAsync();
+            throw;
+        }
+        finally
+        {
+            Changed?.Invoke();
+        }
+    }
+
+    /// <summary>Connect to the built-in simulator — for the offline demos / screenshots.</summary>
+    public async Task ConnectSimulatedAsync()
+    {
+        await DisconnectAsync();
+        State = ConnState.Connecting;
+        Changed?.Invoke();
+        var transport = new SimulatedTransport(new SimulatedEcu());
+        transport.TrafficListener = _captureTraffic ? OnTraffic : null;
+        _transport = transport;
+        var session = new EcuSession(transport);
+        var info = await session.ConnectAsync();
+        Session = session;
+        Info = info;
+        Mode = "Simulator";
+        State = ConnState.Connected;
+        Changed?.Invoke();
+    }
+
+    public async Task DisconnectAsync()
+    {
+        var s = Session;
+        Session = null;
+        Info = null;
+        Volts = null;
+        Mode = null;
+        Hz = null;
+        LastReadMs = null;
+        _transport = null;
+        State = ConnState.Disconnected;
+        if (s != null) { try { await s.CloseAsync(); } catch { /* ignore */ } }
+        Changed?.Invoke();
+    }
+}

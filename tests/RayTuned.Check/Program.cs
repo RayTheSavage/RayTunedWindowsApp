@@ -1,0 +1,834 @@
+// Checks RayTuned.Core against the real ROMs and definitions in "Documents\GT86 Files" (never bundled).
+// Prints PASS/FAIL per check and exits 1 if anything failed.
+using RayTuned.Core;
+
+var root = args.Length > 0 ? args[0] : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "GT86 Files");
+int pass = 0, fail = 0;
+void Check(bool ok, string what)
+{
+    if (ok) pass++; else fail++;
+    Console.WriteLine($"{(ok ? "PASS" : "FAIL")}  {what}");
+}
+
+string wrxRoms = Path.Combine(root, "wrx-2015-2021", "stock-roms");
+string wrxOwn = Path.Combine(root, "wrx-2015-2021", "raytuned-defs", "own");
+string frsRoms = Path.Combine(root, "brz-frs-stock-roms", "roms");
+string frsEf = Path.Combine(root, "brz-frs-definitions", "EcuFlash", "subaru standard");
+
+// ---- Scaling expressions ----
+Check(Math.Abs(new ScalingExpr("(x-128)/2").Eval(130) - 1) < 1e-12, "scaling (x-128)/2");
+Check(Math.Abs(new ScalingExpr("x*0.0078125+-1").Eval(256) - 1) < 1e-12, "scaling with +-");
+Check(Math.Abs(new ScalingExpr("1.5e2*x").Eval(2) - 300) < 1e-9, "scaling with exponent");
+try { new ScalingExpr("x; DROP"); Check(false, "scaling rejects junk"); } catch (FormatException) { Check(true, "scaling rejects junk"); }
+
+// ---- Stock ROMs classify as stock ----
+foreach (var dir in new[] { wrxRoms, frsRoms })
+{
+    if (!Directory.Exists(dir)) { Console.WriteLine($"SKIP  {dir} not found"); continue; }
+    int stock = 0, total = 0;
+    var others = new List<string>();
+    foreach (var f in Directory.GetFiles(dir, "*.bin"))
+    {
+        var rom = File.ReadAllBytes(f);
+        if (RomLayout.For(rom) == null) continue;
+        total++;
+        var s = RomCheck.Classify(rom);
+        if (s.Kind == RomKind.Stock) stock++; else others.Add($"{Path.GetFileName(f)}={s.Kind}");
+    }
+    Console.WriteLine($"      {Path.GetFileName(dir)}: {stock}/{total} stock. Others: {string.Join(", ", others)}");
+    Check(stock >= (dir == wrxRoms ? 10 : 43), $"stock ROMs recognised in {Path.GetFileName(Path.GetDirectoryName(dir))}");
+}
+
+// ---- WRX: own definition, edit, build, re-check ----
+void RoundTrip(string romPath, string defFolder, string tableHint)
+{
+    var lib = new DefinitionLibrary();
+    lib.Folders.Add(defFolder);
+    lib.Refresh();
+    var rom = File.ReadAllBytes(romPath);
+    var match = lib.MatchesFor(rom).FirstOrDefault();
+    Check(match != null, $"{Path.GetFileName(romPath)}: definition found ({match?.SourceFile})");
+    if (match == null) return;
+    var def = lib.Resolve(match);
+    var doc = new TuneDocument(romPath, rom, def);
+    Check(doc.CanEdit, $"{Path.GetFileName(romPath)}: editable ({doc.Status.Kind})");
+    int opened = 0, failed = 0, switches = 0;
+    foreach (var t in def.Tables)
+    {
+        if (doc.IsSwitch(t)) { if (doc.Switch(t.Name) != null) switches++; else failed++; }
+        else if (doc.Table(t.Name) != null) opened++; else failed++;
+    }
+    Console.WriteLine($"      {def.Tables.Count} tables: {opened} tables + {switches} switches open, {failed} can't");
+    Check(opened > 100, $"{Path.GetFileName(romPath)}: tables open");
+
+    // Pick a 3D table to edit.
+    var table = def.Tables.Select(t => doc.Table(t.Name)).OfType<RomTable>()
+        .Where(t => t.Rows > 2 && t.Cols > 2)
+        .OrderByDescending(t => t.Name.Contains(tableHint, StringComparison.OrdinalIgnoreCase))
+        .First();
+    var v = doc.Values(table);
+    var sel = new CellRange(0, 0, 1, 1);
+    try { doc.SetValues(table, TableTools.Nudge(table, v, sel, 1), "test nudge"); }
+    catch (ArgumentException) { doc.SetValues(table, TableTools.Nudge(table, v, sel, -1), "test nudge"); } // already at the top
+    Check(doc.IsChanged(table) && doc.ChangedTables().Contains(table.Name), $"edit marks {table.Name} changed");
+    doc.Undo();
+    Check(!doc.IsChanged(table), "undo puts it back");
+    doc.Redo();
+
+    try { doc.SetValues(table, new[] { (0, 1e12) }, "too big"); Check(false, "huge value refused"); }
+    catch (ArgumentException e) { Check(!doc.Values(table)[0].Equals(1e12), $"huge value refused: {e.Message}"); }
+
+    // A switch, if this definition has one that reads as a known option.
+    var sw = def.Tables.Where(doc.IsSwitch).Select(t => doc.Switch(t.Name)).OfType<SwitchTable>()
+        .FirstOrDefault(s => s.Current(doc.Work) >= 0 && s.Options.Count > 1 && !(st0(s)));
+    bool st0(SwitchTable s) => doc.Status.Layout!.TouchesProtected(s.Address, s.Length);
+    if (sw != null)
+    {
+        int cur = sw.Current(doc.Work);
+        doc.SetSwitch(sw, (cur + 1) % sw.Options.Count);
+        Check(doc.IsChanged(sw) && sw.Current(doc.Work) == (cur + 1) % sw.Options.Count, $"switch \"{sw.Name}\" flips to {sw.Options[sw.Current(doc.Work)].Name}");
+    }
+
+    var tuned = doc.BuildTune();
+    var st = RomCheck.Classify(tuned);
+    Check(st.Kind == RomKind.RayTune && st.CanRestoreStock && st.BaseVerified, $"saved tune is a verified RayTune ({st.Kind})");
+    Check(st.Restored!.SequenceEqual(rom), "restoring the tune gives back the exact stock ROM");
+    var layout = st.Layout!;
+    bool protectedSame = layout.DoNotTouch.All(r =>
+    {
+        var area = layout.Checksum.Area(rom);
+        for (int i = r.Start; i <= r.End; i++)
+            if (tuned[i] != rom[i] && !(i >= area.Start && i <= area.End)) return false;
+        return true;
+    });
+    Check(protectedSame, "protected areas untouched (checksum bytes aside)");
+
+    // Re-open the tune: edit further, save again, still restores to stock.
+    var doc2 = new TuneDocument("tuned.bin", tuned, def);
+    Check(doc2.CanEdit && doc2.IsChanged(doc2.Table(table.Name)!), "reopened tune is editable and shows the change");
+    var t2 = doc2.Table(table.Name)!;
+    doc2.SetValues(t2, TableTools.Nudge(t2, doc2.Values(t2), new CellRange(2, 2, 2, 2), -1), "second edit");
+    var tuned2 = doc2.BuildTune();
+    var st2 = RomCheck.Classify(tuned2);
+    Check(st2.Kind == RomKind.RayTune && st2.Restored!.SequenceEqual(rom), "second save still restores to stock");
+
+    // Foreign edit is noticed.
+    var foreign = (byte[])tuned.Clone();
+    int cell = table.Codec.CellAddress(table.Cells - 1);
+    foreign[cell] ^= 0x01;
+    layout.Checksum.Fix(foreign);
+    Check(RomCheck.Classify(foreign).Kind == RomKind.Modified, "edit by another tool is detected");
+}
+
+var wrxRom = Path.Combine(wrxRoms, "LF75300H.bin");
+if (File.Exists(wrxRom) && Directory.Exists(wrxOwn)) RoundTrip(wrxRom, wrxOwn, "timing");
+else Console.WriteLine("SKIP  WRX round trip (files not found)");
+
+var frsRom = Path.Combine(frsRoms, "ZA1JD00C.bin");
+if (!File.Exists(frsRom)) frsRom = Directory.Exists(frsRoms) ? Directory.GetFiles(frsRoms, "*ZA1JD00C*").FirstOrDefault() ?? "" : "";
+if (File.Exists(frsRom) && Directory.Exists(frsEf)) RoundTrip(frsRom, frsEf, "fuel");
+else Console.WriteLine("SKIP  FR-S round trip (files not found)");
+
+// ---- Tools ----
+{
+    var def = new ResolvedDefinition
+    {
+        RomId = new RomId { XmlId = "T" },
+        Scalings = new() { ["s"] = new Scaling { Name = "s", ToExpr = "x", FromExpr = "x", StorageType = "uint8" } },
+        Tables = new() { new TableDef { Name = "t", Type = "3D", Address = 0, Axes = new() { new TableDef { Name = "X", Type = "X Axis", Elements = 3, StaticData = new() { "a", "b", "c" } }, new TableDef { Name = "Y", Type = "Y Axis", Elements = 3, StaticData = new() { "a", "b", "c" } } }, Scaling = "s" } },
+        MissingIncludes = new(),
+    };
+    var t = RomTable.Open(def, "t");
+    var v = new double[] { 0, 0, 10, 0, 0, 0, 20, 0, 40 };
+    var r = TableTools.Interpolate(t, v, new CellRange(0, 0, 2, 2), null, null).ToDictionary(p => p.Item1, p => p.Item2);
+    Check(Math.Abs(r[1] - 5) < 1e-9 && Math.Abs(r[4] - 17.5) < 1e-9 && Math.Abs(r[7] - 30) < 1e-9, "interpolate fills from corners");
+    var p = TableTools.Paste(t, new CellRange(1, 1, 1, 1), "1\t2\n3\t4\t5");
+    Check(p.Count == 4 && p[0] == (4, 1.0) && p[3] == (8, 4.0), "paste clips to the table");
+}
+
+// ---- ISO-TP framing round-trip ----
+{
+    var payload = new byte[100];
+    for (int i = 0; i < payload.Length; i++) payload[i] = (byte)(i * 7 + 3);
+    var frames = IsoTp.Segment(0x7E0, payload);
+    // First frame 0x10, rest 0x2n consecutive; reassemble by hand the way the ECU would.
+    var reassembled = new List<byte>();
+    reassembled.AddRange(frames[0].Data.Skip(2)); // 6 bytes after the 2-byte header
+    foreach (var f in frames.Skip(1)) reassembled.AddRange(f.Data.Skip(1));
+    Check(frames[0].Data[0] == 0x10 && reassembled.Take(100).SequenceEqual(payload), "ISO-TP segments and reassembles a 100-byte message");
+    var single = IsoTp.Segment(0x7E0, new byte[] { 0xBF });
+    Check(single.Count == 1 && single[0].Data[0] == 0x01 && single[0].Data.Length == 8, "ISO-TP single frame is padded to 8 bytes");
+}
+
+// ---- Simulator: connect, identify, back up the ROM (exercises ISO-TP both directions) ----
+{
+    var backup = SimulatedRom.Stock();
+    var session = new EcuSession(new SimulatedTransport(new SimulatedEcu(() => backup)));
+    var info = session.ConnectAsync().GetAwaiter().GetResult();
+    Check(info.Vin == SimulatedEcu.Vin, "sim connect reads the VIN (multi-frame)");
+    Check(info.Vehicle.Platform == Platform.WrxVa, "sim VIN identifies a 2016 WRX");
+    Check(info.SupportedPids.Contains(0x42) && info.RomId != null, "sim reports supported PIDs and an SSM ROM ID");
+    Check(info.IsSubaruEcu, "sim is recognised as a Subaru ECU");
+
+    var rom = session.BackupRomAsync().GetAwaiter().GetResult();
+    Check(rom.Rom.Length == SimulatedRom.Size && rom.Rom.AsSpan().SequenceEqual(backup), "sim ROM backup reads all 0x140000 bytes, twice, matching");
+    session.CloseAsync().GetAwaiter().GetResult();
+}
+
+// ---- Vehicle detection from VIN (2015–2026 WRX) ----
+Check(VehicleDetector.Detect("JF1VA1C60G9812345").Platform == Platform.WrxVa, "2016 WRX -> WrxVa");
+Check(VehicleDetector.Detect("JF1VA1C60L9812345").Platform == Platform.WrxVaLate, "2020 WRX -> WrxVaLate (2.5MB)");
+Check(VehicleDetector.Detect("JF1VA2C60G9812345").Platform == Platform.WrxStiVa, "2016 STI -> WrxStiVa");
+{
+    var vb = VehicleDetector.Detect("JF1VB2C60T9812345"); // 2026
+    Check(vb.Platform == Platform.WrxVb && vb.Year == 2026, "2026 WRX (VB) -> WrxVb, year 2026");
+}
+Check(VehicleDetector.Detect("1HGCM82633A004352").Platform == Platform.Other, "non-Subaru VIN -> Other");
+Check(VehicleDetector.Detect("too-short").Platform == Platform.Unknown, "bad VIN -> Unknown");
+Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDetector.Detect("JF1VB2C60T9812345").TuningSupported,
+    "tuning supported on VA, not yet on VB");
+
+// ---- Live data: parameter catalog, address book, polling engine, CSV logging ----
+{
+    // Parameter decoders turn raw bytes into the right physical value.
+    double Dec(string id, params int[] bytes) => StandardParams.Get(id)!.Decode(bytes.Select(b => (byte)b).ToArray());
+    Check(Math.Abs(Dec("rpm", 0x2E, 0xE0) - 3000) < 1e-6, "rpm decode (0x2EE0/4 = 3000)");
+    Check(Math.Abs(Dec("timing", 158) - 15) < 1e-6, "timing decode (158/2-64 = 15)");
+    Check(Math.Abs(Dec("ssmDam", 16) - 1.0) < 1e-6, "SSM DAM decode (16/16 = 1.0)");
+    Check(Math.Abs(StandardParams.TargetBoostPsi(0xBF71) - 15.0) < 0.2, "SSM target boost ≈ 15 psi");
+    Check(StandardParams.Get("boost")!.Source is ParamSource.Derived, "boost is a derived parameter");
+
+    // SSM address book: standard FA20DIT values are ROM-independent; boost block needs the cal ID.
+    Check(SsmAddressBook.Address("4A10C0D007", "ssmDam") == 0xF9, "FA20DIT DAM address is ROM-independent");
+    Check(SsmAddressBook.Address("4A10C0D007", "targetBoost") == null, "target boost needs a cal ID");
+    Check(SsmAddressBook.Address("4A10C0D007", "targetBoost", "LF75300H") == 0xF8B396 + 0x2A, "target boost address from cal ID");
+
+    // Availability honours supported PIDs and known SSM addresses.
+    var pids = new HashSet<int> { 0x0C, 0x0B, 0x33, 0x0E };
+    Check(StandardParams.IsAvailable(StandardParams.Get("rpm")!, pids), "rpm available when PID 0x0C present");
+    Check(StandardParams.IsAvailable(StandardParams.Get("boost")!, pids), "boost available when MAP+baro present");
+    Check(!StandardParams.IsAvailable(StandardParams.Get("maf")!, pids), "maf unavailable without PID 0x10");
+
+    // WithInputs pulls in a derived parameter's dependencies.
+    var withInputs = StandardParams.WithInputs(new[] { StandardParams.Get("boost")! });
+    Check(withInputs.Any(p => p.Id == "map") && withInputs.Any(p => p.Id == "baro"), "logging boost also logs MAP and baro");
+
+    // Poll the simulator and check decoded live values, then log to CSV.
+    var sim = new EcuSession(new SimulatedTransport(new SimulatedEcu()));
+    var info = sim.ConnectAsync().GetAwaiter().GetResult();
+    var available = StandardParams.Available(info.SupportedPids, info.RomId, info.CalId);
+    Check(available.Count > 20, $"sim offers a full parameter set ({available.Count})");
+    Check(available.Any(p => p.Source is ParamSource.Ssm), "sim offers SSM parameters (ROM ID SIM01)");
+
+    var chosen = StandardParams.WithInputs(new[]
+    {
+        StandardParams.Get("rpm")!, StandardParams.Get("boost")!, StandardParams.Get("afr")!,
+        StandardParams.Get("timing")!, StandardParams.Get("stft")!, StandardParams.Get("ltft")!,
+        StandardParams.Get("ssmDam")!,
+    });
+    var engine = new LogEngine(sim.Ecu, info, chosen);
+    var sample = engine.ReadOnceAsync().GetAwaiter().GetResult();
+    Check(Math.Abs(sample["rpm"] - 3000) < 1e-6, "engine reads 3000 rpm over OBD");
+    Check(Math.Abs(sample["boost"] - 11.6) < 0.2, "engine computes boost ≈ 11.6 psi from MAP-baro");
+    Check(Math.Abs(sample["afr"] - 14.7) < 0.1, "engine computes AFR ≈ 14.7 from lambda");
+    // stft and ltft sit either side of the 4-byte lambda PID in one request: a regression guard
+    // against mis-reading the multi-byte PID length and swallowing the next value.
+    Check(sample.ContainsKey("stft") && sample.ContainsKey("ltft"), "engine reads both fuel trims around the 4-byte lambda PID");
+    Check(Math.Abs(sample["ssmDam"] - 1.0) < 1e-6, "engine reads DAM 1.0 over SSM (0xA8)");
+
+    var logDir = Path.Combine(Path.GetTempPath(), "raytuned_logtest_" + Guid.NewGuid().ToString("N"));
+    var logger = new DataLogger(logDir);
+    var writer = logger.Start(chosen, info, "test");
+    for (int i = 0; i < 5; i++) writer.Write(new LogSample(i * 20, engine.ReadOnceAsync().GetAwaiter().GetResult()));
+    writer.Close();
+    sim.CloseAsync().GetAwaiter().GetResult();
+
+    var lines = File.ReadAllLines(writer.CsvPath);
+    Check(lines.Length == 6 && lines[0].StartsWith("Time (msec),Engine Speed (rpm)"), "CSV has a header and 5 rows, RomRaider-style");
+    Check(lines[0].Contains("Boost (psi)") && lines[0].Contains("Knock Learning (DAM)"), "CSV columns match chosen parameters");
+    var meta = File.ReadAllText(DataLogger.MetaFor(writer.CsvPath));
+    Check(meta.Contains("\"romId\": \"53494D3031\"") && meta.Contains("\"samples\": 5"), "meta.json records ROM ID and sample count");
+    try { Directory.Delete(logDir, true); } catch { /* temp cleanup */ }
+}
+
+// ---- UDS logging: scaling modulo, SUBUDS plan/parse, Mode22, end-to-end over the simulator ----
+{
+    // ScalingExpr now supports % (signed-byte conversions use it).
+    Check(Math.Abs(new ScalingExpr("((x+128)%256-128)*0.3515625").Eval(252) - (-1.40625)) < 1e-9, "scaling supports % (signed byte)");
+    try { new ScalingExpr("x; DROP"); Check(false, "scaling still rejects junk"); } catch (FormatException) { Check(true, "scaling still rejects junk"); }
+
+    // SUBUDS plan packs RAM addresses into dynamic identifiers.
+    var plan = SubUds.Plan(new List<SubUds.Need> { new("a", 0xFFF8A79A, 1), new("b", 0xFFF8A7A7, 1) });
+    Check(plan.Dids.Count == 1 && plan.Dids[0] == 0xF300, "SUBUDS plan builds one identifier starting at F300");
+    Check(plan.ReplyLength == 5, "SUBUDS reply layout is 0x62 + echo + two single bytes");
+
+    // Mode22 parse splits a reply by known lengths.
+    var parsed = Mode22.Parse(new byte[] { 0x62, 0xF4, 0x0C, 0x2E, 0xE0 }, new List<(int, int)> { (0xF40C, 2) });
+    Check(parsed != null && parsed[0xF40C].SequenceEqual(new byte[] { 0x2E, 0xE0 }), "Mode22 parses a DID reply");
+
+    // Parse the real RomRaider SUBUDS definition for the 2015-2021 WRX, if present.
+    string subudsFile = Path.Combine(root, "wrx-2015-2021", "subaru-dit-defs", "logger", "DIT_Logger_SUBUDS.xml");
+    if (File.Exists(subudsFile))
+    {
+        var defs = SubUdsDef.ParseFile(subudsFile);
+        Check(defs.Count > 50, $"SUBUDS def parses ({defs.Count} params)");
+
+        // The robust finder (direct File.Exists first, then a name scan) locates the def without the plain
+        // *SUBUDS*.xml recursive glob, which was seen to miss a present file in one long-running process.
+        var subudsDir = Path.GetDirectoryName(subudsFile)!;
+        var found = SubUdsDef.FindSubUdsFile(subudsDir);
+        Check(found != null && Path.GetFileName(found).Contains("SUBUDS", StringComparison.OrdinalIgnoreCase),
+            "FindSubUdsFile locates the SUBUDS def (robust, not the plain glob)");
+        Check(SubUdsDef.LoadFromFolders(new List<string> { subudsDir }).Count == defs.Count,
+            "LoadFromFolders finds the same SUBUDS def via the robust finder");
+        var l04 = defs.FirstOrDefault(d => d.Id == "L04");
+        Check(l04 != null && l04.Name.Contains("Feedback Knock"), "SUBUDS def has Feedback Knock Correction (L04)");
+        var forEcu = SubUdsDef.ForEcu(defs, "A629A07407"); // an ECU id listed in the file
+        Check(forEcu.Any(p => p.Id == "subuds_L04") && forEcu.Any(p => p.Id == "subuds_L05"),
+            "SUBUDS knock corrections available for a real ECU id");
+        var tunedId = SubUdsDef.ForEcu(defs, "A629A074FF"); // a flashed (Cobb) ROM bumps the last byte; base layout unchanged
+        Check(tunedId.Any(p => p.Id == "subuds_L04"), "SUBUDS matches a flashed/Cobb ROM ID by its first 4 bytes");
+
+        // The owner's real Cobb-flashed 2020 WRX reports CD29B07087; stock in the def is CD29B07207 (grouped with
+        // CD29A07107). The flash changed the last byte AND byte 4, so a 4-byte prefix misses — the 3-byte run
+        // (CD29B0, unique to this family) must resolve it to the same addresses.
+        var stockCd29 = SubUdsDef.ForEcu(defs, "CD29B07207");
+        var cobbCd29 = SubUdsDef.ForEcu(defs, "CD29B07087");
+        Check(cobbCd29.Any(p => p.Id == "subuds_L04") && cobbCd29.Any(p => p.Id == "subuds_L05"),
+            "SUBUDS matches the owner's Cobb ROM ID CD29B07087 (3-byte near-match)");
+        var sL04 = stockCd29.FirstOrDefault(p => p.Id == "subuds_L04");
+        var cL04 = cobbCd29.FirstOrDefault(p => p.Id == "subuds_L04");
+        Check(sL04 != null && cL04 != null && (cL04.Source as ParamSource.SubUds)?.Address == (sL04.Source as ParamSource.SubUds)?.Address,
+            "Cobb CD29B07087 resolves to the SAME FBKC RAM address as stock CD29B07207");
+
+        // Safety: a near-match must not guess when the shortened prefix spans different addresses, and an ID
+        // sharing nothing with the def resolves to nothing (falls back to OBD/SSM rather than wrong RAM).
+        Check(SubUdsDef.ForEcu(defs, "FFFFFFFFFF").Count == 0, "an unknown ECU id matches no SUBUDS params (no bad guess)");
+    }
+    else Console.WriteLine("SKIP  DIT_Logger_SUBUDS.xml not found");
+
+    // End to end: poll FBKC/FLKC/engine-speed over SUBUDS and a generic DID over Mode22, on the simulator.
+    var sim = new EcuSession(new SimulatedTransport(new SimulatedEcu()));
+    var info = sim.ConnectAsync().GetAwaiter().GetResult();
+    var subudsParams = SubUdsDef.SimulatorParams();
+    Check(subudsParams.Count >= 3 && subudsParams.Any(p => p.Id == "subuds_L04"), "simulator exposes SUBUDS params incl FBKC");
+
+    var cols = new List<LogParam> { StandardParams.Get("rpm")! }.Concat(subudsParams).ToList();
+    var engine = new LogEngine(sim.Ecu, info, cols);
+    var s = engine.ReadOnceAsync().GetAwaiter().GetResult();
+    Check(Math.Abs(s["rpm"] - 3000) < 1e-6, "OBD rpm still read alongside SUBUDS");
+    Check(Math.Abs(s["subuds_L04"] - 0.0) < 1e-6, "FBKC reads 0.00 deg over SUBUDS (0x2C define + 0x22 read)");
+    Check(Math.Abs(s["subuds_L05"] - (-1.40625)) < 1e-4, "FLKC reads -1.41 deg over SUBUDS (signed byte)");
+    Check(Math.Abs(s["subuds_J01"] - 3000) < 1e-6, "SUBUDS engine-speed RAM reads 3000 rpm (big-endian u16)");
+
+    var m22 = new Mode22Reader(sim.Ecu);
+    var got = m22.ReadAsync(new List<(int, int)> { (0xF40C, 2) }).GetAwaiter().GetResult();
+    Check(got.ContainsKey(0xF40C) && got[0xF40C].Length == 2, "Mode22Reader reads a generic DID from the ECU");
+
+    // ECU identity over UDS (22 F182) matches the SSM ROM ID.
+    var udsId = SubUds.IdentifyAsync(sim.Ecu).GetAwaiter().GetResult();
+    Check(udsId == info.RomId, "UDS 22 F182 identity matches the SSM ROM ID");
+
+    // Detailed identify reports the id and that no extended session was needed (sim answers in the default session).
+    var ident = SubUds.IdentifyDetailedAsync(sim.Ecu).GetAwaiter().GetResult();
+    Check(ident.Ok && ident.EcuId == info.RomId, "IdentifyDetailedAsync returns the ECU id");
+    Check(!ident.UsedExtendedSession, "IdentifyDetailedAsync gets the id in the default session (no 10 03 needed)");
+    Check(ident.RawResponse.Length >= 8 && ident.Nrc == null, "IdentifyDetailedAsync keeps the raw 22 F182 reply");
+
+    // Cold-bus identify: the first multi-frame 22 F182 read right after connect can miss (FlakyTransport drops
+    // the first two requests — the default read and the 10 03). A single-shot identify then returns null, which
+    // would wrongly force the whole session onto slow OBD/SSM. IdentifyWithRetryAsync retries past the misses.
+    const string simId = "53494D3031";
+    var coldA = new FlakyTransport(new SimulatedTransport(new SimulatedEcu()), dropSends: 2);
+    coldA.OpenAsync().GetAwaiter().GetResult();
+    var coldAEcu = new EcuClient(new CanLink(coldA));
+    Check(SubUds.IdentifyAsync(coldAEcu).GetAwaiter().GetResult() == null, "a cold-bus miss makes the single-shot identify return null");
+
+    var coldB = new FlakyTransport(new SimulatedTransport(new SimulatedEcu()), dropSends: 2);
+    coldB.OpenAsync().GetAwaiter().GetResult();
+    var coldBEcu = new EcuClient(new CanLink(coldB));
+    Check(SubUds.IdentifyWithRetryAsync(coldBEcu, attempts: 3).GetAwaiter().GetResult() == simId, "IdentifyWithRetryAsync recovers the id after cold-bus misses (keeps SUBUDS off the slow OBD/SSM path)");
+
+    var warm = new FlakyTransport(new SimulatedTransport(new SimulatedEcu()), dropSends: 0);
+    warm.OpenAsync().GetAwaiter().GetResult();
+    Check(SubUds.IdentifyWithRetryAsync(new EcuClient(new CanLink(warm))).GetAwaiter().GetResult() == simId, "IdentifyWithRetryAsync returns the id on the first try when the bus answers");
+
+    // The on-screen diagnostic probe runs end to end and reaches a parsed verdict.
+    var probe = EcuDiag.ProbeIdsAsync(sim.Ecu).GetAwaiter().GetResult();
+    Check(probe.Contains("22 F182") && probe.Contains($"=> ECU id = {info.RomId}"), "EcuDiag probe reports the resolved ECU id");
+    sim.CloseAsync().GetAwaiter().GetResult();
+}
+
+// ---- Flash crypto: SSM4 block cipher and Feistel seed/key, against the bootloader's own vectors ----
+{
+    string Hex(byte[] b) => Convert.ToHexString(b);
+    // SSM4: erased flash (FF FF FF FF) encrypts to 94 14 78 D7 (the one real captured data point).
+    var ssm4 = new Ssm4Cipher();
+    Check(Hex(ssm4.Encrypt(new byte[] { 0xFF, 0xFF, 0xFF, 0xFF })) == "941478D7", "SSM4 encrypts FF FF FF FF to 94 14 78 D7");
+    Check(ssm4.Encrypt(new byte[8]).Length == 8, "SSM4 encrypts in 4-byte quads");
+
+    // Feistel seed/key: seed 11223344 → 58CA0642 / A01E91C4 / 9E8313AC at levels 1 / 3 / 5.
+    var seed = new byte[] { 0x11, 0x22, 0x33, 0x44 };
+    var prof = EngineProfile.WrxFa20_2015_2021;
+    Check(Hex(prof.Algorithm(1).ComputeKey(seed)) == "58CA0642", "Feistel level 1 key matches the test vector");
+    Check(Hex(prof.Algorithm(3).ComputeKey(seed)) == "A01E91C4", "Feistel level 3 key matches the test vector");
+    Check(Hex(prof.Algorithm(5).ComputeKey(seed)) == "9E8313AC", "Feistel level 5 key matches the test vector");
+    Check(EngineProfile.ForCalId("LF75300H") == prof && EngineProfile.ForCalId("ZZ99") == null, "engine profile selected by cal ID prefix");
+}
+
+// ---- Flashing: safety gates and an end-to-end write over the simulated bootloader ----
+{
+    // A real 2 MB WRX stock ROM, if available, is the base for the write test.
+    string? stockPath = Directory.Exists(wrxRoms)
+        ? Directory.GetFiles(wrxRoms, "*.bin").FirstOrDefault(f => new FileInfo(f).Length == 0x200000 && RomCheck.Classify(File.ReadAllBytes(f)).Kind == RomKind.Stock)
+        : null;
+    if (stockPath == null) Console.WriteLine("SKIP  no 2 MB WRX stock ROM for the flash test");
+    else
+    {
+        var stock = File.ReadAllBytes(stockPath);
+        Check(stock[0x6000] == 0x55 && stock[0x6001] == 0x55 && stock[0x6002] == 0xFF && stock[0x6003] == 0xFF,
+            "WRX stock ROM has the SH72543 signature (55 55 FF FF) at 0x6000");
+
+        // End to end: flash the stock ROM back onto a matching ECU, check the exact encrypted bytes landed.
+        var ecu = new SimulatedEcu(() => stock);
+        var session = new EcuSession(new SimulatedTransport(ecu));
+        session.ConnectAsync().GetAwaiter().GetResult();
+        var backup = new RomBackup(stock, null);
+        int written = EcuFlasher.FlashAsync(session, stock, backup, 13.0).GetAwaiter().GetResult();
+        Check(written == FlashRegion.RomCode2Mb.Size, $"flash wrote the whole 2 MB code region (0x{written:X})");
+        var expected = new Ssm4Cipher().Encrypt(stock[0x6000..]);
+        Check(ecu.WrittenCode().AsSpan().SequenceEqual(expected), "ECU received the SSM4-encrypted code region, byte-for-byte");
+        session.CloseAsync().GetAwaiter().GetResult();
+
+        string? Reason(Func<Task> act) { try { act().GetAwaiter().GetResult(); return null; } catch (FlashException e) { return e.Message; } }
+
+        // The app no longer makes a backup — a tuner supplies the user's file — so a flash with NO backup works.
+        var nb = new SimulatedEcu(() => stock);
+        var nbSession = new EcuSession(new SimulatedTransport(nb));
+        nbSession.ConnectAsync().GetAwaiter().GetResult();
+        Check(Reason(() => EcuFlasher.FlashAsync(nbSession, stock, null, 13.0)) == null && nb.WrittenCode().Length == FlashRegion.RomCode2Mb.Size,
+            "flash works with no backup supplied (tuner workflow)");
+        nbSession.CloseAsync().GetAwaiter().GetResult();
+
+        // Restore: writing a saved backup back to the ECU (recovery) sends that backup's code region.
+        var rEcu = new SimulatedEcu(() => stock);
+        var rSession = new EcuSession(new SimulatedTransport(rEcu));
+        rSession.ConnectAsync().GetAwaiter().GetResult();
+        int restored = EcuFlasher.RestoreAsync(rSession, new RomBackup(stock, null), 13.0).GetAwaiter().GetResult();
+        Check(restored == FlashRegion.RomCode2Mb.Size && rEcu.WrittenCode().AsSpan().SequenceEqual(expected), "restore writes the backup's code region back to the ECU");
+        Check(Reason(() => EcuFlasher.RestoreAsync(rSession, new RomBackup(stock, 0x100000), 13.0))?.Contains("incomplete") == true, "restore refused for an incomplete backup");
+        rSession.CloseAsync().GetAwaiter().GetResult();
+
+        // FastECU read path: extended session + SecurityAccess unlock + UDS 0x23 reads the whole 2 MB ROM.
+        var rdEcu = new SimulatedEcu(() => stock);
+        var rdSession = new EcuSession(new SimulatedTransport(rdEcu));
+        rdSession.ConnectAsync().GetAwaiter().GetResult();
+        var oneBlock = UdsFlash.ReadMemoryByAddressAsync(rdSession.Ecu, 0x6000, 0x400).GetAwaiter().GetResult();
+        Check(oneBlock.Length == 0x400 && oneBlock.AsSpan().SequenceEqual(stock.AsSpan(0x6000, 0x400)), "UDS 0x23 reads a 1024-byte block at the right address");
+        var udsRom = RomReader.ReadViaUdsAsync(rdSession.Ecu, EngineProfile.WrxFa20_2015_2021, 0x200000).GetAwaiter().GetResult();
+        Check(udsRom.AsSpan().SequenceEqual(stock), "FastECU UDS read (10 03 + unlock + 0x23) returns the full 2 MB ROM");
+        var udsBackup = RomReader.BackupViaUdsAsync(rdSession.Ecu, EngineProfile.WrxFa20_2015_2021, 0x200000).GetAwaiter().GetResult();
+        Check(udsBackup.Rom.AsSpan().SequenceEqual(stock) && udsBackup.StoppedAt == null, "FastECU UDS backup reads twice and matches");
+        rdSession.CloseAsync().GetAwaiter().GetResult();
+
+        // fd801dc boot-loop recovery: an ECU stuck in its onboard kernel is rewritten with NO session/key traffic.
+        var blEcu = new SimulatedEcu(() => stock);
+        blEcu.SetInKernel(true);
+        var blSession = new EcuSession(new SimulatedTransport(blEcu));
+        blSession.ConnectAsync().GetAwaiter().GetResult();
+        int blWritten = EcuFlasher.FlashAsync(blSession, stock, null, 13.0).GetAwaiter().GetResult();
+        Check(blWritten == FlashRegion.RomCode2Mb.Size && blEcu.SecurityAccessSeen == 0 && blEcu.WrittenCode().AsSpan().SequenceEqual(expected),
+            "boot-loop recovery: a kernel-stuck ECU is rewritten with no session/key traffic");
+        blSession.CloseAsync().GetAwaiter().GetResult();
+
+        // fd801dc wrong-model guard: a 2 MB ROM on a 2.5 MB ECU is refused before the erase, nothing written.
+        var rom25 = new byte[0x280000];
+        Array.Fill(rom25, (byte)0xFF);
+        Bytes.Put16(rom25, 0x6000, 0x5555); Bytes.Put16(rom25, 0x6010, 0xABCD); Bytes.Put16(rom25, 0x006C, 0xABCD);
+        Bytes.Put16(rom25, 0x27FFF2, 0xAAAA); Bytes.Put16(rom25, 0x27FFE0, 0x5AA5); Bytes.Put16(rom25, 0x27FFE2, 0x5AA5);
+        System.Text.Encoding.ASCII.GetBytes("LF9G002T").CopyTo(rom25, 0x30000);
+        RomLayout.Wrx2_5Mb.Checksum.Fix(rom25);
+        var wmEcu = new SimulatedEcu(() => rom25);
+        var wmSession = new EcuSession(new SimulatedTransport(wmEcu));
+        wmSession.ConnectAsync().GetAwaiter().GetResult();
+        Check(Reason(() => EcuFlasher.FlashAsync(wmSession, stock, null, 13.0))?.Contains("wrong ROM") == true && wmEcu.WrittenCode().Length == 0,
+            "wrong-model guard: a 2 MB ROM on a 2.5 MB ECU is refused, nothing written");
+        wmSession.CloseAsync().GetAwaiter().GetResult();
+
+        // Gate: a wired cable is required (never Bluetooth).
+        var btSession = new EcuSession(new CanLink(new SimulatedTransport(new SimulatedEcu(() => stock)), wired: false));
+        btSession.ConnectAsync().GetAwaiter().GetResult();
+        Check(Reason(() => EcuFlasher.FlashAsync(btSession, stock, backup, 13.0))?.Contains("Bluetooth") == true, "flash refused over a non-wired link");
+
+        var ok = new EcuSession(new SimulatedTransport(new SimulatedEcu(() => stock)));
+        ok.ConnectAsync().GetAwaiter().GetResult();
+
+        // Gate: a structurally broken ROM (markers gone) can't be made valid — refused. (A valid tune for a
+        // known calibration is allowed: the tuner chooses what to write.)
+        var broken = (byte[])stock.Clone();
+        Bytes.Put16(broken, 0x6000, 0x1234); // wreck the 0x5555 marker; Fix only touches the correction word
+        Check(Reason(() => EcuFlasher.FlashAsync(ok, broken, backup, 13.0))?.Contains("couldn't be made valid") == true, "flash refused for a ROM whose checksums can't be made valid");
+
+        // Gate: a supplied backup that isn't a valid full ROM for this ECU is rejected.
+        Check(Reason(() => EcuFlasher.FlashAsync(ok, stock, new RomBackup(broken, null), 13.0))?.Contains("don't add up") == true, "flash refused when the backup file is corrupt / another tool's");
+        Check(Reason(() => EcuFlasher.FlashAsync(ok, stock, new RomBackup(stock, 0x100000), 13.0))?.Contains("restore") == true, "flash refused when the supplied backup is incomplete");
+
+        // Gate: low battery voltage.
+        Check(Reason(() => EcuFlasher.FlashAsync(ok, stock, backup, 11.0))?.Contains("too low") == true, "flash refused on low battery voltage");
+
+        // Gate: another tool's encrypted file.
+        var enc = (byte[])stock.Clone();
+        new byte[] { 0xF1, 0x35, 0xFA, 0x11 }.CopyTo(enc, 0x6000);
+        Check(Reason(() => EcuFlasher.FlashAsync(ok, enc, backup, 13.0))?.Contains("encrypted") == true, "flash refused for another tool's encrypted file");
+        ok.CloseAsync().GetAwaiter().GetResult();
+    }
+
+    // ---- 2.5 MB (2019–2021 WRX, SH72544): synthesize a valid image and flash it end-to-end. ----
+    {
+        var rom = new byte[0x280000];
+        Array.Fill(rom, (byte)0xFF);
+        Bytes.Put16(rom, 0x6000, 0x5555);                 // boot signature word (55 55 FF FF at 0x6000)
+        Bytes.Put16(rom, 0x6010, 0xABCD); Bytes.Put16(rom, 0x006C, 0xABCD); // word 0x006C == word 0x6010
+        Bytes.Put16(rom, 0x27FFF2, 0xAAAA);
+        Bytes.Put16(rom, 0x27FFE0, 0x5AA5); Bytes.Put16(rom, 0x27FFE2, 0x5AA5);
+        System.Text.Encoding.ASCII.GetBytes("LF9G002T").CopyTo(rom, 0x30000); // a 2.5 MB WRX calibration ID
+        RomLayout.Wrx2_5Mb.Checksum.Fix(rom);
+        Check(RomLayout.Wrx2_5Mb.Checksum.IsValid(rom), "synthesized 2.5 MB image checksums valid");
+
+        var image = WritePreflight.PrepareImage(rom);
+        Check(image != null && image.Region == FlashRegion.RomCode2_5Mb && image.CalId == "LF9G002T", "PrepareImage recognises a 2.5 MB ROM and its cal ID");
+
+        var ecu = new SimulatedEcu(() => rom);
+        var session = new EcuSession(new SimulatedTransport(ecu));
+        session.ConnectAsync().GetAwaiter().GetResult();
+        int written = EcuFlasher.FlashAsync(session, rom, null, 13.0).GetAwaiter().GetResult();
+        Check(written == FlashRegion.RomCode2_5Mb.Size, $"flash wrote the whole 2.5 MB code region (0x{written:X})");
+        Check(ecu.WrittenCode().AsSpan().SequenceEqual(new Ssm4Cipher().Encrypt(rom[0x6000..])), "2.5 MB ECU received the SSM4-encrypted code region, byte-for-byte");
+        session.CloseAsync().GetAwaiter().GetResult();
+    }
+}
+
+// ---- TuningEssentials: pick the headline WRX maps to auto-star ----
+{
+    var defs = new List<TableDef>
+    {
+        new() { Name = "MAF Sensor Scaling", Level = 1 },
+        new() { Name = "Base Timing (EGR Off, TGV Open)", Level = 1 },
+        new() { Name = "Target Boost", Level = 1 },
+        new() { Name = "Requested Torque (Drive Mode 2, Sport, Monitor)", Level = 1 }, // read-only mirror
+        new() { Name = "(P0068) MAP/MAF - Throttle Position Correlation", Level = 1 }, // trouble code
+        new() { Name = "Some Advanced Thing", Level = 3 },
+    };
+    var picked = TuningEssentials.Pick(defs);
+    Check(picked.Contains("MAF Sensor Scaling") && picked.Contains("Base Timing (EGR Off, TGV Open)") && picked.Contains("Target Boost"),
+        "essentials include the headline level-1 maps");
+    Check(!picked.Any(n => n.Contains("Monitor")), "essentials skip read-only Monitor mirrors");
+    Check(!picked.Any(n => n.StartsWith("(P")), "essentials skip diagnostic trouble-code tables");
+    Check(!picked.Contains("Some Advanced Thing"), "essentials skip non-level-1 tables when a def ranks them");
+
+    // A definition that doesn't rank its tables: fall back to matching the core maps by name.
+    var noLevels = new List<TableDef>
+    {
+        new() { Name = "MAF Sensor Scaling" },
+        new() { Name = "Wastegate Duty Initial" },
+        new() { Name = "Random Diagnostic Counter" },
+    };
+    var fb = TuningEssentials.Pick(noLevels);
+    Check(fb.Contains("MAF Sensor Scaling") && fb.Contains("Wastegate Duty Initial") && !fb.Contains("Random Diagnostic Counter"),
+        "essentials fall back to name matching when no levels are set");
+}
+
+// ---- Trouble codes (OBD-II mode 03/07/0A read, mode 04 clear) ----
+{
+    // Encoding: the two raw bytes map to J2012 text.
+    Check(TroubleCodes.DecodeDtc(0x01, 0x71) == "P0171", "DTC 01 71 decodes to P0171");
+    Check(TroubleCodes.DecodeDtc(0x43, 0x0A) == "C030A", "DTC high 2 bits pick the letter (C...)");
+    Check(TroubleCodes.DecodeDtc(0xD2, 0xEF) == "U12EF", "DTC decodes network letter + hex nibbles");
+
+    // Parsing handles the ISO-CAN count byte, raw pairs, and 00 00 padding.
+    var withCount = TroubleCodes.ParseDtcs(new byte[] { 0x43, 0x02, 0x01, 0x71, 0x03, 0x00 }, 0x43, DtcKind.Stored);
+    Check(withCount.Count == 2 && withCount[0].Code == "P0171" && withCount[1].Code == "P0300", "parse: SID + count byte + pairs");
+    var noCount = TroubleCodes.ParseDtcs(new byte[] { 0x43, 0x01, 0x71, 0x04, 0x20 }, 0x43, DtcKind.Stored);
+    Check(noCount.Count == 2 && noCount[1].Code == "P0420", "parse: no count byte, straight pairs");
+    var padded = TroubleCodes.ParseDtcs(new byte[] { 0x43, 0x00, 0x01, 0x71, 0x00, 0x00 }, 0x43, DtcKind.Stored);
+    Check(padded.Count == 1 && padded[0].Code == "P0171", "parse: 00 00 padding pairs are dropped");
+    Check(TroubleCodes.ParseDtcs(new byte[] { 0x7F, 0x03, 0x11 }, 0x43, DtcKind.Stored).Count == 0, "parse: a 7F refusal yields no codes");
+
+    // Descriptions: exact catalog hit, misfire family, and generic fallback.
+    Check(DtcCatalog.Describe("P0420").Contains("Catalyst"), "catalog describes P0420");
+    Check(DtcCatalog.Describe("P0302") == "Cylinder 2 misfire detected", "catalog derives per-cylinder misfire");
+    Check(DtcCatalog.Describe("P1234").Contains("manufacturer-specific"), "unknown P1xxx reads as manufacturer-specific");
+    Check(DtcCatalog.Describe("U0101").Contains("Network"), "unknown U code reads as network/communication");
+
+    // End to end on the simulator: read seeded codes, then clear, then read none.
+    var dtcSim = new EcuSession(new SimulatedTransport(new SimulatedEcu()));
+    dtcSim.ConnectAsync().GetAwaiter().GetResult();
+    var codes = TroubleCodes.ReadAllAsync(dtcSim.Ecu).GetAwaiter().GetResult();
+    Check(codes.Any(c => c.Code == "P0171" && c.Kind == DtcKind.Stored), "sim read: stored P0171 present");
+    Check(codes.Any(c => c.Code == "P0420" && c.Kind == DtcKind.Pending), "sim read: pending P0420 present");
+    Check(TroubleCodes.ClearAsync(dtcSim.Ecu).GetAwaiter().GetResult(), "sim clear acknowledged (mode 04 -> 44)");
+    Check(TroubleCodes.ReadAllAsync(dtcSim.Ecu).GetAwaiter().GetResult().Count == 0, "sim read after clear: no codes");
+    dtcSim.CloseAsync().GetAwaiter().GetResult();
+}
+
+// ---- Log viewer: nearest-row scrub lookup + channel range ----
+{
+    var t = new double[] { 0.0, 0.1, 0.2, 0.35, 0.5 };
+    Check(LogSeries.NearestRow(t, 0.2) == 2, "NearestRow finds an exact timestamp");
+    Check(LogSeries.NearestRow(t, 0.26) == 2, "NearestRow rounds to the closer sample (0.26 -> 0.2)");
+    Check(LogSeries.NearestRow(t, 0.44) == 4, "NearestRow rounds up to the closer sample (0.44 -> 0.5)");
+    Check(LogSeries.NearestRow(t, -5) == 0 && LogSeries.NearestRow(t, 99) == 4, "NearestRow clamps outside the range");
+    Check(LogSeries.NearestRow(Array.Empty<double>(), 1) == -1, "NearestRow on an empty series is -1");
+
+    var r = LogSeries.FiniteRange(new[] { double.NaN, 3.0, -1.0, double.NaN, 7.5 });
+    Check(r is { Min: -1.0, Max: 7.5 }, "FiniteRange ignores NaN");
+    Check(LogSeries.FiniteRange(new[] { double.NaN, double.NaN }) is null, "FiniteRange is null when nothing is finite");
+
+    // Parse a tiny log and resolve channels by role, as the viewer does.
+    var log = LoggedData.Parse(new[]
+    {
+        "Time (msec),Engine Speed (rpm),Air/Fuel Ratio (AFR),Boost (psi)",
+        "0,2000,14.7,2.0",
+        "100,3000,13.2,10.5",
+        "200,4000,11.8,16.0",
+    });
+    Check(log.RowCount == 3 && Math.Abs(log.TimeS[2] - 0.2) < 1e-9, "log parses rows and re-bases time to seconds");
+    int afr = log.Role("afr"), boost = log.Role("boost");
+    Check(afr > 0 && boost > 0 && Math.Abs(log.At(2, afr) - 11.8) < 1e-9, "viewer resolves AFR/Boost channels by role");
+    int row = LogSeries.NearestRow(log.TimeS, 0.09);
+    Check(row == 1 && Math.Abs(log.At(row, boost) - 10.5) < 1e-9, "scrub to 0.09 s reads the 100 ms sample's boost");
+}
+
+// ---- 2.5 MB tune editing (2019–2021 WRX): the owner's real LF9G002T ROM through the full editor ----
+{
+    string rom25Path = @"C:\Users\Raymond\Downloads\ROM_LF9G002T_2026-11-28_14-29-44.bin";
+    string defs25 = Path.Combine(root, "wrx-2015-2021", "subaru-dit-defs", "definitions", "ecuflash", "Imperial");
+    if (!File.Exists(rom25Path)) Console.WriteLine($"SKIP  {rom25Path} not found");
+    else if (!Directory.Exists(defs25)) Console.WriteLine($"SKIP  {defs25} not found");
+    else
+    {
+        var rom = File.ReadAllBytes(rom25Path);
+        Check(rom.Length == 0x280000, "LF9G002T ROM is 2.5 MB");
+        Check(RomLayout.For(rom) == RomLayout.Wrx2_5Mb, "2.5 MB ROM maps to the Wrx2_5Mb layout");
+        Check(RomLayout.Wrx2_5Mb.CalId(rom) == "LF9G002T", "cal ID reads as LF9G002T");
+        var status = RomCheck.Classify(rom);
+        Check(status.Kind == RomKind.Stock, $"2.5 MB LF9G002T is recognised as a factory ROM ({status.Kind})");
+
+        var lib = new DefinitionLibrary();
+        lib.Folders.Add(defs25);
+        lib.Refresh();
+        var match = lib.MatchesFor(rom).FirstOrDefault();
+        Check(match != null, $"LF9G002T definition matches the ROM ({Path.GetFileName(match?.SourceFile)})");
+        if (match != null)
+        {
+            var def = lib.Resolve(match);
+            var doc = new TuneDocument(rom25Path, rom, def);
+            Check(doc.CanEdit, $"2.5 MB stock ROM edits directly, no Expert Mode ({doc.Status.Kind})");
+            int opened = def.Tables.Count(t => !doc.IsSwitch(t) && doc.Table(t.Name) != null);
+            Check(opened > 50, $"2.5 MB tables open ({opened} of {def.Tables.Count})");
+
+            var table = def.Tables.Select(t => doc.Table(t.Name)).OfType<RomTable>().First(t => t.Rows > 2 && t.Cols > 2);
+            var v = doc.Values(table);
+            var sel = new CellRange(0, 0, 1, 1);
+            try { doc.SetValues(table, TableTools.Nudge(table, v, sel, 1), "test"); }
+            catch (ArgumentException) { doc.SetValues(table, TableTools.Nudge(table, v, sel, -1), "test"); }
+            Check(doc.IsChanged(table), $"editing {table.Name} works on a 2.5 MB ROM");
+
+            var tuned = doc.BuildTune();
+            Check(RomLayout.Wrx2_5Mb.Checksum.IsValid(tuned), "built 2.5 MB RayTune has valid factory checksums");
+            var st = RomCheck.Classify(tuned);
+            Check(st.Kind == RomKind.RayTune && st.Restored!.SequenceEqual(rom), "2.5 MB tune is a RayTune that restores to the exact stock ROM");
+        }
+    }
+}
+
+// ---- Cell tracking (map tracing): axis classification, nearest cell, live-value mapping ----
+{
+    Check(CellTracking.Classify(new TableAxis { Name = "Engine Speed", Units = "RPM" }) == AxisKind.Rpm, "RPM axis classified");
+    Check(CellTracking.Classify(new TableAxis { Name = "Engine Load", Units = "g/rev" }) == AxisKind.Load, "load (g/rev) axis classified");
+    Check(CellTracking.Classify(new TableAxis { Name = "Manifold Pressure", Units = "psi" }) == AxisKind.Map, "MAP axis classified");
+    var axis = new[] { 800.0, 1200, 1600, 2400, 3200, 4000, 4800, 5600 };
+    Check(CellTracking.Nearest(axis, 3000) == 4 && CellTracking.Nearest(axis, 820) == 0 && CellTracking.Nearest(axis, 9000) == 7, "nearest axis index found");
+    Check(CellTracking.Nearest(new[] { 5600.0, 4000, 2400, 800 }, 2300) == 2, "nearest works on a descending axis");
+
+    // Live load from MAF + RPM when there's no direct load value: 12 g/s at 3000 rpm = 0.24 g/rev.
+    double? Get(string role) => role switch { "maf" => 12.0, "rpm" => 3000.0, _ => null };
+    Check(Math.Abs(CellTracking.AxisValue(AxisKind.Load, Get)!.Value - 0.24) < 1e-9, "load computed as g/rev from MAF and RPM");
+
+    // Role matching against the simulator's SUBUDS params.
+    var subuds = SubUdsDef.SimulatorParams();
+    Check(CellTracking.RoleParam("rpm", subuds)?.Name == "Engine Speed", "rpm role matched to Engine Speed");
+    Check(CellTracking.RoleParam("maf", subuds)?.Name == "Mass Airflow", "maf role matched to Mass Airflow");
+}
+
+// ---- OBDX Pro VX DVI protocol: framing, init frames, filter, parser resync (pinned to the gocan reference) ----
+{
+    string H(byte[] b) => Convert.ToHexString(b);
+    Check(ObdxDvi.Checksum(0x31, new byte[] { 0x01, 0x02 }) == 0xC9, "DVI checksum 0x31 01 02 = C9");
+    Check(ObdxDvi.Checksum(0x25, Array.Empty<byte>()) == 0xDA, "DVI checksum 0x25 (no data) = DA");
+    Check(H(ObdxDvi.Encode(0x31, 0x01, 0x02)) == "31020102C9", "DVI frame: HS-CAN");
+    Check(H(ObdxDvi.Encode(0x34, 0x15, 0x06)) == "34021506AE", "DVI frame: 500 kbit");
+    Check(H(ObdxDvi.Encode(0x34, 0x0F, 0x00)) == "34020F00BA", "DVI frame: no TX auto-format");
+    Check(H(ObdxDvi.Encode(0x34, 0x0B, 0x00)) == "34020B00BE", "DVI frame: no RX auto-process");
+    Check(H(ObdxDvi.Encode(0x24, 0x01, 0x00)) == "24020100D8", "DVI frame: no write-response");
+    Check(H(ObdxDvi.Encode(0x31, 0x02, 0x01)) == "31020201C9", "DVI frame: networking on");
+    Check(H(ObdxDvi.SendCan(0x7E0, new byte[] { 0x02, 0x01, 0x00, 0, 0, 0, 0, 0 })) == "100C000007E00201000000000000F9", "DVI send CAN frame to 0x7E0");
+    Check(H(ObdxDvi.FilterFrame(0, 0x7E8)) == "34110000000001000007E8000007FF00000000C4", "DVI acceptance filter for 0x7E8");
+
+    // Parser: ASCII switch acks ahead of the first binary frame must not stall it (the resync bug).
+    var parser = new ObdxDvi.Parser();
+    var payload = new byte[] { 0x06, 0x41, 0x00, 0x11, 0x22, 0x33, 0x44 };
+    var good = ObdxDvi.Encode(ObdxDvi.CmdRecv, new byte[] { 0, 0, 0x07, 0xE8 }.Concat(payload).ToArray());
+    var acks = System.Text.Encoding.ASCII.GetBytes("E0\r\nOK\r\n>OK\r\n>OK\r\n>");
+    var stream = acks.Concat(good).ToArray();
+    var frames = parser.Feed(stream, stream.Length);
+    var can = frames.Select(f => ObdxDvi.RecvCan(f.Cmd, f.Data)).FirstOrDefault(c => c != null);
+    Check(can != null && can.Id == 0x7E8 && can.Data.AsSpan().SequenceEqual(payload), "DVI parser resyncs past ASCII acks and decodes the CAN frame");
+
+    // Parser: a single stray byte before a good frame doesn't lose it.
+    var p2 = new ObdxDvi.Parser();
+    var g2 = ObdxDvi.Encode(ObdxDvi.CmdRecv, new byte[] { 0, 0, 0x07, 0xE8, 0x01, 0x02 });
+    var s2 = new byte[] { 0xFF }.Concat(g2).Concat(g2).ToArray();
+    var c2 = p2.Feed(s2, s2.Length).Select(f => ObdxDvi.RecvCan(f.Cmd, f.Data)).FirstOrDefault(c => c != null);
+    Check(c2 != null && c2.Id == 0x7E8 && c2.Data.AsSpan().SequenceEqual(new byte[] { 0x01, 0x02 }), "DVI parser resyncs past a stray byte");
+
+    // Parser across chunk boundaries: a frame split over two reads still comes out whole.
+    var p3 = new ObdxDvi.Parser();
+    var g3 = ObdxDvi.Encode(ObdxDvi.CmdRecv, new byte[] { 0, 0, 0x07, 0xE8, 0xAB, 0xCD });
+    var first = p3.Feed(g3[..3], 3);
+    Check(first.Count == 0, "DVI parser waits for the rest of a split frame");
+    var rest = p3.Feed(g3[3..], g3.Length - 3);
+    Check(rest.Count == 1 && ObdxDvi.RecvCan(rest[0].Cmd, rest[0].Data)!.Id == 0x7E8, "DVI parser completes a frame split across reads");
+}
+
+// ---- Log analysis: parsing, pull detection, virtual dyno, MAF tuner ----
+{
+    // A tiny synthetic log: Time, RPM, Throttle, Vehicle Speed — one clean WOT pull then a lift.
+    var lines = new List<string> { "Time (msec),Engine Speed (rpm),Throttle Position (%),Vehicle Speed (mph)" };
+    // Idle for a moment.
+    for (int i = 0; i < 5; i++) lines.Add($"{i * 100},900,3,0");
+    // Pull: 3000 → 6500 rpm over 2.5 s at WOT, speed rising with rpm.
+    for (int i = 0; i <= 25; i++)
+    {
+        double ms = 500 + i * 100;
+        double rpm = 3000 + i * 140;
+        double mph = 30 + i * 2.4;
+        lines.Add($"{ms:0},{rpm:0},95,{mph:0.0}");
+    }
+    // Lift off.
+    for (int i = 0; i < 5; i++) lines.Add($"{3100 + i * 100},5200,4,70");
+
+    var log = LoggedData.Parse(lines);
+    Check(log.RowCount == 36, "log parses every data row");
+    Check(log.Role("rpm") == 1 && log.Role("throttle") == 2 && log.Role("speed") == 3, "log finds columns by role");
+    Check(Math.Abs(log.TimeS[0]) < 1e-9 && Math.Abs(log.TimeS[1] - 0.1) < 1e-9, "log time re-bases to seconds");
+
+    var pulls = PullDetector.Find(log);
+    Check(pulls.Count == 1, "pull detector finds the one WOT run");
+    Check(pulls.Count == 1 && pulls[0].RpmStart <= 3100 && pulls[0].RpmEnd >= 6400, "pull spans the rpm range");
+    Check(pulls.Count == 1 && Math.Abs(pulls[0].DurationS - 2.5) < 0.2, "pull duration is right");
+
+    // A WOT run at WOT but barely rising (idling throttle blip) is not a pull.
+    var flat = new List<string> { "Time (msec),Engine Speed (rpm),Throttle Position (%)" };
+    for (int i = 0; i < 20; i++) flat.Add($"{i * 100},3000,95");
+    Check(PullDetector.Find(LoggedData.Parse(flat)).Count == 0, "pull detector rejects a flat-rpm WOT stretch");
+
+    // Virtual dyno: constant acceleration, no drag/roll → wheel power must equal m·a·v exactly.
+    {
+        double mass = 1500, a = 4.0; // kg, m/s²
+        int n = 40;
+        var t = new double[n]; var v = new double[n]; var rpm = new double[n];
+        for (int i = 0; i < n; i++) { t[i] = i * 0.05; v[i] = 2 + a * t[i]; rpm[i] = 3000 + i * 80; }
+        var p = new DynoParams { WeightLb = mass / 0.45359237, DragArea = 0, RollingResistance = 0, DrivetrainLoss = 0 };
+        var dyno = VirtualDyno.Compute(t, v, rpm, p);
+        Check(dyno.HasData, "virtual dyno produces a curve");
+        // Check a mid-curve bucket against the exact physics: P = m·a·v at that bucket's speed.
+        var mid = dyno.Curve[dyno.Curve.Count / 2];
+        double vAtBucket = 2 + a * ((mid.Rpm - 3000) / 80 * 0.05);
+        double expectedHp = mass * a * vAtBucket / 745.6999;
+        Check(Math.Abs(mid.WheelHp - expectedHp) / expectedHp < 0.05, "virtual dyno wheel power matches m·a·v");
+        Check(dyno.PeakCrankHp >= dyno.PeakWheelHp, "crank hp accounts for drivetrain loss");
+    }
+
+    // Speed-from-rpm helper: 1:1 overall ratio, 25.96\" tyre → one wheel rev per engine rev.
+    {
+        double sp = VirtualDyno.SpeedMsFromRpm(600, 1.0, 25.96);
+        double expected = 600 / 60.0 * Math.PI * 25.96 * 0.0254; // 10 rev/s × circumference
+        Check(Math.Abs(sp - expected) < 1e-6, "speed-from-rpm uses tyre circumference");
+    }
+
+    // MAF tuner: open-loop factor is measured/commanded; closed-loop uses the trims.
+    var opt = new MafTuneOptions();
+    Check(Math.Abs(MafTuner.FactorFor(afr: 12.0, cmd: 11.0, stft: double.NaN, ltft: double.NaN, opt)!.Value - 12.0 / 11.0) < 1e-9,
+        "MAF tuner open-loop factor is measured/commanded");
+    Check(Math.Abs(MafTuner.FactorFor(afr: 14.7, cmd: 14.7, stft: 5, ltft: 3, opt)!.Value - 1.08) < 1e-9,
+        "MAF tuner closed-loop factor is 1 + total trim");
+
+    // Suggest: 10% lean everywhere at 2.0 V should raise that breakpoint ~10%, leave starved cells alone.
+    double[] volts = { 1.0, 1.5, 2.0, 2.5, 3.0 };
+    double[] cur = { 5, 10, 20, 35, 60 };
+    var obs = Enumerable.Range(0, 20).Select(_ => new MafObservation(2.0, 1.10)).ToList();
+    var sug = MafTuner.Suggest(volts, cur, obs, opt);
+    Check(sug[2].Samples == 20 && Math.Abs(sug[2].Suggested - 22.0) < 1e-6, "MAF tuner scales a well-sampled breakpoint");
+    Check(sug[0].Samples == 0 && sug[0].Suggested == sug[0].Current, "MAF tuner leaves an unsampled breakpoint alone");
+    // A wild factor is clamped to the max step.
+    var wild = Enumerable.Range(0, 20).Select(_ => new MafObservation(2.5, 2.0)).ToList();
+    var sugWild = MafTuner.Suggest(volts, cur, wild, opt);
+    Check(Math.Abs(sugWild[3].Suggested - 35 * 1.25) < 1e-6, "MAF tuner clamps a change to the max step");
+}
+
+// ---- Knock / DAM monitor ----
+{
+    var m = new KnockMonitor();
+    Check(m.Push(new KnockReading(0, 3000, 1.5, Dam: 1.0, Fbkc: 0, Flkc: 0)) == KnockLevel.Good, "knock: clean reading is Good");
+    Check(m.Push(new KnockReading(0.1, 3200, 1.6, Dam: 0.94, Fbkc: 0, Flkc: 0)) == KnockLevel.Caution, "knock: DAM off ceiling is Caution");
+    Check(m.Push(new KnockReading(0.2, 3400, 1.7, Dam: 1.0, Fbkc: -1.4, Flkc: 0)) == KnockLevel.Caution, "knock: small correction is Caution");
+    Check(m.Push(new KnockReading(0.3, 3600, 1.8, Dam: 1.0, Fbkc: -2.8, Flkc: 0)) == KnockLevel.Knock, "knock: correction past the line is Knock");
+    Check(m.EventCount == 1 && m.LastEvent!.Channel == "Feedback Knock Correction" && Math.Abs(m.LastEvent.Degrees + 2.8) < 1e-9, "knock: a knock event is logged with its channel and value");
+
+    // Session worst-case tracking.
+    Check(m.MinDam == 0.94 && m.WorstFbkc == -2.8, "knock: tracks lowest DAM and deepest correction");
+
+    // Debounce: holding knock across close samples doesn't spam events; a later sample past the gap does.
+    m.Push(new KnockReading(0.34, 3600, 1.8, 1.0, -2.9, 0));   // within 0.75 s gap
+    Check(m.EventCount == 1, "knock: held knock within the gap doesn't add events");
+    m.Push(new KnockReading(1.2, 3700, 1.9, 1.0, -2.6, 0));    // past the gap, still knocking
+    Check(m.EventCount == 2, "knock: a fresh event logs after the debounce gap");
+
+    // Recovery.
+    Check(m.Push(new KnockReading(2.0, 3800, 2.0, 1.0, 0, 0)) == KnockLevel.Good, "knock: returns to Good when corrections clear");
+
+    // Missing channels: DAM-only still classifies, FLKC absent is fine.
+    var m2 = new KnockMonitor();
+    Check(m2.Push(new KnockReading(0, 3000, 1.5, Dam: 1.0, Fbkc: null, Flkc: null)) == KnockLevel.Good, "knock: works with only DAM present");
+
+    // PickParam resolves roles by name and keeps FBKC and FLKC apart.
+    LogParam P(string name) => new(name, name, "deg", new ParamSource.Obd(0), 1, "Knock", false);
+    var avail = new List<LogParam> { P("Feedback Knock Correction"), P("Fine Knock Learning"), StandardParams.Get("ssmDam")! };
+    Check(KnockMonitor.PickParam("fbkc", avail)?.Name == "Feedback Knock Correction", "knock: picks Feedback Knock Correction");
+    Check(KnockMonitor.PickParam("flkc", avail)?.Name == "Fine Knock Learning", "knock: picks Fine Knock Learning (not the FBKC one)");
+    Check(KnockMonitor.PickParam("dam", avail)?.Id == "ssmDam", "knock: picks the DAM parameter");
+}
+
+Console.WriteLine($"\n{pass} passed, {fail} failed");
+return fail == 0 ? 0 : 1;
+
+// A transport that swallows the first N requests (no answer), so the reads time out — simulating the cold-bus
+// miss on the first multi-frame 22 F182 right after connect. After the quota it delegates to the real inner.
+sealed class FlakyTransport : ICanTransport
+{
+    private readonly ICanTransport _inner;
+    private int _dropSends;
+    public FlakyTransport(ICanTransport inner, int dropSends) { _inner = inner; _dropSends = dropSends; }
+    public string DisplayName => _inner.DisplayName;
+    public Action<string>? TrafficListener { get => _inner.TrafficListener; set => _inner.TrafficListener = value; }
+    public Task OpenAsync(int bitrate = 500_000, CancellationToken ct = default) => _inner.OpenAsync(bitrate, ct);
+    public Task CloseAsync() => _inner.CloseAsync();
+    public void ClearReceive() => _inner.ClearReceive();
+    public Task<CanFrame?> ReceiveAsync(long timeoutMs, CancellationToken ct = default) => _inner.ReceiveAsync(timeoutMs, ct);
+    public Task SendAsync(CanFrame frame, CancellationToken ct = default)
+    {
+        if (_dropSends > 0) { _dropSends--; return Task.CompletedTask; } // swallow: no answer, the read times out
+        return _inner.SendAsync(frame, ct);
+    }
+}

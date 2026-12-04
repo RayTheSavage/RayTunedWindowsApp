@@ -1,0 +1,191 @@
+namespace RayTuned.Core;
+
+/// <summary>
+/// A writable flash region of the SH72543/SH72544 (FA20DIT) ECU: the code region, addressed by the ROM
+/// file's own 0-based offset (starting at <see cref="SubaruFlasher.CodeStart"/>). The protected boot area
+/// (0x0000–0x6000) is never written.
+/// </summary>
+public sealed record FlashRegion(string Name, int Size, int FullSize)
+{
+    /// <summary>2015–2018 WRX (SH72543), 2 MB: 0x1FA000 code bytes after the 0x6000 boot area.</summary>
+    public static readonly FlashRegion RomCode2Mb = new("2 MB (2015–2018)", 0x1FA000, 0x200000);
+
+    /// <summary>2019–2021 WRX (SH72544), 2.5 MB.</summary>
+    public static readonly FlashRegion RomCode2_5Mb = new("2.5 MB (2019–2021)", 0x27A000, 0x280000);
+
+    public static readonly IReadOnlyList<FlashRegion> All = new[] { RomCode2Mb, RomCode2_5Mb };
+}
+
+/// <summary>
+/// Writes the code region of an FA20DIT ROM to the engine ECU over the SH72543/SH72544 bootloader, in the
+/// sequence grounded in FastECU's own source: vendor session 0x43 → SecurityAccess unlock → vendor kernel
+/// session 0x42 → one RequestDownload for the whole region → erase (routine 0x0201) → per-256-byte
+/// SubaruTransferRequest (0xB6) of SSM4-encrypted blocks → RequestTransferExit → checksum verify (routine
+/// 0x0202). Every block's reply is checked and retried (idempotent: the same block to the same address),
+/// and a keep-alive goes out if the link stalls between blocks.
+///
+/// This sequence is confirmed from the real bootloader's source but NOT yet verified on a running ECU, which
+/// is exactly why a known-good stock backup is mandatory before any write (see <see cref="WritePreflight"/>).
+/// </summary>
+public static class SubaruFlasher
+{
+    /// <summary>Where the code region starts in a full image (after the 3 protected boot blocks).</summary>
+    public const int CodeStart = 0x6000;
+
+    /// <summary>The 4 bytes at 0x6000 as the flash holds them (plaintext). An SSM read returns this on real silicon.</summary>
+    public static readonly byte[] Sh72543IdPlaintext = { 0x55, 0x55, 0xFF, 0xFF };
+
+    /// <summary>The same 4 bytes in their SSM4-encrypted form, accepted in case an adapter returns the raw flash.</summary>
+    public static readonly byte[] Sh72543IdEncrypted = { 0xF1, 0x35, 0xFA, 0x11 };
+
+    private const int WriteSession = 0x43;
+    private const int KernelSession = 0x42;
+    private const int EraseRoutine = 0x0201;
+    private static readonly byte[] EraseParams = { 0x0F, 0xFF, 0xFF, 0xFF };
+    private const int ChecksumRoutine = 0x0202;
+    private static readonly byte[] ChecksumParams = { 0x01 };
+    private const int Block = 0x100;
+
+    /// <summary>
+    /// Best-effort confirm that the connected ECU is the SH72543/SH72544 the FA20DIT key applies to, by
+    /// reading 4 bytes at 0x6000 over SSM: true = the expected signature, false = a different one (don't
+    /// write), null = couldn't read it (SSM isn't the FastECU read path, so a failure here isn't proof of a
+    /// wrong ECU — the calibration-ID → key match is the real guarantee).
+    /// </summary>
+    public static async Task<bool?> ConfirmEcuIdentityAsync(EcuClient ecu, CancellationToken ct = default)
+    {
+        byte[]? bytes;
+        try { bytes = await Ssm.ReadBlockAsync(ecu, 0x6000, 4, ct).ConfigureAwait(false); }
+        catch { return null; }
+        if (bytes == null) return null;
+        return bytes.AsSpan().SequenceEqual(Sh72543IdPlaintext) || bytes.AsSpan().SequenceEqual(Sh72543IdEncrypted);
+    }
+
+    /// <summary>
+    /// Writes <paramref name="codeData"/> (exactly <paramref name="region"/>.Size bytes — the plaintext code
+    /// region) to the ECU, encrypting the whole region with <paramref name="cipher"/> first. Unlocks with
+    /// <paramref name="profile"/> at <paramref name="level"/>. Returns the number of bytes written.
+    /// </summary>
+    public static async Task<int> WriteRomCodeAsync(
+        EcuSession session, FlashRegion region, byte[] codeData, IFlashBlockCipher cipher,
+        EngineProfile profile, int level = 1,
+        Action<string>? onNote = null, Action<double>? onProgress = null, CancellationToken ct = default)
+    {
+        if (codeData.Length != region.Size)
+            throw new ArgumentException($"{region.Name} is {region.Size} bytes, got {codeData.Length}.");
+
+        var ecu = session.Ecu;
+        int baseAddress = CodeStart;
+        // The image-size guard (data must be exactly the region size, so the kernel's single erase-the-whole-
+        // window step can't leave flash half-written) is enforced by the length check above.
+        var toSend = cipher.Encrypt(codeData);
+
+        try
+        {
+            // fd801dc boot-loop recovery: an interrupted write leaves the ECU stuck in its onboard kernel. A
+            // healthy ECU refuses a bare RequestDownload before a session (7F 34); one already in the kernel
+            // accepts it (74 20). When it's already live, skip the session/security/jump handshake it won't take
+            // again and go straight to re-opening the window and rewriting.
+            bool kernelAlive = await UdsFlash.ProbeDownloadWindowAsync(ecu, baseAddress, region.Size, ct).ConfigureAwait(false) == UdsFlash.DownloadProbe.Accepted;
+
+            if (!kernelAlive)
+            {
+                await UdsFlash.SessionControlAsync(ecu, WriteSession, ct).ConfigureAwait(false);
+                onNote?.Invoke("Unlocking the ECU…");
+                await SecurityAccess.UnlockAsync(ecu, level, profile.Algorithm(level), ct).ConfigureAwait(false);
+                await UdsFlash.SessionControlAsync(ecu, KernelSession, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                onNote?.Invoke("ECU is already in its kernel (recovering an interrupted write)…");
+            }
+
+            // fd801dc wrong-model guard (2 MB image only): a real 2 MB chip refuses the 2.5 MB window (7F 34);
+            // a 2.5 MB chip accepts it. If accepted, this is a 2.5 MB ECU and a 2 MB ROM would under-flash it —
+            // stop before the erase. (A 2.5 MB image on a 2 MB chip is caught by the window request below.)
+            if (region == FlashRegion.RomCode2Mb)
+            {
+                switch (await UdsFlash.ProbeDownloadWindowAsync(ecu, baseAddress, FlashRegion.RomCode2_5Mb.Size, ct).ConfigureAwait(false))
+                {
+                    case UdsFlash.DownloadProbe.Accepted:
+                        throw new FlashException("This ECU accepted a 2.5 MB flash window but the ROM is 2 MB — it's a 2.5 MB ECU and this is the wrong ROM. Nothing was erased.");
+                    case UdsFlash.DownloadProbe.Refused:
+                        break; // genuinely a 2 MB chip — proceed
+                    default:
+                        throw new FlashException("Couldn't confirm the ECU's flash size before writing. Stopping rather than risk a wrong-size flash. Nothing was erased.");
+                }
+            }
+
+            onNote?.Invoke("Opening the flash for writing…");
+            var refusalHint = region == FlashRegion.RomCode2_5Mb
+                ? (0x34, " — the ECU rejected the full 2.5 MB window, so it's most likely a 2 MB SH72543R or the wrong ROM. Nothing was erased.")
+                : ((int, string)?)null;
+            await UdsFlash.RequestDownloadWindowAsync(ecu, baseAddress, region.Size, refusalHint, ct).ConfigureAwait(false);
+
+            onNote?.Invoke("Erasing the ROM…");
+            await UdsFlash.RoutineControlAsync(ecu, UdsFlash.RoutineStart, EraseRoutine, EraseParams, ct: ct).ConfigureAwait(false);
+
+            onNote?.Invoke("Writing…");
+            int offset = 0;
+            long lastKeepAlive = NowMs();
+            while (offset < toSend.Length)
+            {
+                ct.ThrowIfCancellationRequested();
+                long now = NowMs();
+                if (now - lastKeepAlive > 2000)
+                {
+                    try { await UdsFlash.TesterPresentAsync(ecu, ct).ConfigureAwait(false); } catch (OperationCanceledException) { throw; } catch { /* a missed keep-alive isn't fatal */ }
+                    lastKeepAlive = now;
+                }
+                int n = Math.Min(Block, toSend.Length - offset);
+                int address = baseAddress + offset;
+                var chunk = toSend[offset..(offset + n)];
+
+                Exception? lastError = null;
+                bool sent = false;
+                for (int attempt = 0; attempt < 4; attempt++)
+                {
+                    if (attempt > 0) await Task.Delay(50 * attempt, ct).ConfigureAwait(false);
+                    try { await UdsFlash.SubaruTransferRequestAsync(ecu, address, chunk, ct: ct).ConfigureAwait(false); sent = true; break; }
+                    catch (OperationCanceledException) { throw; }
+                    catch (FlashException e) { lastError = e; }
+                    catch (IsoTpException e) { lastError = e; }
+                }
+                if (!sent)
+                    throw new FlashException($"The ECU stopped answering writing the block at 0x{address:X6}: {lastError?.Message}. Stopping rather than risk a half-written ROM.");
+
+                offset += n;
+                lastKeepAlive = NowMs();
+                onProgress?.Invoke((double)offset / toSend.Length);
+            }
+
+            if (!await RetryingAsync(20, () => UdsFlash.RequestTransferExitAsync(ecu, ct), ct).ConfigureAwait(false))
+                throw new FlashException("The ECU never confirmed closing the transfer after the write.");
+
+            await Task.Delay(100, ct).ConfigureAwait(false); // FastECU waits here before asking for the checksum
+            onNote?.Invoke("Verifying the ECU's checksum…");
+            if (!await RetryingAsync(20, () => UdsFlash.RoutineControlAsync(ecu, UdsFlash.RoutineStart, ChecksumRoutine, ChecksumParams, ct: ct), ct).ConfigureAwait(false))
+                throw new FlashException("The ECU's checksum never verified after the write.");
+        }
+        catch (SecurityAccessException e)
+        {
+            throw new FlashException($"Couldn't unlock the ECU: {e.Message}");
+        }
+        return codeData.Length;
+    }
+
+    private static async Task<bool> RetryingAsync(int attempts, Func<Task> step, CancellationToken ct)
+    {
+        for (int i = 0; i < attempts; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            try { await step().ConfigureAwait(false); return true; }
+            catch (OperationCanceledException) { throw; }
+            catch (FlashException) { /* try again */ }
+            catch (IsoTpException) { /* try again */ }
+        }
+        return false;
+    }
+
+    private static long NowMs() => System.Diagnostics.Stopwatch.GetTimestamp() * 1000 / System.Diagnostics.Stopwatch.Frequency;
+}

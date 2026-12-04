@@ -1,0 +1,84 @@
+<UserControl x:Class="RayTuned.App.ConnectView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:RayTuned.App">
+  <Grid>
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+      <StackPanel MaxWidth="1000" Margin="32,34">
+        <TextBlock Text="Your car" Style="{StaticResource H1}"/>
+        <TextBlock x:Name="TxtHint" Style="{StaticResource MutedText}" Margin="0,6,0,22" TextWrapping="Wrap"
+                   Text="Connect from the bar at the top: plug the cable into the OBD-II port, turn the ignition ON (engine off is fine), pick your adapter and press Connect. Then back up the ROM, log, or write a tune — all on the one connection."/>
+
+        <!-- Not connected -->
+        <Border x:Name="NotConnected" Background="{StaticResource Panel}" CornerRadius="8" Padding="18" BorderBrush="{StaticResource Line}" BorderThickness="1">
+          <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap"
+                     Text="Not connected. Use the Connect control in the top bar to connect to your car, and this screen fills in."/>
+        </Border>
+
+        <!-- Car info -->
+        <Border x:Name="CarPanel" Background="{StaticResource Panel}" CornerRadius="8" Padding="18"
+                BorderBrush="{StaticResource Line}" BorderThickness="1" Visibility="Collapsed">
+          <StackPanel>
+            <TextBlock Text="Car" Style="{StaticResource H2}"/>
+            <Grid Margin="0,10,0,0">
+              <Grid.ColumnDefinitions><ColumnDefinition Width="150"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+              </Grid.RowDefinitions>
+              <TextBlock Grid.Row="0" Grid.Column="0" Text="Vehicle" Style="{StaticResource MutedText}"/>
+              <TextBlock Grid.Row="0" Grid.Column="1" x:Name="TxtVehicle"/>
+              <TextBlock Grid.Row="1" Grid.Column="0" Text="VIN" Style="{StaticResource MutedText}" Margin="0,6,0,0"/>
+              <TextBlock Grid.Row="1" Grid.Column="1" x:Name="TxtVin" Margin="0,6,0,0"/>
+              <TextBlock Grid.Row="2" Grid.Column="0" Text="ROM ID" Style="{StaticResource MutedText}" Margin="0,6,0,0"/>
+              <TextBlock Grid.Row="2" Grid.Column="1" x:Name="TxtRomId" Margin="0,6,0,0"/>
+              <TextBlock Grid.Row="3" Grid.Column="0" Text="Calibration" Style="{StaticResource MutedText}" Margin="0,6,0,0"/>
+              <TextBlock Grid.Row="3" Grid.Column="1" x:Name="TxtCalId" Margin="0,6,0,0"/>
+              <TextBlock Grid.Row="4" Grid.Column="0" Text="Voltage" Style="{StaticResource MutedText}" Margin="0,6,0,0"/>
+              <TextBlock Grid.Row="4" Grid.Column="1" x:Name="TxtVolts" Margin="0,6,0,0"/>
+              <TextBlock Grid.Row="5" Grid.Column="0" Text="Support" Style="{StaticResource MutedText}" Margin="0,6,0,0"/>
+              <TextBlock Grid.Row="5" Grid.Column="1" x:Name="TxtSupport" Margin="0,6,0,0" TextWrapping="Wrap"/>
+            </Grid>
+            <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+              <Button x:Name="BtnKnock" Content="⚠️ Knock monitor" Click="Knock_Click"/>
+              <Button x:Name="BtnFlash" Content="⚡ Write / flash" Margin="10,0,0,0" Click="Flash_Click"/>
+              <Button x:Name="BtnDiag" Content="🔍 Diagnose ECU id" Margin="10,0,0,0" Click="Diagnose_Click"/>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
+        <!-- SUBUDS / ECU-id diagnostic -->
+        <Border x:Name="DiagPanel" Background="{StaticResource Panel}" CornerRadius="8" Padding="18" Margin="0,16,0,0"
+                BorderBrush="{StaticResource Line}" BorderThickness="1" Visibility="Collapsed">
+          <StackPanel>
+            <TextBlock Text="ECU id diagnostic" Style="{StaticResource H2}"/>
+            <TextBlock Style="{StaticResource MutedText}" Margin="0,8,0,0" TextWrapping="Wrap"
+                       Text="Probes the ECU for its id several ways (SSM init, 22 F182, after an extended session, OBD cal id). SUBUDS logging needs the 22 F182 id to match a definition. If it's falling back to OBD/SSM, run this and send a screenshot — it's the ground truth for why."/>
+            <TextBox x:Name="TxtDiag" IsReadOnly="True" FontFamily="Consolas" FontSize="12" Margin="0,12,0,0"
+                     Background="{StaticResource Panel2}" Foreground="{StaticResource Muted}" BorderThickness="0"
+                     TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"
+                     MaxHeight="280"/>
+            <TextBlock x:Name="TxtDiagSaved" Style="{StaticResource MutedText}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
+
+        <!-- ROM backup -->
+        <Border x:Name="BackupPanel" Background="{StaticResource Panel}" CornerRadius="8" Padding="18" Margin="0,16,0,0"
+                BorderBrush="{StaticResource Line}" BorderThickness="1" Visibility="Collapsed">
+          <StackPanel>
+            <TextBlock Text="Back up the ROM" Style="{StaticResource H2}"/>
+            <TextBlock Style="{StaticResource MutedText}" Margin="0,8,0,0" TextWrapping="Wrap"
+                       Text="Reads the whole ROM twice and saves it only if both reads match. Keep this file safe — it's the factory backup you can always return to."/>
+            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+              <Button x:Name="BtnBackup" Style="{StaticResource Primary}" Content="⬇ Back up ROM" Click="Backup_Click"/>
+              <Button x:Name="BtnCancelBackup" Content="Stop" Margin="10,0,0,0" IsEnabled="False" Click="CancelBackup_Click"/>
+            </StackPanel>
+            <ProgressBar x:Name="BackupProgress" Height="8" Margin="0,14,0,0" Minimum="0" Maximum="1" Visibility="Collapsed"
+                         Background="{StaticResource Panel2}" Foreground="{StaticResource Accent}" BorderThickness="0"/>
+            <TextBlock x:Name="TxtBackupNote" Style="{StaticResource MutedText}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
+      </StackPanel>
+    </ScrollViewer>
+  </Grid>
+</UserControl>

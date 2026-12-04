@@ -1,0 +1,255 @@
+using System.Globalization;
+using System.IO;
+using System.Xml;
+using System.Xml.Linq;
+
+namespace RayTuned.Core;
+
+/// <summary>One value from a SUBUDS logger definition, with its RAM address on each ECU that has it.</summary>
+public sealed class SubUdsParamDef
+{
+    public required string Id { get; init; }
+    public required string Name { get; init; }
+    public required string Units { get; init; }
+    public required string Expr { get; init; }
+    public required string StorageType { get; init; }
+    public string? Format { get; init; }
+    /// <summary>ECU ID (5-byte hex, as the SSM ROM ID / 22 F182 report it) → full 32-bit RAM address and byte length.</summary>
+    public required IReadOnlyDictionary<string, (long Address, int Length)> Addresses { get; init; }
+    /// <summary>The value is stored low byte first (RH850 conversions marked endian="little").</summary>
+    public bool LittleEndian { get; init; }
+
+    public bool Signed => StorageType.StartsWith("int", StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>
+/// Reads a RomRaider SUBUDS logger definition (Jengacat's DIT_Logger_SUBUDS.xml, GPL-3.0) and turns the
+/// values an ECU lists into loggable <see cref="LogParam"/>s. Every value is read-only RAM; addresses differ
+/// per ROM, so each is listed by ECU ID. FA20DIT (2015–2021) addresses are written as 3 bytes (0xF8CD54 means
+/// 0xFFF8CD54) and read big-endian; RH850 (2022+) addresses are full (0xFExxxxxx) and marked endian="little".
+/// The first conversion listed is used. Nothing from the file is ever run as code — conversions go through
+/// <see cref="ScalingExpr"/>.
+/// </summary>
+public static class SubUdsDef
+{
+    /// <summary>The knock corrections a tuner watches live, on by default when the car exposes them.</summary>
+    private static readonly HashSet<string> DefaultOnIds = new() { "L04", "L05" };
+
+    public static List<SubUdsParamDef> Parse(Stream input)
+    {
+        var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
+        using var reader = XmlReader.Create(input, settings);
+        var doc = XDocument.Load(reader);
+        var result = new List<SubUdsParamDef>();
+        foreach (var e in doc.Descendants("ecuparam"))
+        {
+            var p = ParseParam(e);
+            if (p != null) result.Add(p);
+        }
+        return result;
+    }
+
+    public static List<SubUdsParamDef> ParseFile(string path)
+    {
+        using var fs = File.OpenRead(path);
+        return Parse(fs);
+    }
+
+    /// <summary>Finds and parses DIT_Logger_SUBUDS.xml under any of <paramref name="folders"/>. Empty on failure.</summary>
+    public static List<SubUdsParamDef> LoadFromFolders(IEnumerable<string> folders)
+    {
+        foreach (var folder in folders)
+        {
+            if (!Directory.Exists(folder)) continue;
+            var file = FindSubUdsFile(folder);
+            if (file == null) continue;
+            try { return ParseFile(file); }
+            catch { /* try the next folder */ }
+        }
+        return new List<SubUdsParamDef>();
+    }
+
+    /// <summary>
+    /// Finds the SUBUDS logger definition in <paramref name="folder"/>. A plain recursive glob
+    /// (<c>*SUBUDS*.xml</c>) was seen to return nothing in one long-running process even though the folder
+    /// existed and the file was on disk (a rare directory-enumeration quirk) — so this does NOT rely on a single
+    /// enumeration. It stats the known filename directly first (no enumeration at all, the most robust path),
+    /// then falls back to scanning the folder's XML files by name with explicit options, so a Hidden/System
+    /// attribute or a glob miss can't silently drop it. Returns null only when nothing SUBUDS-looking is present.
+    /// </summary>
+    public static string? FindSubUdsFile(string folder)
+    {
+        var known = Path.Combine(folder, "DIT_Logger_SUBUDS.xml");
+        try { if (File.Exists(known)) return known; } catch { /* fall through to scanning */ }
+
+        foreach (var recurse in new[] { false, true })
+        {
+            try
+            {
+                var opts = new EnumerationOptions
+                {
+                    RecurseSubdirectories = recurse,
+                    IgnoreInaccessible = true,
+                    AttributesToSkip = 0,
+                    MatchCasing = MatchCasing.CaseInsensitive,
+                };
+                var hit = Directory.EnumerateFiles(folder, "*.xml", opts)
+                    .FirstOrDefault(p => Path.GetFileName(p).Contains("SUBUDS", StringComparison.OrdinalIgnoreCase));
+                if (hit != null) return hit;
+            }
+            catch { /* try the next strategy, then the next folder */ }
+        }
+        return null;
+    }
+
+    private static SubUdsParamDef? ParseParam(XElement e)
+    {
+        var id = (string?)e.Attribute("id");
+        var name = (string?)e.Attribute("name");
+        if (string.IsNullOrEmpty(id) || string.IsNullOrEmpty(name)) return null;
+
+        var conv = e.Descendants("conversion").FirstOrDefault();
+        if (conv == null) return null;
+        var storage = ((string?)conv.Attribute("storagetype") ?? "").ToLowerInvariant();
+        int size = storage switch { "uint8" or "int8" => 1, "uint16" or "int16" => 2, "uint32" or "int32" => 4, _ => 0 };
+        if (size == 0) return null;
+        var expr = (string?)conv.Attribute("expr");
+        if (string.IsNullOrEmpty(expr) || !IsSafeExpr(expr)) return null;
+
+        var addresses = new Dictionary<string, (long, int)>();
+        foreach (var ecu in e.Descendants("ecu"))
+        {
+            var addrEl = ecu.Descendants("address").FirstOrDefault();
+            if (addrEl == null) continue;
+            var text = addrEl.Value.Trim();
+            if (text.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) text = text[2..];
+            if (!long.TryParse(text, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var a)) continue;
+            if (a <= 0xFFFFFF) a |= 0xFF000000L; // 3-byte form: top byte is FF on these ECUs
+            int len = int.TryParse((string?)addrEl.Attribute("length"), out var l) ? l : size;
+            if (len != size) continue; // a length that disagrees with the storage type: skip rather than misread
+            foreach (var ecuId in ((string?)ecu.Attribute("id") ?? "").Split(',').Select(s => s.Trim().ToUpperInvariant()).Where(s => s.Length > 0))
+                addresses[ecuId] = (a, len);
+        }
+        if (addresses.Count == 0) return null;
+
+        return new SubUdsParamDef
+        {
+            Id = id!,
+            Name = name!,
+            Units = (string?)conv.Attribute("units") ?? "",
+            Expr = expr!,
+            StorageType = storage,
+            Format = (string?)conv.Attribute("format"),
+            Addresses = addresses,
+            LittleEndian = string.Equals((string?)conv.Attribute("endian"), "little", StringComparison.OrdinalIgnoreCase),
+        };
+    }
+
+    /// <summary>The parameters <paramref name="defs"/> offer on the ECU whose ID is <paramref name="ecuId"/>.</summary>
+    public static List<LogParam> ForEcu(IEnumerable<SubUdsParamDef> defs, string? ecuId)
+    {
+        if (string.IsNullOrEmpty(ecuId)) return new List<LogParam>();
+        var key = ecuId!.ToUpperInvariant();
+        var result = new List<LogParam>();
+        foreach (var d in defs)
+        {
+            if (ResolveAddress(d.Addresses, key, out var ad))
+                result.Add(ToParam(d, ad.Address, ad.Length));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Finds the RAM address for this ECU. A flashed tune (Cobb and others) alters the trailing byte(s) of the
+    /// SSM ROM ID to mark the ROM modified — the last byte alone, or, as seen on a Cobb-flashed LF9G002T car
+    /// (stock CD29B072·07 → flashed CD29B070·87), the last byte and part of the one before it. The base
+    /// calibration, and so the RAM layout SUBUDS addresses depend on, is unchanged. So after an exact miss,
+    /// match on the longest run of leading bytes (down to a 3-byte floor) that points at a SINGLE address, and
+    /// refuse to guess when that run spans entries with different addresses (an ambiguous match is worse than none
+    /// for a knock monitor). The def already groups IDs that share RAM, so a non-ambiguous near-match is reliable.
+    /// </summary>
+    private static bool ResolveAddress(IReadOnlyDictionary<string, (long Address, int Length)> addresses, string key, out (long Address, int Length) ad)
+    {
+        if (addresses.TryGetValue(key, out ad)) return true;
+        // 8 hex chars = first 4 bytes (a pure last-byte bump), then 6 = first 3 bytes (a wider flash marker).
+        foreach (int hexLen in new[] { 8, 6 })
+        {
+            if (key.Length < hexLen) continue;
+            var prefix = key[..hexLen];
+            (long Address, int Length)? agreed = null;
+            bool ambiguous = false;
+            foreach (var kv in addresses)
+            {
+                if (kv.Key.Length < hexLen || kv.Key[..hexLen] != prefix) continue;
+                if (agreed is null) agreed = kv.Value;
+                else if (!agreed.Value.Equals(kv.Value)) { ambiguous = true; break; }
+            }
+            if (!ambiguous && agreed is { } v) { ad = v; return true; }
+        }
+        ad = default;
+        return false;
+    }
+
+    private static LogParam ToParam(SubUdsParamDef d, long address, int length)
+    {
+        var expr = new ScalingExpr(d.Expr);
+        bool little = d.LittleEndian, signed = d.Signed;
+        int decimals = d.Format?.Contains('.') == true ? d.Format.Length - d.Format.IndexOf('.') - 1 : 1;
+        return new LogParam(
+            id: "subuds_" + d.Id,
+            name: d.Name,
+            unit: d.Units,
+            source: new ParamSource.SubUds(address, length),
+            decimals: Math.Clamp(decimals, 0, 4),
+            group: "Subaru RAM (SUBUDS)",
+            defaultOn: DefaultOnIds.Contains(d.Id),
+            decode: b =>
+            {
+                long v = 0;
+                for (int i = 0; i < length; i++) v = (v << 8) | b[little ? length - 1 - i : i];
+                if (signed && v >= 1L << (8 * length - 1)) v -= 1L << (8 * length);
+                return expr.Eval(v);
+            });
+    }
+
+    private static bool IsSafeExpr(string expr)
+    {
+        try { _ = new ScalingExpr(expr); return true; } catch { return false; }
+    }
+
+    // ---- Simulator: a small SUBUDS set for the built-in fake ECU (ROM ID SIM01), so the knock values can
+    // be seen and tested offline. Real cars load the addresses above from the RomRaider def. ----
+    private const string SimEcuId = "53494D3031";
+
+    private static readonly SubUdsParamDef[] SimDefs =
+    {
+        Sim("J01", "Engine Speed", "rpm", "x*0.25", "uint16", 0xFFF8B496, 2, "0"),
+        Sim("J05", "Mass Airflow", "g/s", "x/100", "uint16", 0xFFF8B4A0, 2, "0.00"),
+        Sim("J08", "Manifold Relative Pressure", "psi", "(x-128)*0.145038", "uint8", 0xFFF8B4A6, 1, "0.0"),
+        Sim("J02", "Coolant Temperature", "C", "x-40", "uint8", 0xFFF8B4A4, 1, "0"),
+        Sim("J15", "Throttle Position", "%", "x*100/255", "uint8", 0xFFF8B4A5, 1, "0"),
+        Sim("L04", "Feedback Knock Correction", "degrees", "((x+128)%256-128)*0.3515625", "uint8", 0xFFF8A79A, 1, "0.00"),
+        Sim("L05", "Fine Learning Knock Correction", "degrees", "((x+128)%256-128)*0.3515625", "uint8", 0xFFF8A7A7, 1, "0.00"),
+    };
+
+    private static SubUdsParamDef Sim(string id, string name, string units, string expr, string storage, long addr, int len, string fmt) => new()
+    {
+        Id = id, Name = name, Units = units, Expr = expr, StorageType = storage, Format = fmt,
+        Addresses = new Dictionary<string, (long, int)> { [SimEcuId] = (addr, len) },
+    };
+
+    /// <summary>The SUBUDS parameters the built-in simulator answers, so the feature is testable without a car.</summary>
+    public static List<LogParam> SimulatorParams() => ForEcu(SimDefs, SimEcuId);
+
+    /// <summary>Simulator RAM: address → byte, matching <see cref="SimDefs"/>. Big-endian 0xB8 0x80 = 12000 → 3000 rpm.</summary>
+    public static readonly IReadOnlyDictionary<long, byte> SimulatorRam = new Dictionary<long, byte>
+    {
+        [0xFFF8A79A] = 0x00,                    // feedback knock: 0.00 deg
+        [0xFFF8A7A7] = 0xFC,                    // fine knock learn: -4 count = -1.41 deg
+        [0xFFF8B496] = 0x2E, [0xFFF8B497] = 0xE0, // engine speed: 0x2EE0 = 12000 → 3000 rpm
+        [0xFFF8B4A0] = 0x04, [0xFFF8B4A1] = 0xB0, // MAF: 0x04B0 = 1200 → 12.00 g/s
+        [0xFFF8B4A6] = 0xD0,                    // manifold rel: (208-128)*0.145 ≈ 11.6 psi
+        [0xFFF8B4A4] = 0x82,                    // coolant: 130-40 = 90 C
+        [0xFFF8B4A5] = 0x73,                    // throttle: 115*100/255 ≈ 45 %
+    };
+}

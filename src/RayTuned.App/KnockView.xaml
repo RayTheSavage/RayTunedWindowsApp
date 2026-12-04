@@ -1,0 +1,73 @@
+<UserControl x:Class="RayTuned.App.KnockView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:RayTuned.App">
+  <ScrollViewer VerticalScrollBarVisibility="Auto">
+    <StackPanel MaxWidth="1040" Margin="32,34">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+          <CheckBox x:Name="ChkSound" Content="Alert sound" IsChecked="True" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/>
+          <Button x:Name="BtnReset" Content="Reset session" Margin="12,0,0,0" Click="Reset_Click"/>
+        </StackPanel>
+        <TextBlock Text="Knock monitor" Style="{StaticResource H1}"/>
+      </DockPanel>
+      <TextBlock Style="{StaticResource MutedText}" Margin="0,6,0,16" TextWrapping="Wrap"
+                 Text="Watches the ECU's knock response live. DAM is the global timing multiplier (1.0 = full confidence); Feedback Knock Correction and Fine Knock Learning are the short-term and learned timing pulled on knock. Connect from the top bar, then drive."/>
+      <TextBlock x:Name="TxtStatus" Style="{StaticResource MutedText}" Margin="0,0,0,14" TextWrapping="Wrap"/>
+
+      <!-- State banner -->
+      <Border x:Name="Banner" CornerRadius="10" Padding="20,16" Background="{StaticResource Panel2}" BorderThickness="1" BorderBrush="{StaticResource Line}">
+        <DockPanel>
+          <TextBlock x:Name="TxtBannerRpm" DockPanel.Dock="Right" Text="" FontSize="15" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+          <TextBlock x:Name="TxtBanner" Text="Not connected" FontSize="26" FontWeight="Bold" Foreground="{StaticResource Text}"/>
+        </DockPanel>
+      </Border>
+
+      <!-- Live knock tiles -->
+      <UniformGrid Columns="3" Margin="-7,14,-7,0">
+        <Border x:Name="TileDam" Background="{StaticResource Panel2}" CornerRadius="8" Padding="16" Margin="7" BorderThickness="1" BorderBrush="{StaticResource Line}">
+          <StackPanel>
+            <TextBlock Text="DAM" Foreground="{StaticResource Muted}" FontSize="12"/>
+            <TextBlock x:Name="TxtDam" Text="—" FontSize="32" FontWeight="Bold" Foreground="{StaticResource Text}" Margin="0,2,0,0"/>
+            <TextBlock x:Name="TxtDamMin" Text="session min —" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,4,0,0"/>
+          </StackPanel>
+        </Border>
+        <Border x:Name="TileFbkc" Background="{StaticResource Panel2}" CornerRadius="8" Padding="16" Margin="7" BorderThickness="1" BorderBrush="{StaticResource Line}">
+          <StackPanel>
+            <TextBlock Text="Feedback Knock Corr." Foreground="{StaticResource Muted}" FontSize="12"/>
+            <TextBlock x:Name="TxtFbkc" Text="—" FontSize="32" FontWeight="Bold" Foreground="{StaticResource Text}" Margin="0,2,0,0"/>
+            <TextBlock x:Name="TxtFbkcWorst" Text="worst —" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,4,0,0"/>
+          </StackPanel>
+        </Border>
+        <Border x:Name="TileFlkc" Background="{StaticResource Panel2}" CornerRadius="8" Padding="16" Margin="7" BorderThickness="1" BorderBrush="{StaticResource Line}">
+          <StackPanel>
+            <TextBlock Text="Fine Knock Learning" Foreground="{StaticResource Muted}" FontSize="12"/>
+            <TextBlock x:Name="TxtFlkc" Text="—" FontSize="32" FontWeight="Bold" Foreground="{StaticResource Text}" Margin="0,2,0,0"/>
+            <TextBlock x:Name="TxtFlkcWorst" Text="worst —" Foreground="{StaticResource Muted}" FontSize="11" Margin="0,4,0,0"/>
+          </StackPanel>
+        </Border>
+      </UniformGrid>
+
+      <!-- Knock events -->
+      <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="18" Margin="0,16,0,24" BorderBrush="{StaticResource Line}" BorderThickness="1">
+        <StackPanel>
+          <TextBlock x:Name="TxtEventsHeader" Text="Knock events" Style="{StaticResource H2}"/>
+          <TextBlock x:Name="TxtEventsEmpty" Text="None yet. A row appears each time a correction pulls past −2.5°." Style="{StaticResource MutedText}" Margin="0,8,0,0"/>
+          <DataGrid x:Name="EventGrid" Margin="0,12,0,0" AutoGenerateColumns="False" IsReadOnly="True"
+                    HeadersVisibility="Column" GridLinesVisibility="Horizontal" CanUserAddRows="False"
+                    Background="Transparent" RowBackground="{StaticResource Panel2}" BorderBrush="{StaticResource Line}"
+                    Foreground="{StaticResource Text}" HorizontalGridLinesBrush="{StaticResource Line}"
+                    Visibility="Collapsed" MaxHeight="360">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Time" Binding="{Binding Time}" Width="90"/>
+              <DataGridTextColumn Header="RPM" Binding="{Binding Rpm}" Width="90"/>
+              <DataGridTextColumn Header="Load (g/rev)" Binding="{Binding Load}" Width="120"/>
+              <DataGridTextColumn Header="Channel" Binding="{Binding Channel}" Width="*"/>
+              <DataGridTextColumn Header="Degrees" Binding="{Binding Degrees}" Width="100"/>
+            </DataGrid.Columns>
+          </DataGrid>
+        </StackPanel>
+      </Border>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>

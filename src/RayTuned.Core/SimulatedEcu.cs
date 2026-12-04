@@ -1,0 +1,358 @@
+using System.Text;
+
+namespace RayTuned.Core;
+
+/// <summary>
+/// A fake engine computer for the simulator. Answers the requests RayTuned uses to connect and back up a
+/// ROM: OBD-II supported-PID queries, VIN (09 02), calibration ID (09 04), the Subaru SSM "init" handshake
+/// (0xBF) and SSM flash reads (0xA0). A small set of live PIDs answer too, so the voltage preflight works.
+/// Not a full live-data model — that comes with the logging stage.
+/// </summary>
+public sealed class SimulatedEcu
+{
+    public const int RequestId = 0x7E0;
+    public const int ResponseId = 0x7E8;
+    public const string Vin = "JF1VA1A60G9SIM001"; // fake 2016 WRX VIN (2015–2018 ECU, so tuning screens apply)
+
+    private static readonly int[] Supported =
+    {
+        0x01, 0x04, 0x05, 0x06, 0x07, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10, 0x11,
+        0x15, 0x1F, 0x23, 0x2F, 0x31, 0x33, 0x34, 0x3C, 0x42, 0x43, 0x44, 0x45, 0x46, 0x49, 0x4C, 0x5C,
+    };
+
+    private readonly Func<byte[]>? _rom;
+
+    /// <summary>Fake trouble codes so the codes screen has something to show offline. Mode 04 clears them.
+    /// (hi,lo) byte pairs: P0171 system too lean, P0301 cyl-1 misfire (stored); P0420 catalyst (pending).</summary>
+    private readonly List<(int Hi, int Lo)> _storedDtcs = new() { (0x01, 0x71), (0x03, 0x01) };
+    private readonly List<(int Hi, int Lo)> _pendingDtcs = new() { (0x04, 0x20) };
+    private readonly List<(int Hi, int Lo)> _permanentDtcs = new();
+
+    private byte[] DtcResponse(int sid, List<(int Hi, int Lo)> codes)
+    {
+        using var ms = new MemoryStream();
+        ms.WriteByte((byte)sid);
+        ms.WriteByte((byte)codes.Count);            // ISO 15765-4 CAN: a DTC-count byte follows the SID
+        foreach (var (hi, lo) in codes) { ms.WriteByte((byte)hi); ms.WriteByte((byte)lo); }
+        return ms.ToArray();
+    }
+
+    private byte[] ClearDtcs()
+    {
+        _storedDtcs.Clear();
+        _pendingDtcs.Clear();
+        _permanentDtcs.Clear();
+        return B(0x44);
+    }
+
+    /// <summary>SUBUDS dynamic identifiers defined by the tester (0x2C 02): did → RAM ranges to read.</summary>
+    private readonly Dictionary<int, List<(long Addr, int Len)>> _dynIds = new();
+
+    /// <summary>Generic mode-22 DIDs the fake ECU answers directly (for testing the Mode22 reader).</summary>
+    private static readonly Dictionary<int, byte[]> GenericDids = new()
+    {
+        [0xF40C] = new byte[] { 0x2E, 0xE0 }, // "engine speed" DID: 0x2EE0/4 = 3000
+        [0xF442] = new byte[] { 0x37, 0x78 }, // "voltage" DID: 14200 mV
+    };
+
+    /// <summary>Flash blocks the tester wrote over 0xB6, by address — so a test can check the exact bytes sent.</summary>
+    private readonly SortedDictionary<int, byte[]> _flashWrites = new();
+    private bool _erased;
+    /// <summary>True once the tester has jumped to the onboard kernel (0x10 0x42). A real chip only takes RequestDownload here.</summary>
+    private bool _inKernel;
+    private int _securityAccessSeen;
+
+    /// <summary>How many SecurityAccess (0x27) requests the fake ECU has seen — a boot-loop-recovery write should send none.</summary>
+    public int SecurityAccessSeen => _securityAccessSeen;
+
+    /// <summary>Put the fake ECU in the "stuck in its onboard kernel" state (as after an interrupted write), for the recovery test.</summary>
+    public void SetInKernel(bool on) => _inKernel = on;
+
+    public SimulatedEcu(Func<byte[]>? rom = null) => _rom = rom;
+
+    /// <summary>The code region as the fake bootloader received it (encrypted), assembled from the 0xB6 blocks.</summary>
+    public byte[] WrittenCode()
+    {
+        using var ms = new MemoryStream();
+        foreach (var kv in _flashWrites) ms.Write(kv.Value, 0, kv.Value.Length);
+        return ms.ToArray();
+    }
+
+    public byte[] Handle(byte[] req)
+    {
+        if (req.Length == 0) return B(0x7F, 0x00, 0x13);
+        return req.U(0) switch
+        {
+            0x01 => Mode01(req),
+            0x03 => DtcResponse(0x43, _storedDtcs),
+            0x07 => DtcResponse(0x47, _pendingDtcs),
+            0x0A => DtcResponse(0x4A, _permanentDtcs),
+            0x04 => ClearDtcs(),
+            0x09 => req.Length >= 2 && req.U(1) == 0x02
+                ? Concat(B(0x49, 0x02, 0x01), Encoding.ASCII.GetBytes(Vin))
+                : req.Length >= 2 && req.U(1) == 0x04
+                    ? Concat(B(0x49, 0x04, 0x01), Encoding.ASCII.GetBytes(SimulatedRom.CalId))
+                    : B(0x7F, 0x09, 0x12),
+            // SSM init: FF, 3 id bytes, 5-byte ROM id ("SIM01"), capability bytes
+            0xBF => Concat(B(0xFF, 0xA2, 0x10, 0x11, 0x53, 0x49, 0x4D, 0x30, 0x31), Fill(8, 0xFF)),
+            0xA0 => RomRead(req),
+            0xA8 => AddressRead(req),
+            0x10 => SessionControl(req),
+            0x2C => DefineOrClear(req),
+            0x22 => ReadDataByIdentifier(req),
+            0x23 => ReadMemoryByAddress(req),
+            0x27 => SecurityAccess(req),
+            0x34 => DownloadWindow(req),
+            0x31 => RoutineControl(req),
+            0xB6 => FlashBlock(req),
+            0x37 => B(0x77),
+            0x3E => B(0x7E, 0x00),
+            _ => B(0x7F, req.U(0), 0x11),
+        };
+    }
+
+    /// <summary>ReadMemoryByAddress (0x23 0x24 00 a2 a1 a0 l1 l0): the FastECU read path, served from the flash ROM.</summary>
+    private byte[] ReadMemoryByAddress(byte[] req)
+    {
+        if (req.Length != 8 || req.U(1) != 0x24) return B(0x7F, 0x23, 0x13);
+        var flash = _rom?.Invoke();
+        if (flash == null) return B(0x7F, 0x23, 0x22);
+        int addr = (req.U(3) << 16) | (req.U(4) << 8) | req.U(5);
+        int len = (req.U(6) << 8) | req.U(7);
+        if (addr < 0 || len < 1 || addr + len > flash.Length) return B(0x7F, 0x23, 0x31);
+        return Concat(B(0x63), flash[addr..(addr + len)]);
+    }
+
+    /// <summary>SecurityAccess (0x27): odd sub = give a fixed seed; even sub = accept any key (the fake ECU doesn't check).</summary>
+    private byte[] SecurityAccess(byte[] req)
+    {
+        _securityAccessSeen++;
+        if (req.Length < 2) return B(0x7F, 0x27, 0x13);
+        int sub = req.U(1);
+        if (sub % 2 == 1) return B(0x67, sub, 0x11, 0x22, 0x33, 0x44); // seed 11223344
+        return B(0x67, sub); // key accepted
+    }
+
+    /// <summary>DiagnosticSessionControl (0x10): 0x42 jumps to the onboard kernel, which is where RequestDownload is taken.</summary>
+    private byte[] SessionControl(byte[] req)
+    {
+        if (req.Length < 2 || req.U(1) is not (0x01 or 0x03 or 0x43 or 0x42)) return B(0x7F, 0x10, 0x12);
+        if (req.U(1) == 0x42) _inKernel = true;
+        return B(0x50, req.U(1));
+    }
+
+    /// <summary>
+    /// RequestDownload window (0x34 04 33 addr3 len3). Like a real chip: refused (7F 34 22) until the kernel is
+    /// live, and refused (7F 34 31) for a window bigger than this ECU's flash. A good window is accepted (74 20)
+    /// and clears any previous write state.
+    /// </summary>
+    private byte[] DownloadWindow(byte[] req)
+    {
+        if (!_inKernel) return B(0x7F, 0x34, 0x22);                 // healthy ECU: no download before the kernel
+        int len = req.Length >= 9 ? (req.U(6) << 16) | (req.U(7) << 8) | req.U(8) : 0;
+        int codeSize = (_rom?.Invoke()?.Length ?? 0) - 0x6000;       // the writable region of this ECU's flash
+        if (len > codeSize) return B(0x7F, 0x34, 0x31);            // window too big for this chip (wrong model)
+        _flashWrites.Clear();
+        _erased = false;
+        return B(0x74, 0x20);
+    }
+
+    /// <summary>RoutineControl (0x31): erase (0x0201) and post-write checksum (0x0202).</summary>
+    private byte[] RoutineControl(byte[] req)
+    {
+        if (req.Length < 4) return B(0x7F, 0x31, 0x13);
+        int routine = (req.U(2) << 8) | req.U(3);
+        if (routine == 0x0201) { _erased = true; _flashWrites.Clear(); }
+        return B(0x71, req.U(1), req.U(2), req.U(3));
+    }
+
+    /// <summary>SubaruTransferRequest (0xB6 addr3 data…): store the block; the real bootloader needs an erase first.</summary>
+    private byte[] FlashBlock(byte[] req)
+    {
+        if (req.Length < 5 || !_erased) return B(0x7F, 0xB6, 0x24); // conditionsNotCorrect (not erased)
+        int addr = (req.U(1) << 16) | (req.U(2) << 8) | req.U(3);
+        _flashWrites[addr] = req[4..];
+        return B(0xF6);
+    }
+
+    /// <summary>SUBUDS DynamicallyDefineDataIdentifier (0x2C): 03 = clear all, 02 = define a did by RAM address.</summary>
+    private byte[] DefineOrClear(byte[] req)
+    {
+        if (req.Length >= 2 && req.U(1) == 0x03) { _dynIds.Clear(); return B(0x6C, 0x03); }
+        if (req.Length >= 10 && req.U(1) == 0x02 && req.U(4) == 0x14)
+        {
+            int did = (req.U(2) << 8) | req.U(3);
+            var ranges = new List<(long, int)>();
+            for (int i = 5; i + 5 <= req.Length; i += 5)
+            {
+                long a = ((long)req.U(i) << 24) | ((long)req.U(i + 1) << 16) | ((long)req.U(i + 2) << 8) | (uint)req.U(i + 3);
+                ranges.Add((a, req.U(i + 4)));
+            }
+            _dynIds[did] = ranges;
+            return B(0x6C, 0x02, req.U(2), req.U(3));
+        }
+        return B(0x7F, 0x2C, 0x13);
+    }
+
+    /// <summary>ReadDataByIdentifier (0x22): the ECU ID (F182), a defined SUBUDS dynamic id (F3xx), or a generic DID.</summary>
+    private byte[] ReadDataByIdentifier(byte[] req)
+    {
+        if ((req.Length - 1) % 2 != 0 || req.Length < 3) return B(0x7F, 0x22, 0x13);
+        using var ms = new MemoryStream();
+        ms.WriteByte(0x62);
+        for (int i = 1; i + 1 < req.Length; i += 2)
+        {
+            int did = (req.U(i) << 8) | req.U(i + 1);
+            if (did == 0xF182)
+            {
+                ms.Write(B(0xF1, 0x82, 0x53, 0x49, 0x4D, 0x30, 0x31), 0, 7); // "SIM01"
+            }
+            else if (_dynIds.TryGetValue(did, out var ranges))
+            {
+                ms.WriteByte((byte)(did >> 8)); ms.WriteByte((byte)did);
+                foreach (var (addr, len) in ranges)
+                    for (int k = 0; k < len; k++)
+                        ms.WriteByte(SubUdsDef.SimulatorRam.TryGetValue(addr + k, out var v) ? v : (byte)0);
+            }
+            else if (GenericDids.TryGetValue(did, out var data))
+            {
+                ms.WriteByte((byte)(did >> 8)); ms.WriteByte((byte)did);
+                ms.Write(data, 0, data.Length);
+            }
+            else return B(0x7F, 0x22, 0x31); // requestOutOfRange: identifier not defined
+        }
+        return ms.ToArray();
+    }
+
+    /// <summary>
+    /// SSM live values the fake ECU keeps in "RAM", keyed by 24-bit address, chosen so the decoded gauge
+    /// reads a believable cruise value (DAM 1.0, ~15 psi target boost, 65% wastegate, …). Addresses match
+    /// <c>SsmAddressBook</c>'s simulator map.
+    /// </summary>
+    private static readonly Dictionary<int, byte> SsmRam = new()
+    {
+        [0x0000F9] = 16,                               // DAM 1.000
+        [0x000046] = 128,                              // A/F sensor 1.000 lambda
+        [0x000020] = 10,                               // injector 2.56 ms
+        [0x00001D] = 100,                              // MAF 2.00 V
+        [0x000024] = 200,                              // manifold rel. +10.4 psi
+        [0x00003C] = 55,                               // intake cam +5.0 deg
+        [0x000118] = 48,                               // exhaust cam -2.0 deg
+        [0x00002F] = 0,                                // fan duty 0%
+        [0x000009] = 128,                              // fuel correction 0%
+        [0xF8B3C0] = 0xBF, [0xF8B3C1] = 0x71,          // target boost ~15 psi
+        [0xF8B3C8] = 0x41, [0xF8B3C9] = 0x00,          // wastegate duty 65%
+        [0xF8B3AC] = 0x5F, [0xF8B3AD] = 0x00,          // wastegate duty max 95%
+        [0xF8B396] = 0x00, [0xF8B397] = 0x00,          // boost error ~0
+    };
+
+    /// <summary>SSM read-addresses (A8 00 [addr x3]…): one byte back per address, in order.</summary>
+    private byte[] AddressRead(byte[] req)
+    {
+        if (req.Length < 5 || (req.Length - 2) % 3 != 0) return B(0x7F, 0xA8, 0x13);
+        int n = (req.Length - 2) / 3;
+        var outBytes = new byte[1 + n];
+        outBytes[0] = 0xE8;
+        for (int i = 0; i < n; i++)
+        {
+            int addr = (req.U(2 + i * 3) << 16) | (req.U(3 + i * 3) << 8) | req.U(4 + i * 3);
+            outBytes[1 + i] = SsmRam.TryGetValue(addr, out var v) ? v : (byte)(addr & 0xFF);
+        }
+        return outBytes;
+    }
+
+    private byte[] Mode01(byte[] req)
+    {
+        using var ms = new MemoryStream();
+        ms.WriteByte(0x41);
+        for (int i = 1; i < req.Length; i++)
+        {
+            int pid = req.U(i);
+            byte[]? data = pid % 0x20 == 0 ? SupportMask(pid) : Encode(pid);
+            if (data != null)
+            {
+                ms.WriteByte((byte)pid);
+                ms.Write(data, 0, data.Length);
+            }
+        }
+        return ms.Length > 1 ? ms.ToArray() : B(0x7F, 0x01, 0x12);
+    }
+
+    private static byte[]? SupportMask(int baseId)
+    {
+        var inRange = Supported.Where(p => p > baseId && p <= baseId + 0x20).ToList();
+        bool more = Supported.Any(p => p > baseId + 0x20);
+        if (inRange.Count == 0 && !more) return null;
+        var mask = new byte[4];
+        foreach (var pid in inRange.Concat(more ? new[] { baseId + 0x20 } : Array.Empty<int>()))
+        {
+            int idx = pid - baseId - 1;
+            mask[idx / 8] = (byte)(mask[idx / 8] | (0x80 >> (idx % 8)));
+        }
+        return mask;
+    }
+
+    /// <summary>
+    /// Steady light-boost cruise values, enough for the connect preflight and for live-logging every
+    /// parameter in the catalog. Each returns exactly <c>Obd2.PidLengths[pid]</c> bytes.
+    /// </summary>
+    private static byte[]? Encode(int pid) => pid switch
+    {
+        0x04 => B(179),                         // calculated load 70%
+        0x05 => B(90 + 40),                     // coolant 90°C
+        0x06 => B(131),                         // short term fuel trim +2.3%
+        0x07 => B(124),                         // long term fuel trim -3.1%
+        0x0B => B(180),                         // MAP 180 kPa
+        0x0C => B2(3000 * 4),                   // 3000 rpm
+        0x0D => B(60),                          // 60 km/h (~37 mph)
+        0x0E => B(158),                         // timing 15 deg
+        0x0F => B(30 + 40),                     // intake air temp 30°C
+        0x10 => B2(1200),                       // MAF 12.00 g/s
+        0x11 => B(115),                         // throttle 45%
+        0x15 => B2(90 << 8),                    // rear O2 0.45 V
+        0x1F => B2(600),                        // run time 600 s
+        0x23 => B2(0),                          // fuel rail pressure
+        0x2F => B(153),                         // fuel level 60%
+        0x33 => B(100),                         // barometric 100 kPa (boost ≈ 11.6 psi)
+        0x34 => B(0x80, 0x00, 0x00, 0x00),      // O2 lambda 1.000 (4-byte PID: ratio + voltage)
+        0x42 => B2((int)(14.2 * 1000)),         // 14.2 V control module voltage
+        0x43 => B2(306),                        // absolute load 120%
+        0x44 => B2(32768),                      // commanded lambda 1.000
+        0x45 => B(102),                         // relative throttle 40%
+        0x46 => B(20 + 40),                     // ambient air temp 20°C
+        0x49 => B(115),                         // accelerator pedal 45%
+        0x4C => B(112),                         // commanded throttle 44%
+        0x5C => B(95 + 40),                     // oil temp 95°C
+        _ => null,
+    };
+
+    /// <summary>SSM block read of the pretend flash ROM: A0 00 [address x3] [length-1].</summary>
+    private byte[] RomRead(byte[] req)
+    {
+        if (req.Length != 6) return B(0x7F, 0xA0, 0x13);
+        var flash = _rom?.Invoke();
+        if (flash == null) return B(0x7F, 0xA0, 0x22);
+        int addr = (req.U(2) << 16) | (req.U(3) << 8) | req.U(4);
+        int len = req.U(5) + 1;
+        if (addr < 0 || addr + len > flash.Length) return B(0x7F, 0xA0, 0x31);
+        return Concat(B(0xE0), flash[addr..(addr + len)]);
+    }
+
+    private static byte[] B(params int[] v)
+    {
+        var b = new byte[v.Length];
+        for (int i = 0; i < v.Length; i++) b[i] = (byte)v[i];
+        return b;
+    }
+
+    private static byte[] B2(int v) => new[] { (byte)(v >> 8), (byte)v };
+    private static byte[] Fill(int n, int val) { var b = new byte[n]; Array.Fill(b, (byte)val); return b; }
+
+    private static byte[] Concat(byte[] a, byte[] b)
+    {
+        var r = new byte[a.Length + b.Length];
+        Array.Copy(a, r, a.Length);
+        Array.Copy(b, 0, r, a.Length, b.Length);
+        return r;
+    }
+}
