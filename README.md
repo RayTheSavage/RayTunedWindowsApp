@@ -51,9 +51,10 @@ A desktop tuning program for Subarus, written fresh in C# (.NET 8, WPF).
      - *External wideband controller* on a serial port, for dyno/bench work. A line-oriented ASCII decoder
        (unit-tested) handles the plain serial-out of AEM, 14Point7 and Zeitronix gauges — pick the controller,
        COM port and baud, and "Test" shows what it's sending. Innovate's binary MTS/ISP2 stream is listed but
-       its decoder is held back until it can be checked against a real unit. Logging the external value into the
-       saved CSV waits on the live CSV recorder (not yet wired); the auto-tuner already picks up a "Wideband"
-       column from any log that has one.
+       its decoder is held back until it can be checked against a real unit.
+     - End-to-end: logging writes a RomRaider-style CSV (+ `.meta.json`) to `%AppData%\RayTuned\logs`, and the
+       external wideband is saved as its own `Wideband AFR` column alongside the SUBUDS data. The fuel tuner
+       prefers that wideband column over the ECU's own sensor wherever a log carries one.
    - **Log ↔ ROM match**: when you load a ROM to auto-tune a log, RayTuned warns if the log's recorded
      calibration ID (from its `.meta.json`) isn't this ROM's, so corrections never land on the wrong map.
 5. **Flashing / write**: done (unlocked per the owner's decision, 2026-12-01), 2 MB (2015–2018) and

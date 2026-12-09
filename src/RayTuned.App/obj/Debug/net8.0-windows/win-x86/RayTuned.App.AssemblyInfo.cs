@@ -14,7 +14,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyDescriptionAttribute("Subaru tuning: tune editor, logging and more.")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("0.1.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.1.0+7638dff84c6f9483e57aba23496f43c108c2e8ac")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.1.0+0137dc7ae00cbd7eb86922318ec66a59f3c51f29")]
 [assembly: System.Reflection.AssemblyProductAttribute("RayTuned")]
 [assembly: System.Reflection.AssemblyTitleAttribute("RayTuned")]
 [assembly: System.Reflection.AssemblyVersionAttribute("0.1.0.0")]

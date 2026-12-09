@@ -85,7 +85,10 @@ public sealed class LoggedData
         "map" => Find("manifold absolute", "manifold "),
         "boost" => Find("boost ("),
         "speed" => Find("vehicle speed", "road speed"),
-        "afr" => Find("air/fuel ratio", "air/fuel", "afr", "a/f sensor", "lambda (wide", "wideband", "a/f sensor lambda"),
+        // Prefer a dedicated wideband column wherever it sits in the log — if a tuner wired an external wideband,
+        // that's the reference AFR, not the ECU's narrowband-trimmed sensor. Otherwise fall back to the ECU sensor.
+        "afr" => Find("wideband", "lambda (wide") is var w && w >= 0 ? w
+                 : Find("air/fuel ratio", "air/fuel", "afr", "a/f sensor", "a/f sensor lambda"),
         "cmdAfr" => Find("commanded afr", "commanded air", "target afr", "commanded lambda", "closed loop lambda", "target lambda"),
         "stft" => Find("short term fuel", "short trim", "stft"),
         "ltft" => Find("long term fuel", "long trim", "ltft"),

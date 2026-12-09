@@ -1026,6 +1026,42 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
     Check(subuds.Role("cmdAfr") == 3, "log roles: SUBUDS 'Closed Loop Lambda' resolves as cmdAfr");
     var wb = LoggedData.Parse(new[] { "Time (msec),Engine Speed (rpm),Wideband AFR (AFR)", "0,3000,14.7" });
     Check(wb.Role("afr") == 2, "log roles: a 'Wideband' column resolves as afr");
+
+    // With both an ECU A/F sensor and an external wideband column, afr prefers the wideband wherever it sits.
+    var both = LoggedData.Parse(new[] { "Time (msec),Engine Speed (rpm),A/F Sensor Lambda (lambda),Wideband AFR (AFR)", "0,3000,1.0,14.7" });
+    Check(both.Role("afr") == 3, "log roles: a wideband column wins over the ECU A/F sensor");
+}
+
+// ---- Live-CSV recorder: write a RomRaider-style log with an external Wideband column, read it back ----
+{
+    var dir = Path.Combine(Path.GetTempPath(), "raytuned-rec-" + Guid.NewGuid().ToString("N"));
+    try
+    {
+        var rpm = StandardParams.Get("rpm")!;
+        var ecuAfr = new LogParam("ssmAf", "A/F Sensor Lambda", "lambda", new ParamSource.Ssm("ssmAf", 1), 3, "Fueling", true);
+        var wbCol = new LogParam("wbafr", "Wideband AFR", "AFR", new ParamSource.External("AEM X-Series"), 2, "Fueling", true);
+        var info = new EcuInfo("OBDX Pro VX", "JF1VA...", "4B4C9D30", null, new HashSet<int>(), "LF9G002T");
+
+        var writer = new DataLogger(dir).Start(new[] { rpm, ecuAfr, wbCol }, info, "9.9-test");
+        double[] wbAfr = { 14.70, 12.55, 11.80 };
+        for (int i = 0; i < 3; i++)
+            writer.Write(new LogSample(i * 100, new Dictionary<string, double>
+                { ["rpm"] = 3000 + i * 500, ["ssmAf"] = 1.0, ["wbafr"] = wbAfr[i] }));
+        var csvPath = writer.CsvPath;
+        writer.Close();
+
+        var log = LoggedData.Load(csvPath);
+        Check(log.RowCount == 3 && log.Find("wideband afr") >= 0, "recorder: writes the Wideband column to the CSV");
+        Check(log.Role("afr") == log.Find("wideband afr"), "recorder: the saved wideband is what the auto-tuner reads as afr");
+        var afrCol = log.Column(log.Role("afr"));
+        Check(Math.Abs(afrCol[1] - 12.55) < 1e-6, "recorder: wideband values round-trip through the CSV");
+
+        var meta = LogMeta.ForCsv(csvPath);
+        Check(meta != null && meta.CalId == "LF9G002T", "recorder: writes a .meta.json with the calibration");
+        Check(meta!.Columns.Any(c => c.Id == "wbafr" && c.Source != null && c.Source.Contains("external")),
+            "recorder: the meta marks the wideband column as an external source");
+    }
+    finally { try { Directory.Delete(dir, true); } catch { } }
 }
 
 Console.WriteLine($"\n{pass} passed, {fail} failed");

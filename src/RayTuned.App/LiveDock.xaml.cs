@@ -21,6 +21,10 @@ public partial class LiveDock : UserControl
     private DateTime _lastUi = DateTime.MinValue;
     private readonly Dictionary<string, TextBlock> _valueBlocks = new();
 
+    private LogWriter? _writer;                       // writes the RomRaider-style CSV + .meta.json while logging
+    private Hardware.SerialWidebandReader? _wbReader;  // external wideband, when that AFR source is selected
+    private LogParam? _wbColumn;                        // the "Wideband AFR" column added to the CSV, if any
+
     /// <summary>Fired on each live sample (UI thread). The editor uses it for cell tracking.</summary>
     public event Action<LogSample>? Sample;
 
@@ -252,6 +256,7 @@ public partial class LiveDock : UserControl
             }
 
             BuildGauges();
+            StartRecorder(info);
             StartPolling(session, info);
         }
         catch (Exception ex) { TxtStatus.Text = $"Couldn't start logging: {ex.Message}"; }
@@ -296,6 +301,47 @@ public partial class LiveDock : UserControl
         }
     }
 
+    private static string AppVersion =>
+        typeof(LiveDock).Assembly.GetName().Version?.ToString() ?? "0.1.0";
+
+    /// <summary>Begin writing this logging run to a RomRaider-style CSV (+ .meta.json) in %AppData%\RayTuned\logs,
+    /// and, when the external wideband is the chosen AFR source, start its serial reader and add a Wideband column
+    /// so the gauge, the saved log and the auto-tuner all see the same value.</summary>
+    private void StartRecorder(EcuInfo info)
+    {
+        _writer = null; _wbColumn = null;
+        var columns = new List<LogParam>(LoggedParams);
+
+        if (Settings.Current.AfrSource == AfrSource.ExternalWideband && TryStartWideband() is { } col)
+            columns.Add(_wbColumn = col);
+
+        try { _writer = new DataLogger(DataLogger.DefaultDir).Start(columns, info, AppVersion); }
+        catch (Exception ex) { TxtStatus.Text += $" · couldn't start the log file: {ex.Message}"; }
+    }
+
+    /// <summary>Open the external wideband on its serial port and return the Wideband column to log, or null if it
+    /// isn't configured / can't be decoded (then logging just carries on with the ECU's own AFR).</summary>
+    private LogParam? TryStartWideband()
+    {
+        var preset = WidebandControllers.Find(Settings.Current.WidebandController);
+        var port = Settings.Current.WidebandComPort;
+        if (preset == null || string.IsNullOrEmpty(port)) return null;
+        var parser = WidebandControllers.Create(preset.Key, Settings.Current.WidebandStoich);
+        if (parser == null) { TxtStatus.Text += $" · {preset.Display} isn't decodable yet; logging ECU AFR"; return null; }
+        try
+        {
+            _wbReader = new Hardware.SerialWidebandReader(port, Settings.Current.WidebandBaud, parser);
+            _wbReader.Start();
+            return new LogParam("wbafr", "Wideband AFR", "AFR", new ParamSource.External(preset.Display), 2, "Fueling", true);
+        }
+        catch (Exception ex)
+        {
+            TxtStatus.Text += $" · wideband on {port}: {ex.Message}";
+            _wbReader?.Dispose(); _wbReader = null;
+            return null;
+        }
+    }
+
     private void StartPolling(EcuSession session, EcuInfo info)
     {
         _pollCts?.Cancel();
@@ -315,6 +361,17 @@ public partial class LiveDock : UserControl
     private void OnSample(int runId, LogEngine engine, LogSample sample)
     {
         if (runId != _runId) return;
+
+        // Record to disk on the polling thread (LogWriter is thread-safe), before marshaling UI work. When an
+        // external wideband is logging, fold its latest reading into the sample as the Wideband column so the
+        // saved CSV — and the Sample event the editor overlays from — carry it too.
+        if (_writer is { } writer)
+        {
+            if (_wbColumn is { } wb && _wbReader is { Latest.Valid: true } rdr)
+                sample = sample with { Values = new Dictionary<string, double>(sample.Values) { [wb.Id] = rdr.Latest.Afr } };
+            writer.Write(sample);
+        }
+
         _ = Dispatcher.BeginInvoke(() =>
         {
             if (runId != _runId) return;
@@ -347,5 +404,8 @@ public partial class LiveDock : UserControl
         _pollCts?.Cancel();
         _pollCts = null;
         _runId++;
+        try { _writer?.Close(); } catch { /* flush best-effort */ }
+        _writer = null; _wbColumn = null;
+        _wbReader?.Dispose(); _wbReader = null;
     }
 }

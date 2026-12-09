@@ -25,6 +25,11 @@ public abstract record ParamSource
 
     /// <summary>Worked out from other parameters (e.g. boost = MAP − baro).</summary>
     public sealed record Derived(IReadOnlyList<string> Inputs, Func<double[], double> Compute) : ParamSource;
+
+    /// <summary>A value supplied from outside the ECU — e.g. an external wideband controller on a serial port.
+    /// The logging engine doesn't read it; the caller injects the value into each sample. <see cref="Device"/>
+    /// names the source for the log's metadata.</summary>
+    public sealed record External(string Device) : ParamSource;
 }
 
 /// <summary>
@@ -61,6 +66,7 @@ public sealed class LogParam
         ParamSource.SubUds u => $"Subaru RAM 0x{u.Address:X8} (SUBUDS)",
         ParamSource.Did d => $"UDS mode 22, DID {d.Identifier:X4}",
         ParamSource.Derived d => "calculated from " + string.Join(", ", d.Inputs),
+        ParamSource.External x => $"external ({x.Device})",
         _ => "unknown",
     };
 }
