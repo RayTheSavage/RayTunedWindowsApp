@@ -15,6 +15,35 @@
                   Click="FastLogging_Click"
                   ToolTip="Log a lean set of values so each ECU read is smaller — fewer CAN frames per sample means a higher sample rate (Hz). Turn off to log everything."/>
 
+        <!-- Wideband AFR source: the ECU's own sensor (default) or an external serial controller (dyno/bench) -->
+        <Border x:Name="WbPanel" Margin="0,10,0,0" Padding="9" Background="{StaticResource Panel2}" CornerRadius="6"
+                BorderBrush="{StaticResource Line}" BorderThickness="1">
+          <StackPanel>
+            <TextBlock Text="Wideband (fuel-tuning AFR)" FontWeight="SemiBold" FontSize="12"/>
+            <ComboBox x:Name="CmbAfrSource" Margin="0,8,0,0" SelectionChanged="AfrSource_Changed"
+                      ToolTip="Where the AFR/lambda used for fuel tuning comes from. The ECU's own sensor needs no extra hardware; an external controller is for dyno/bench work."/>
+            <StackPanel x:Name="WbExternal" Visibility="Collapsed" Margin="0,8,0,0">
+              <TextBlock Text="Controller" Style="{StaticResource MutedText}" FontSize="11"/>
+              <ComboBox x:Name="CmbWbController" Margin="0,2,0,0" SelectionChanged="WbController_Changed" DisplayMemberPath="Display"/>
+              <TextBlock x:Name="TxtWbNotes" Style="{StaticResource MutedText}" FontSize="10" Margin="0,4,0,0" TextWrapping="Wrap"/>
+              <Grid Margin="0,6,0,0">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/><ColumnDefinition Width="8"/><ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <ComboBox x:Name="CmbWbPort" Grid.Column="0" DropDownOpened="WbPort_Opened" SelectionChanged="WbPort_Changed"
+                          ToolTip="The serial (COM) port the wideband controller is on."/>
+                <TextBox x:Name="TxtWbBaud" Grid.Column="2" Width="64" LostFocus="WbBaud_Changed"
+                         ToolTip="Serial baud. Leave blank to use the controller's default."/>
+              </Grid>
+              <DockPanel Margin="0,6,0,0">
+                <Button x:Name="BtnWbTest" DockPanel.Dock="Right" Content="Test" Style="{StaticResource Ghost}" Padding="8,2"
+                        Click="WbTest_Click" ToolTip="Open the port for a few seconds and show what the controller is sending."/>
+                <TextBlock x:Name="TxtWbReading" Style="{StaticResource MutedText}" FontSize="11" VerticalAlignment="Center" Text="—"/>
+              </DockPanel>
+            </StackPanel>
+          </StackPanel>
+        </Border>
+
         <!-- Map trace / cell hit counts -->
         <Border x:Name="TracePanel" Margin="0,10,0,0" Padding="9" Background="{StaticResource Panel2}" CornerRadius="6"
                 BorderBrush="{StaticResource Line}" BorderThickness="1" Visibility="Collapsed">

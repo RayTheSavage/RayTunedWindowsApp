@@ -21,6 +21,8 @@ public partial class LogReviewView : UserControl
 {
     private readonly MainWindow _main;
     private LoggedData? _log;
+    private string? _logPath;
+    private LogMeta? _logMeta;
     private IReadOnlyList<Pull> _pulls = Array.Empty<Pull>();
     private bool _hasSpeed;
     private bool _loading;
@@ -111,6 +113,8 @@ public partial class LogReviewView : UserControl
             TxtStatus.Text = $"Couldn't read {System.IO.Path.GetFileName(path)}: {ex.Message}";
             return;
         }
+        _logPath = path;
+        _logMeta = LogMeta.ForCsv(path); // the .meta.json beside it, if RayTuned wrote the log
 
         _loading = true;
         _pulls = PullDetector.Find(_log);
@@ -1060,7 +1064,13 @@ public partial class LogReviewView : UserControl
             if (matches.Count == 0) { TxtAtStatus.Text = "No definition matched that ROM. Add its definition folder, or open it in the editor first."; return; }
             _romDoc = new TuneDocument(dlg.FileName, rom, MainWindow.Library.Resolve(matches[0]));
             PopulateAtTables();
-            TxtAtStatus.Text = $"Loaded {_romDoc.Definition.RomId.XmlId}. Pick a table and Preview changes.";
+            var loaded = $"Loaded {_romDoc.Definition.RomId.XmlId}.";
+            // If the log recorded which calibration it came from, warn when this ROM isn't it — tuning the
+            // wrong ROM off these corrections would move the wrong cells. Compare on cal ID only (the reliable
+            // common identifier), so a missing or differently-formatted ROM ID never raises a false alarm.
+            if (_logMeta?.MatchesRom(null, _romDoc.Definition.RomId.XmlId) == false)
+                loaded += $" ⚠ This log came from {_logMeta.CalId}, not this ROM — corrections may not line up. Load the matching ROM to be safe.";
+            TxtAtStatus.Text = loaded + " Pick a table and Preview changes.";
         }
         catch (Exception ex) { TxtAtStatus.Text = $"Couldn't read that ROM: {ex.Message}"; }
     }

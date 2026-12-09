@@ -52,10 +52,14 @@ public partial class LiveDock : UserControl
 
     public bool Connected => _conn?.IsConnected == true;
 
+    private bool _wbReady;                // wideband controls populated; ignore their change events until then
+    private Hardware.SerialWidebandReader? _wbTest;
+
     public LiveDock()
     {
         InitializeComponent();
         ChkFast.IsChecked = Settings.Current.FastLogging;
+        InitWidebandControls();
     }
 
     private void FastLogging_Click(object sender, RoutedEventArgs e)
@@ -64,6 +68,100 @@ public partial class LiveDock : UserControl
         Settings.Current.Save();
         // Re-pick the logged set with the new mode: if we're logging, stop and let Sync restart it.
         if (_pollCts != null) { StopLogging(); Sync(); }
+    }
+
+    // ---- Wideband AFR source ------------------------------------------------------------------------------
+
+    private void InitWidebandControls()
+    {
+        CmbAfrSource.Items.Add("ECU A/F sensor (SUBUDS) — no extra hardware");
+        CmbAfrSource.Items.Add("External wideband controller (serial)");
+        CmbAfrSource.SelectedIndex = Settings.Current.AfrSource == AfrSource.ExternalWideband ? 1 : 0;
+
+        CmbWbController.ItemsSource = WidebandControllers.All;
+        CmbWbController.SelectedItem = WidebandControllers.Find(Settings.Current.WidebandController) ?? WidebandControllers.All[^1];
+
+        if (Settings.Current.WidebandComPort is { } p) { CmbWbPort.Items.Add(p); CmbWbPort.SelectedItem = p; }
+        TxtWbBaud.Text = Settings.Current.WidebandBaud > 0 ? Settings.Current.WidebandBaud.ToString() : "";
+        _wbReady = true;
+        UpdateWidebandVisibility();
+    }
+
+    private void UpdateWidebandVisibility()
+    {
+        bool external = CmbAfrSource.SelectedIndex == 1;
+        WbExternal.Visibility = external ? Visibility.Visible : Visibility.Collapsed;
+        if (CmbWbController.SelectedItem is WidebandControllers.Preset p)
+            TxtWbNotes.Text = p.Notes + (WidebandControllers.Create(p.Key) == null ? "  (Not decodable in this build yet.)" : "");
+    }
+
+    private void AfrSource_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_wbReady) return;
+        Settings.Current.AfrSource = CmbAfrSource.SelectedIndex == 1 ? AfrSource.ExternalWideband : AfrSource.Ecu;
+        Settings.Current.Save();
+        UpdateWidebandVisibility();
+    }
+
+    private void WbController_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_wbReady) return;
+        if (CmbWbController.SelectedItem is WidebandControllers.Preset p)
+        {
+            Settings.Current.WidebandController = p.Key;
+            Settings.Current.Save();
+        }
+        UpdateWidebandVisibility();
+    }
+
+    private void WbPort_Opened(object sender, EventArgs e)
+    {
+        var sel = CmbWbPort.SelectedItem as string;
+        CmbWbPort.Items.Clear();
+        foreach (var p in Hardware.SerialWidebandReader.Ports()) CmbWbPort.Items.Add(p);
+        if (sel != null && !CmbWbPort.Items.Contains(sel)) CmbWbPort.Items.Add(sel);
+        CmbWbPort.SelectedItem = sel;
+    }
+
+    private void WbPort_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_wbReady) return;
+        Settings.Current.WidebandComPort = CmbWbPort.SelectedItem as string;
+        Settings.Current.Save();
+    }
+
+    private void WbBaud_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_wbReady) return;
+        Settings.Current.WidebandBaud = int.TryParse(TxtWbBaud.Text, out var b) && b > 0 ? b : 0;
+        Settings.Current.Save();
+    }
+
+    private async void WbTest_Click(object sender, RoutedEventArgs e)
+    {
+        if (_wbTest != null) { _wbTest.Dispose(); _wbTest = null; BtnWbTest.Content = "Test"; TxtWbReading.Text = "—"; return; }
+        if (CmbWbController.SelectedItem is not WidebandControllers.Preset preset) return;
+        if (CmbWbPort.SelectedItem is not string port) { TxtWbReading.Text = "Pick a COM port first."; return; }
+        var parser = WidebandControllers.Create(preset.Key, Settings.Current.WidebandStoich);
+        if (parser == null) { TxtWbReading.Text = $"{preset.Display}: decoder not available in this build yet."; return; }
+
+        try
+        {
+            var reader = new Hardware.SerialWidebandReader(port, Settings.Current.WidebandBaud, parser);
+            reader.ReadingReceived += r => Dispatcher.BeginInvoke(() =>
+                TxtWbReading.Text = $"λ {r.Lambda:F3} · {r.Afr:F1} AFR");
+            reader.Start();
+            _wbTest = reader;
+            BtnWbTest.Content = "Stop";
+            TxtWbReading.Text = $"Listening on {port}…";
+            await Task.Delay(6000);
+            if (_wbTest == reader)
+            {
+                if (!reader.HasData) TxtWbReading.Text = $"No data on {port}. Check the port, baud and that serial output is on.";
+                reader.Dispose(); _wbTest = null; BtnWbTest.Content = "Test";
+            }
+        }
+        catch (Exception ex) { TxtWbReading.Text = ex.Message; _wbTest?.Dispose(); _wbTest = null; BtnWbTest.Content = "Test"; }
     }
 
     public void Bind(AppConnection conn)
