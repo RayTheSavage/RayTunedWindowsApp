@@ -45,8 +45,17 @@ A desktop tuning program for Subarus, written fresh in C# (.NET 8, WPF).
      or closed-loop trims) or a timing table (bake in the knock the ECU pulled). Changes are always shown
      before/after and capped per pass; nothing is written until you save a tune and review it. (The MAF-scaling
      auto-tune and virtual dyno are still there too.)
-   - A wideband AFR read over OBD-II PID 0x34 (AEM / analog-to-OBD gauge) already feeds the fuel tuning; a
-     direct serial-COM wideband path (Innovate / AEM) is a planned addition.
+   - **Wideband AFR**, two sources (picked in the Live dock):
+     - *ECU A/F sensor* — the default, logged over SUBUDS (or OBD-II PID 0x34), no extra hardware. The log
+       roles read Subaru's own "A/F Sensor Lambda" / "Closed Loop Lambda" channels straight into the fuel tuner.
+     - *External wideband controller* on a serial port, for dyno/bench work. A line-oriented ASCII decoder
+       (unit-tested) handles the plain serial-out of AEM, 14Point7 and Zeitronix gauges — pick the controller,
+       COM port and baud, and "Test" shows what it's sending. Innovate's binary MTS/ISP2 stream is listed but
+       its decoder is held back until it can be checked against a real unit. Logging the external value into the
+       saved CSV waits on the live CSV recorder (not yet wired); the auto-tuner already picks up a "Wideband"
+       column from any log that has one.
+   - **Log ↔ ROM match**: when you load a ROM to auto-tune a log, RayTuned warns if the log's recorded
+     calibration ID (from its `.meta.json`) isn't this ROM's, so corrections never land on the wrong map.
 5. **Flashing / write**: done (unlocked per the owner's decision, 2026-12-01), 2 MB (2015–2018) and
    2.5 MB (2019–2021) WRX. Technique: Jengacat's FastECU SH72543R/SH72544R CAN bootloader.
    - The real SH72543/SH72544 bootloader sequence: vendor session 0x43 → SecurityAccess unlock (16-round
