@@ -42,6 +42,7 @@ public partial class MainWindow : Window
         if (args.Contains("--flashdemo")) { ShowFlashDemo(Opt("--shot")); return; }
         if (args.Contains("--review")) { ShowReviewDemo(Opt("--shot")); return; }
         if (args.Contains("--timelinedemo")) { ShowTimelineDemo(Opt("--shot")); return; }
+        if (args.Contains("--analysisdemo")) { ShowAnalysisDemo(Opt("--shot")); return; }
         if (args.Contains("--comparedemo")) { ShowCompareDemo(Opt("--shot")); return; }
         if (args.Contains("--knockdemo")) { ShowKnockDemo(Opt("--shot")); return; }
         if (args.Contains("--dtcdemo")) { ShowDtcDemo(Opt("--shot")); return; }
@@ -163,6 +164,20 @@ public partial class MainWindow : Window
         {
             await Task.Delay(900); // let the log load and the chart lay out
             if (Host.Content is LogReviewView lv) lv.ScrollToTimeline();
+            await Task.Delay(300);
+            CaptureWindow(shot);
+            Close();
+        }
+    }
+
+    /// <summary>"--analysisdemo [--shot path]" opens the newest log and scrolls to the "Log analysis" charts, for an offline screenshot.</summary>
+    private async void ShowAnalysisDemo(string? shot)
+    {
+        ShowLogReview(autoNewest: true);
+        if (shot != null)
+        {
+            await Task.Delay(900);
+            if (Host.Content is LogReviewView lv) lv.ScrollToAnalysis();
             await Task.Delay(300);
             CaptureWindow(shot);
             Close();

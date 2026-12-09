@@ -2,12 +2,6 @@
   "version": 3,
   "targets": {
     "net8.0-windows7.0": {
-      "Microsoft.NET.ILLink.Tasks/8.0.34": {
-        "type": "package",
-        "build": {
-          "build/Microsoft.NET.ILLink.Tasks.props": {}
-        }
-      },
       "runtime.linux-arm.runtime.native.System.IO.Ports/8.0.0": {
         "type": "package",
         "runtimeTargets": {
@@ -104,12 +98,6 @@
       }
     },
     "net8.0-windows7.0/win-x86": {
-      "Microsoft.NET.ILLink.Tasks/8.0.34": {
-        "type": "package",
-        "build": {
-          "build/Microsoft.NET.ILLink.Tasks.props": {}
-        }
-      },
       "runtime.linux-arm.runtime.native.System.IO.Ports/8.0.0": {
         "type": "package"
       },
@@ -167,57 +155,6 @@
     }
   },
   "libraries": {
-    "Microsoft.NET.ILLink.Tasks/8.0.34": {
-      "sha512": "AoMGwI/388svzARQ2NYC25vFOQGcf13FgQWv61TwPAdPUMOejXpQxBQHrQpXfqM7vqxxj1E3SAkX/OkE2cuChw==",
-      "type": "package",
-      "path": "microsoft.net.illink.tasks/8.0.34",
-      "hasTools": true,
-      "files": [
-        ".nupkg.metadata",
-        ".signature.p7s",
-        "Icon.png",
-        "LICENSE.TXT",
-        "Sdk/Sdk.props",
-        "THIRD-PARTY-NOTICES.TXT",
-        "analyzers/dotnet/cs/ILLink.CodeFixProvider.dll",
-        "analyzers/dotnet/cs/ILLink.RoslynAnalyzer.dll",
-        "build/Microsoft.NET.ILLink.Analyzers.props",
-        "build/Microsoft.NET.ILLink.Tasks.props",
-        "build/Microsoft.NET.ILLink.targets",
-        "microsoft.net.illink.tasks.8.0.34.nupkg.sha512",
-        "microsoft.net.illink.tasks.nuspec",
-        "tools/net472/ILLink.Tasks.dll",
-        "tools/net472/ILLink.Tasks.dll.config",
-        "tools/net472/Mono.Cecil.Mdb.dll",
-        "tools/net472/Mono.Cecil.Pdb.dll",
-        "tools/net472/Mono.Cecil.Rocks.dll",
-        "tools/net472/Mono.Cecil.dll",
-        "tools/net472/Sdk/Sdk.props",
-        "tools/net472/System.Buffers.dll",
-        "tools/net472/System.Collections.Immutable.dll",
-        "tools/net472/System.Memory.dll",
-        "tools/net472/System.Numerics.Vectors.dll",
-        "tools/net472/System.Reflection.Metadata.dll",
-        "tools/net472/System.Runtime.CompilerServices.Unsafe.dll",
-        "tools/net472/build/Microsoft.NET.ILLink.Analyzers.props",
-        "tools/net472/build/Microsoft.NET.ILLink.Tasks.props",
-        "tools/net472/build/Microsoft.NET.ILLink.targets",
-        "tools/net8.0/ILLink.Tasks.deps.json",
-        "tools/net8.0/ILLink.Tasks.dll",
-        "tools/net8.0/Mono.Cecil.Mdb.dll",
-        "tools/net8.0/Mono.Cecil.Pdb.dll",
-        "tools/net8.0/Mono.Cecil.Rocks.dll",
-        "tools/net8.0/Mono.Cecil.dll",
-        "tools/net8.0/Sdk/Sdk.props",
-        "tools/net8.0/build/Microsoft.NET.ILLink.Analyzers.props",
-        "tools/net8.0/build/Microsoft.NET.ILLink.Tasks.props",
-        "tools/net8.0/build/Microsoft.NET.ILLink.targets",
-        "tools/net8.0/illink.deps.json",
-        "tools/net8.0/illink.dll",
-        "tools/net8.0/illink.runtimeconfig.json",
-        "useSharedDesignerContext.txt"
-      ]
-    },
     "runtime.linux-arm.runtime.native.System.IO.Ports/8.0.0": {
       "sha512": "gK720fg6HemDg8sXcfy+xCMZ9+hF78Gc7BmREbmkS4noqlu1BAr9qZtuWGhLzFjBfgecmdtl4+SYVwJ1VneZBQ==",
       "type": "package",
@@ -363,7 +300,6 @@
   },
   "projectFileDependencyGroups": {
     "net8.0-windows7.0": [
-      "Microsoft.NET.ILLink.Tasks >= 8.0.34",
       "RayTuned.Core >= 1.0.0",
       "System.IO.Ports >= 8.0.0"
     ]
@@ -374,11 +310,11 @@
   "project": {
     "version": "0.1.0",
     "restore": {
-      "projectUniqueName": "C:\\Users\\Raymond\\Documents\\RayTunedwindowsapp\\src\\RayTuned.App\\RayTuned.App.csproj",
+      "projectUniqueName": "C:\\Users\\Raymond\\Documents\\RayTunedwindowsapp\\.claude\\worktrees\\bold-saha-61bcc3\\src\\RayTuned.App\\RayTuned.App.csproj",
       "projectName": "RayTuned",
-      "projectPath": "C:\\Users\\Raymond\\Documents\\RayTunedwindowsapp\\src\\RayTuned.App\\RayTuned.App.csproj",
+      "projectPath": "C:\\Users\\Raymond\\Documents\\RayTunedwindowsapp\\.claude\\worktrees\\bold-saha-61bcc3\\src\\RayTuned.App\\RayTuned.App.csproj",
       "packagesPath": "C:\\Users\\Raymond\\.nuget\\packages\\",
-      "outputPath": "C:\\Users\\Raymond\\Documents\\RayTunedwindowsapp\\src\\RayTuned.App\\obj\\",
+      "outputPath": "C:\\Users\\Raymond\\Documents\\RayTunedwindowsapp\\.claude\\worktrees\\bold-saha-61bcc3\\src\\RayTuned.App\\obj\\",
       "projectStyle": "PackageReference",
       "configFilePaths": [
         "C:\\Users\\Raymond\\AppData\\Roaming\\NuGet\\NuGet.Config"
@@ -393,8 +329,8 @@
         "net8.0-windows7.0": {
           "targetAlias": "net8.0-windows",
           "projectReferences": {
-            "C:\\Users\\Raymond\\Documents\\RayTunedwindowsapp\\src\\RayTuned.Core\\RayTuned.Core.csproj": {
-              "projectPath": "C:\\Users\\Raymond\\Documents\\RayTunedwindowsapp\\src\\RayTuned.Core\\RayTuned.Core.csproj"
+            "C:\\Users\\Raymond\\Documents\\RayTunedwindowsapp\\.claude\\worktrees\\bold-saha-61bcc3\\src\\RayTuned.Core\\RayTuned.Core.csproj": {
+              "projectPath": "C:\\Users\\Raymond\\Documents\\RayTunedwindowsapp\\.claude\\worktrees\\bold-saha-61bcc3\\src\\RayTuned.Core\\RayTuned.Core.csproj"
             }
           }
         }
@@ -414,12 +350,6 @@
       "net8.0-windows7.0": {
         "targetAlias": "net8.0-windows",
         "dependencies": {
-          "Microsoft.NET.ILLink.Tasks": {
-            "suppressParent": "All",
-            "target": "Package",
-            "version": "[8.0.34, )",
-            "autoReferenced": true
-          },
           "System.IO.Ports": {
             "target": "Package",
             "version": "[8.0.0, )"
@@ -436,20 +366,6 @@
         ],
         "assetTargetFallback": true,
         "warn": true,
-        "downloadDependencies": [
-          {
-            "name": "Microsoft.AspNetCore.App.Runtime.win-x86",
-            "version": "[8.0.34, 8.0.34]"
-          },
-          {
-            "name": "Microsoft.NETCore.App.Runtime.win-x86",
-            "version": "[8.0.34, 8.0.34]"
-          },
-          {
-            "name": "Microsoft.WindowsDesktop.App.Runtime.win-x86",
-            "version": "[8.0.34, 8.0.34]"
-          }
-        ],
         "frameworkReferences": {
           "Microsoft.NETCore.App": {
             "privateAssets": "all"

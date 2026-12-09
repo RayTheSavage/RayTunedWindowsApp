@@ -27,6 +27,67 @@
         </StackPanel>
       </Border>
 
+      <!-- What RayTuned found: automated analysis -->
+      <Border x:Name="InsightsPanel" Background="{StaticResource Panel}" CornerRadius="8" Padding="18" Margin="0,16,0,0"
+              BorderBrush="{StaticResource Line}" BorderThickness="1" Visibility="Collapsed">
+        <StackPanel>
+          <TextBlock Text="What RayTuned found" Style="{StaticResource H2}"/>
+          <TextBlock x:Name="TxtInsightIntro" Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap"
+                     Text="An automatic read of the whole log: knock, lean or rich spots at wide-open throttle, fuel trims out of range and boost over/undershoot — each tied to the table you'd change."/>
+          <StackPanel x:Name="InsightList" Margin="0,12,0,0"/>
+        </StackPanel>
+      </Border>
+
+      <!-- Log analysis: stats, histogram, scatter, correlation -->
+      <Border x:Name="AnalysisPanel" Background="{StaticResource Panel}" CornerRadius="8" Padding="18" Margin="0,16,0,0"
+              BorderBrush="{StaticResource Line}" BorderThickness="1" Visibility="Collapsed">
+        <StackPanel>
+          <TextBlock Text="Log analysis" Style="{StaticResource H2}"/>
+          <TextBlock Style="{StaticResource MutedText}" Margin="0,6,0,10" TextWrapping="Wrap"
+                     Text="The numbers behind the drive: per-channel min / max / average / spread, how one channel is distributed, how two channels relate, and which channels move together."/>
+
+          <DataGrid x:Name="StatsGrid" AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column"
+                    GridLinesVisibility="Horizontal" CanUserAddRows="False" Background="Transparent"
+                    RowBackground="{StaticResource Panel2}" BorderBrush="{StaticResource Line}" Foreground="{StaticResource Text}"
+                    HorizontalGridLinesBrush="{StaticResource Line}" MaxHeight="300" Margin="0,0,0,4">
+            <DataGrid.Columns>
+              <DataGridTextColumn Header="Channel" Binding="{Binding Name}" Width="2*"/>
+              <DataGridTextColumn Header="Samples" Binding="{Binding Count}" Width="*"/>
+              <DataGridTextColumn Header="Min" Binding="{Binding Min}" Width="*"/>
+              <DataGridTextColumn Header="Max" Binding="{Binding Max}" Width="*"/>
+              <DataGridTextColumn Header="Average" Binding="{Binding Mean}" Width="*"/>
+              <DataGridTextColumn Header="Std dev" Binding="{Binding Sd}" Width="*"/>
+              <DataGridTextColumn Header="Median" Binding="{Binding Median}" Width="*"/>
+            </DataGrid.Columns>
+          </DataGrid>
+
+          <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+            <TextBlock Text="Histogram of" VerticalAlignment="Center" Style="{StaticResource MutedText}"/>
+            <ComboBox x:Name="CmbHist" Width="240" Margin="8,0,0,0" VerticalContentAlignment="Center" SelectionChanged="Hist_Changed"/>
+          </StackPanel>
+          <Border Background="{StaticResource Panel2}" CornerRadius="6" Padding="6" Margin="0,8,0,0">
+            <Canvas x:Name="HistCanvas" Height="180" ClipToBounds="True" SizeChanged="Hist_SizeChanged"/>
+          </Border>
+
+          <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+            <TextBlock Text="Scatter" VerticalAlignment="Center" Style="{StaticResource MutedText}"/>
+            <ComboBox x:Name="CmbScatterY" Width="200" Margin="8,0,0,0" VerticalContentAlignment="Center" SelectionChanged="Scatter_Changed"/>
+            <TextBlock Text="vs" VerticalAlignment="Center" Margin="8,0,0,0" Style="{StaticResource MutedText}"/>
+            <ComboBox x:Name="CmbScatterX" Width="200" Margin="8,0,0,0" VerticalContentAlignment="Center" SelectionChanged="Scatter_Changed"/>
+          </StackPanel>
+          <Border Background="{StaticResource Panel2}" CornerRadius="6" Padding="6" Margin="0,8,0,0">
+            <Canvas x:Name="ScatterCanvas" Height="280" ClipToBounds="True" SizeChanged="Scatter_SizeChanged"/>
+          </Border>
+
+          <TextBlock Text="Correlation" Margin="0,16,0,0" FontWeight="SemiBold" FontSize="13"/>
+          <TextBlock Style="{StaticResource MutedText}" FontSize="11" Margin="0,2,0,0" TextWrapping="Wrap"
+                     Text="Blue = move together, red = move opposite, pale = unrelated. (e.g. MAF voltage strongly tied to RPM is expected; AFR tracking throttle is worth a look.)"/>
+          <Border Background="{StaticResource Panel2}" CornerRadius="6" Padding="6" Margin="0,8,0,0">
+            <Canvas x:Name="CorrCanvas" Height="260" ClipToBounds="True" SizeChanged="Corr_SizeChanged"/>
+          </Border>
+        </StackPanel>
+      </Border>
+
       <!-- Virtual dyno -->
       <Border x:Name="DynoPanel" Background="{StaticResource Panel}" CornerRadius="8" Padding="18" Margin="0,16,0,0"
               BorderBrush="{StaticResource Line}" BorderThickness="1" Visibility="Collapsed">

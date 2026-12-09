@@ -49,6 +49,15 @@ public partial class LogReviewView : UserControl
     /// <summary>Scroll the "Channels over time" panel into view (offline screenshot path).</summary>
     public void ScrollToTimeline() { UpdateLayout(); Scroller.ScrollToBottom(); }
 
+    /// <summary>Scroll the "Log analysis" charts (histogram/scatter/correlation) into view (offline screenshot path).</summary>
+    public void ScrollToAnalysis()
+    {
+        UpdateLayout();
+        AnalysisPanel.BringIntoView();
+        UpdateLayout();
+        DrawHistogram(); DrawScatter(); DrawCorrelation();
+    }
+
     /// <summary>Overlay the second-newest saved log as the comparison (offline screenshot path).</summary>
     public void CompareWithSecondNewestForDemo()
     {
@@ -136,6 +145,8 @@ public partial class LogReviewView : UserControl
             TxtMafStatus.Text = $"{_obs.Count} usable fuel samples. Load the ROM this log came from to see corrections.";
 
         BuildTimeline();
+        BuildInsights();
+        BuildAnalysis();
 
         _loading = false;
         ComputeDyno();
@@ -737,5 +748,260 @@ public partial class LogReviewView : UserControl
         int open = header.LastIndexOf('(');
         int close = header.LastIndexOf(')');
         return open >= 0 && close > open ? header[(open + 1)..close] : "";
+    }
+
+    // ---------- what RayTuned found: automated insights ----------
+
+    private void BuildInsights()
+    {
+        InsightList.Children.Clear();
+        if (_log == null) { InsightsPanel.Visibility = Visibility.Collapsed; return; }
+        InsightsPanel.Visibility = Visibility.Visible;
+
+        var insights = LogAnalyzer.Analyze(_log);
+        if (insights.Count == 0)
+        {
+            InsightList.Children.Add(new TextBlock
+            {
+                Text = "Nothing stood out — no knock, no lean or rich spots at wide-open throttle, fuel trims in range and boost tracking target. " +
+                       "(RayTuned can only judge the channels present in the log.)",
+                TextWrapping = TextWrapping.Wrap, Foreground = (Brush)FindResource("Ok"), FontSize = 13,
+            });
+            return;
+        }
+
+        foreach (var ins in insights)
+        {
+            var (strip, _) = SeverityBrushes(ins.Severity);
+            var where = new List<string>();
+            if (ins.Rpm is double rpm && rpm > 0) where.Add($"{rpm:0} rpm");
+            if (ins.Load is double load && load > 0) where.Add($"{load:0.00} load");
+            if (ins.TimeS is double t) where.Add($"at {t:0.0} s");
+            string foot = (where.Count > 0 ? string.Join(" · ", where) : "")
+                        + (ins.Table != null ? $"{(where.Count > 0 ? "   ·   " : "")}→ {ins.Table}" : "");
+
+            var inner = new StackPanel { Margin = new Thickness(12, 2, 2, 2) };
+            inner.Children.Add(new TextBlock { Text = ins.Title, FontWeight = FontWeights.SemiBold, FontSize = 14, Foreground = strip });
+            inner.Children.Add(new TextBlock { Text = ins.Detail, TextWrapping = TextWrapping.Wrap, Foreground = (Brush)FindResource("Text"), Margin = new Thickness(0, 2, 0, 0) });
+            if (foot.Length > 0)
+                inner.Children.Add(new TextBlock { Text = foot, Foreground = (Brush)FindResource("Muted"), FontSize = 11, Margin = new Thickness(0, 4, 0, 0) });
+
+            var card = new Border
+            {
+                BorderBrush = strip, BorderThickness = new Thickness(4, 0, 0, 0),
+                Background = (Brush)FindResource("Panel2"), CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(0, 8, 10, 8), Margin = new Thickness(0, 0, 0, 8), Child = inner,
+            };
+            InsightList.Children.Add(card);
+        }
+    }
+
+    private (Brush Strip, Brush Soft) SeverityBrushes(InsightSeverity s) => s switch
+    {
+        InsightSeverity.Warning => ((Brush)FindResource("Bad"), (Brush)FindResource("BadSoft")),
+        InsightSeverity.Caution => ((Brush)FindResource("Warn"), (Brush)FindResource("WarnSoft")),
+        _ => ((Brush)FindResource("Accent"), (Brush)FindResource("AccentSoft")),
+    };
+
+    // ---------- log analysis: stats, histogram, scatter, correlation ----------
+
+    private sealed record ColItem(string Name, int Col) { public override string ToString() => Name; }
+    private sealed record StatRow(string Name, string Count, string Min, string Max, string Mean, string Sd, string Median);
+
+    private int _histCol = -1, _scatterXCol = -1, _scatterYCol = -1;
+
+    private void BuildAnalysis()
+    {
+        if (_log == null) { AnalysisPanel.Visibility = Visibility.Collapsed; return; }
+        AnalysisPanel.Visibility = Visibility.Visible;
+
+        // Stats for every channel (skip the time column).
+        var rows = new List<StatRow>();
+        for (int c = 1; c < _log.ColCount; c++)
+        {
+            var s = LogStats.Describe(_log.Column(c));
+            string name = _log.Headers[c];
+            rows.Add(s == null
+                ? new StatRow(name, "0", "—", "—", "—", "—", "—")
+                : new StatRow(name, s.Count.ToString(), Fmt(s.Min), Fmt(s.Max), Fmt(s.Mean), Fmt(s.StdDev), Fmt(s.Median)));
+        }
+        StatsGrid.ItemsSource = rows;
+
+        // Channel pickers for histogram and scatter (every non-time column).
+        var cols = Enumerable.Range(1, _log.ColCount - 1).Select(c => new ColItem(_log.Headers[c], c)).ToList();
+        CmbHist.ItemsSource = cols;
+        CmbScatterX.ItemsSource = cols.ToList();
+        CmbScatterY.ItemsSource = cols.ToList();
+
+        _histCol = _log.Role("afr") is int a && a > 0 ? a : (_log.Role("boost") is int b && b > 0 ? b : 1);
+        _scatterYCol = _log.Role("afr") is int ya && ya > 0 ? ya : _histCol;
+        _scatterXCol = _log.Role("rpm") is int xr && xr > 0 ? xr : 1;
+        CmbHist.SelectedItem = cols.FirstOrDefault(i => i.Col == _histCol) ?? cols.FirstOrDefault();
+        CmbScatterY.SelectedItem = cols.FirstOrDefault(i => i.Col == _scatterYCol) ?? cols.FirstOrDefault();
+        CmbScatterX.SelectedItem = cols.FirstOrDefault(i => i.Col == _scatterXCol) ?? cols.FirstOrDefault();
+
+        DrawHistogram();
+        DrawScatter();
+        DrawCorrelation();
+    }
+
+    private void Hist_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_ready || _loading) return;
+        if (CmbHist.SelectedItem is ColItem c) { _histCol = c.Col; DrawHistogram(); }
+    }
+    private void Hist_SizeChanged(object sender, SizeChangedEventArgs e) { if (_ready) DrawHistogram(); }
+
+    private void Scatter_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_ready || _loading) return;
+        if (CmbScatterX.SelectedItem is ColItem cx) _scatterXCol = cx.Col;
+        if (CmbScatterY.SelectedItem is ColItem cy) _scatterYCol = cy.Col;
+        DrawScatter();
+    }
+    private void Scatter_SizeChanged(object sender, SizeChangedEventArgs e) { if (_ready) DrawScatter(); }
+    private void Corr_SizeChanged(object sender, SizeChangedEventArgs e) { if (_ready) DrawCorrelation(); }
+
+    private void DrawHistogram()
+    {
+        HistCanvas.Children.Clear();
+        if (_log == null || _histCol < 1) return;
+        double w = HistCanvas.ActualWidth, h = HistCanvas.ActualHeight;
+        if (w < 40 || h < 40) return;
+
+        var hist = LogStats.MakeHistogram(_log.Column(_histCol), bins: 28);
+        if (hist == null) { TxtOn(HistCanvas, "No finite values in this channel.", 10, 10); return; }
+
+        const double padL = 8, padR = 8, padT = 10, padB = 22;
+        double x0 = padL, x1 = w - padR, y0 = h - padB, y1 = padT;
+        int max = Math.Max(1, hist.Max);
+        double bw = (x1 - x0) / hist.BinCount;
+        var accent = (Brush)FindResource("Accent");
+        var muted = (Brush)FindResource("Muted");
+
+        for (int i = 0; i < hist.BinCount; i++)
+        {
+            double bh = (y0 - y1) * hist.Counts[i] / max;
+            var bar = new System.Windows.Shapes.Rectangle { Width = Math.Max(1, bw - 1), Height = Math.Max(0, bh), Fill = accent };
+            Canvas.SetLeft(bar, x0 + i * bw);
+            Canvas.SetTop(bar, y0 - bh);
+            HistCanvas.Children.Add(bar);
+        }
+        // Axis labels: value at the two ends and the peak count.
+        var (lo, _) = hist.Edge(0);
+        var (_, hi) = hist.Edge(hist.BinCount - 1);
+        TxtOn(HistCanvas, Fmt(lo), x0 - 4, y0 + 3, muted, 10, 70, TextAlignment.Left);
+        TxtOn(HistCanvas, Fmt(hi), x1 - 66, y0 + 3, muted, 10, 70, TextAlignment.Right);
+        TxtOn(HistCanvas, $"peak {max} samples", x0, y1 - 2, muted, 10, 160, TextAlignment.Left);
+    }
+
+    private void DrawScatter()
+    {
+        ScatterCanvas.Children.Clear();
+        if (_log == null || _scatterXCol < 1 || _scatterYCol < 1) return;
+        double w = ScatterCanvas.ActualWidth, h = ScatterCanvas.ActualHeight;
+        if (w < 40 || h < 40) return;
+
+        var xs = _log.Column(_scatterXCol);
+        var ys = _log.Column(_scatterYCol);
+        var rx = LogSeries.FiniteRange(xs);
+        var ry = LogSeries.FiniteRange(ys);
+        if (rx is not ({ } xmin, { } xmax) || ry is not ({ } ymin, { } ymax)) { TxtOn(ScatterCanvas, "Not enough data to plot.", 10, 10); return; }
+
+        const double padL = 46, padR = 12, padT = 10, padB = 24;
+        double x0 = padL, x1 = w - padR, y0 = h - padB, y1 = padT;
+        double xs0 = xmax > xmin ? xmax - xmin : 1, ys0 = ymax > ymin ? ymax - ymin : 1;
+        double XAt(double v) => x0 + (v - xmin) / xs0 * (x1 - x0);
+        double YAt(double v) => y0 - (v - ymin) / ys0 * (y0 - y1);
+
+        var line = (Brush)FindResource("Line");
+        var muted = (Brush)FindResource("Muted");
+        for (int i = 0; i <= 4; i++)
+        {
+            double gy = y0 + (y1 - y0) * i / 4;
+            ScatterCanvas.Children.Add(new System.Windows.Shapes.Line { X1 = x0, X2 = x1, Y1 = gy, Y2 = gy, Stroke = line, StrokeThickness = 1, Opacity = 0.4 });
+            TxtOn(ScatterCanvas, Fmt(ymin + (ymax - ymin) * i / 4), x0 - 44, gy - 8, muted, 10, 40, TextAlignment.Right);
+        }
+        TxtOn(ScatterCanvas, Fmt(xmin), x0 - 4, y0 + 4, muted, 10, 70, TextAlignment.Left);
+        TxtOn(ScatterCanvas, Fmt(xmax), x1 - 66, y0 + 4, muted, 10, 70, TextAlignment.Right);
+
+        var dot = new SolidColorBrush(Color.FromArgb(0x9A, 0x3B, 0x82, 0xF6));
+        dot.Freeze();
+        int n = Math.Min(xs.Length, ys.Length);
+        // Thin very dense logs so the canvas stays responsive (~2000 points is plenty to read the shape).
+        int step = Math.Max(1, n / 2000);
+        for (int i = 0; i < n; i += step)
+        {
+            if (!double.IsFinite(xs[i]) || !double.IsFinite(ys[i])) continue;
+            var e = new System.Windows.Shapes.Ellipse { Width = 3, Height = 3, Fill = dot };
+            Canvas.SetLeft(e, XAt(xs[i]) - 1.5);
+            Canvas.SetTop(e, YAt(ys[i]) - 1.5);
+            ScatterCanvas.Children.Add(e);
+        }
+        var r = LogStats.Correlation(xs, ys);
+        TxtOn(ScatterCanvas, r is double rr ? $"r = {rr:+0.00;-0.00}" : "r = —", x0 + 4, y1 - 2, muted, 11, 120, TextAlignment.Left);
+    }
+
+    private void DrawCorrelation()
+    {
+        CorrCanvas.Children.Clear();
+        if (_log == null) return;
+        double w = CorrCanvas.ActualWidth, h = CorrCanvas.ActualHeight;
+        if (w < 60 || h < 60) return;
+
+        // Use the meaningful tuning channels that are present (the timeline's set), capped so the grid stays legible.
+        var chans = _channels.Take(10).ToList();
+        if (chans.Count < 2) { TxtOn(CorrCanvas, "Need at least two tuning channels for a correlation grid.", 10, 10); return; }
+
+        var cols = chans.Select(c => (IReadOnlyList<double>)_log.Column(c.ColA)).ToList();
+        var m = LogStats.CorrelationMatrix(cols);
+        int n = chans.Count;
+
+        double labelW = 64, labelH = 16;
+        double gx0 = labelW, gy0 = labelH;
+        double cell = Math.Min((w - gx0 - 6) / n, (h - gy0 - 6) / n);
+        if (cell < 6) return;
+
+        var muted = (Brush)FindResource("Muted");
+        for (int i = 0; i < n; i++)
+        {
+            TxtOn(CorrCanvas, chans[i].Name, 0, gy0 + i * cell + cell / 2 - 7, muted, 10, labelW - 3, TextAlignment.Right);
+            // Column labels rotated would be nicer; keep short horizontal initials above each column.
+            TxtOn(CorrCanvas, Short(chans[i].Name), gx0 + i * cell, 0, muted, 9, cell, TextAlignment.Center);
+        }
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < n; j++)
+            {
+                double r = m[i, j];
+                var rect = new System.Windows.Shapes.Rectangle { Width = cell - 1, Height = cell - 1, Fill = CorrBrush(r) };
+                Canvas.SetLeft(rect, gx0 + j * cell);
+                Canvas.SetTop(rect, gy0 + i * cell);
+                CorrCanvas.Children.Add(rect);
+                if (cell >= 30 && double.IsFinite(r))
+                    TxtOn(CorrCanvas, $"{r:+0.0;-0.0;0.0}".Replace("+1.0", "1").Replace("-1.0", "-1"), gx0 + j * cell, gy0 + i * cell + cell / 2 - 7, Brushes.White, 9, cell, TextAlignment.Center);
+            }
+    }
+
+    private static string Short(string name) => name.Length <= 4 ? name : name[..4];
+
+    private static Brush CorrBrush(double r)
+    {
+        if (!double.IsFinite(r)) return new SolidColorBrush(Color.FromRgb(0x2A, 0x2E, 0x38));
+        // Neutral grey at 0, towards blue for +1, towards red for -1.
+        byte Lerp(byte from, byte to, double t) => (byte)(from + (to - from) * t);
+        double a = Math.Min(1, Math.Abs(r));
+        Color baseC = Color.FromRgb(0x33, 0x39, 0x45);
+        Color target = r >= 0 ? Color.FromRgb(0x3B, 0x82, 0xF6) : Color.FromRgb(0xEF, 0x44, 0x44);
+        var c = Color.FromRgb(Lerp(baseC.R, target.R, a), Lerp(baseC.G, target.G, a), Lerp(baseC.B, target.B, a));
+        var b = new SolidColorBrush(c); b.Freeze();
+        return b;
+    }
+
+    private void TxtOn(Canvas c, string text, double x, double y, Brush? brush = null, double size = 11, double width = 200, TextAlignment align = TextAlignment.Left)
+    {
+        var tb = new TextBlock { Text = text, Foreground = brush ?? (Brush)FindResource("Muted"), FontSize = size, Width = width, TextAlignment = align };
+        Canvas.SetLeft(tb, x);
+        Canvas.SetTop(tb, y);
+        c.Children.Add(tb);
     }
 }

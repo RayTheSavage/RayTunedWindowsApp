@@ -1,20 +1,16 @@
 {
   "version": 2,
-  "dgSpecHash": "BbGdTDDtUCA=",
+  "dgSpecHash": "vKK2aM9BbD4=",
   "success": true,
-  "projectFilePath": "C:\\Users\\Raymond\\Documents\\RayTunedwindowsapp\\src\\RayTuned.App\\RayTuned.App.csproj",
+  "projectFilePath": "C:\\Users\\Raymond\\Documents\\RayTunedwindowsapp\\.claude\\worktrees\\bold-saha-61bcc3\\src\\RayTuned.App\\RayTuned.App.csproj",
   "expectedPackageFiles": [
-    "C:\\Users\\Raymond\\.nuget\\packages\\microsoft.net.illink.tasks\\8.0.34\\microsoft.net.illink.tasks.8.0.34.nupkg.sha512",
     "C:\\Users\\Raymond\\.nuget\\packages\\runtime.linux-arm.runtime.native.system.io.ports\\8.0.0\\runtime.linux-arm.runtime.native.system.io.ports.8.0.0.nupkg.sha512",
     "C:\\Users\\Raymond\\.nuget\\packages\\runtime.linux-arm64.runtime.native.system.io.ports\\8.0.0\\runtime.linux-arm64.runtime.native.system.io.ports.8.0.0.nupkg.sha512",
     "C:\\Users\\Raymond\\.nuget\\packages\\runtime.linux-x64.runtime.native.system.io.ports\\8.0.0\\runtime.linux-x64.runtime.native.system.io.ports.8.0.0.nupkg.sha512",
     "C:\\Users\\Raymond\\.nuget\\packages\\runtime.native.system.io.ports\\8.0.0\\runtime.native.system.io.ports.8.0.0.nupkg.sha512",
     "C:\\Users\\Raymond\\.nuget\\packages\\runtime.osx-arm64.runtime.native.system.io.ports\\8.0.0\\runtime.osx-arm64.runtime.native.system.io.ports.8.0.0.nupkg.sha512",
     "C:\\Users\\Raymond\\.nuget\\packages\\runtime.osx-x64.runtime.native.system.io.ports\\8.0.0\\runtime.osx-x64.runtime.native.system.io.ports.8.0.0.nupkg.sha512",
-    "C:\\Users\\Raymond\\.nuget\\packages\\system.io.ports\\8.0.0\\system.io.ports.8.0.0.nupkg.sha512",
-    "C:\\Users\\Raymond\\.nuget\\packages\\microsoft.netcore.app.runtime.win-x86\\8.0.34\\microsoft.netcore.app.runtime.win-x86.8.0.34.nupkg.sha512",
-    "C:\\Users\\Raymond\\.nuget\\packages\\microsoft.windowsdesktop.app.runtime.win-x86\\8.0.34\\microsoft.windowsdesktop.app.runtime.win-x86.8.0.34.nupkg.sha512",
-    "C:\\Users\\Raymond\\.nuget\\packages\\microsoft.aspnetcore.app.runtime.win-x86\\8.0.34\\microsoft.aspnetcore.app.runtime.win-x86.8.0.34.nupkg.sha512"
+    "C:\\Users\\Raymond\\.nuget\\packages\\system.io.ports\\8.0.0\\system.io.ports.8.0.0.nupkg.sha512"
   ],
   "logs": []
 }
