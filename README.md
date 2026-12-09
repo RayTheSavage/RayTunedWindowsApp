@@ -32,7 +32,21 @@ A desktop tuning program for Subarus, written fresh in C# (.NET 8, WPF).
      RomRaider SUBUDS definition (`DIT_Logger_SUBUDS.xml`) in a definition folder, matched to the ECU's ID.
      Mode 22 (`ReadDataByIdentifier`) is also wired; the full 2022+ FA24 DID catalog is a later addition.
      Not yet checked on a live ECU.
-4. Log viewer and tuning help (charts, map tracing, knock summary, MAF/fuel assistant).
+4. **Log viewer and tuning help**: done (charts, map tracing, knock summary, MAF/fuel assistant), plus:
+   - **Logging on the tune tables** (not a separate screen): open any table and shade it by logged data — a
+     hit-count heatmap, or the per-cell average of a channel (AFR, timing, boost, knock…). Fill it live while
+     connected, or "Load log…" to read a saved drive straight onto the map it belongs to.
+   - **Review a log → intelligent analyzer** ("What RayTuned found"): one automatic pass over a log surfaces
+     knock events, lean/rich spots at WOT, fuel trims out of range and boost over/undershoot, each tied to the
+     table to change.
+   - **Review a log → analysis views**: per-channel min/max/average/spread, a channel histogram, a two-channel
+     scatter (with correlation r), and a whole-log correlation heatmap.
+   - **Auto-tune a table**: turn a log into cell-by-cell changes for a fuel table (measured-vs-commanded AFR,
+     or closed-loop trims) or a timing table (bake in the knock the ECU pulled). Changes are always shown
+     before/after and capped per pass; nothing is written until you save a tune and review it. (The MAF-scaling
+     auto-tune and virtual dyno are still there too.)
+   - A wideband AFR read over OBD-II PID 0x34 (AEM / analog-to-OBD gauge) already feeds the fuel tuning; a
+     direct serial-COM wideband path (Innovate / AEM) is a planned addition.
 5. **Flashing / write**: done (unlocked per the owner's decision, 2026-12-01), 2 MB (2015–2018) and
    2.5 MB (2019–2021) WRX. Technique: Jengacat's FastECU SH72543R/SH72544R CAN bootloader.
    - The real SH72543/SH72544 bootloader sequence: vendor session 0x43 → SecurityAccess unlock (16-round
