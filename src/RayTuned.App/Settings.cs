@@ -3,6 +3,15 @@ using System.Text.Json;
 
 namespace RayTuned.App;
 
+/// <summary>Which wideband source feeds the fuel tuner.</summary>
+public enum AfrSource
+{
+    /// <summary>The ECU's own A/F sensor, logged over SUBUDS (or OBD-II). No extra hardware. Default.</summary>
+    Ecu,
+    /// <summary>An external wideband controller on a serial port (Innovate, AEM, 14Point7, Zeitronix…).</summary>
+    ExternalWideband,
+}
+
 /// <summary>Small things RayTuned remembers between runs, in %AppData%\RayTuned\settings.json.</summary>
 public sealed class Settings
 {
@@ -15,6 +24,23 @@ public sealed class Settings
 
     /// <summary>Log a lean set of values (fewer bytes per ECU read = fewer CAN frames = a higher sample rate). Default on.</summary>
     public bool FastLogging { get; set; } = true;
+
+    /// <summary>Where the AFR/lambda used for fuel tuning comes from. The ECU's own sensor (over SUBUDS/OBD) is the
+    /// default and needs no extra hardware; an external wideband controller is for dyno/bench work.</summary>
+    public AfrSource AfrSource { get; set; } = AfrSource.Ecu;
+
+    /// <summary>Which external wideband controller is connected (a <see cref="RayTuned.Core.WidebandControllers"/> key),
+    /// used only when <see cref="AfrSource"/> is <see cref="AfrSource.ExternalWideband"/>.</summary>
+    public string WidebandController { get; set; } = "generic";
+
+    /// <summary>Serial port the external wideband is on, e.g. "COM5". Null until the user picks one.</summary>
+    public string? WidebandComPort { get; set; }
+
+    /// <summary>Baud for the wideband serial port; 0 means use the controller preset's default baud.</summary>
+    public int WidebandBaud { get; set; }
+
+    /// <summary>Stoichiometric AFR of the fuel (14.7 petrol, ~9.8 E85), so lambda converts to AFR correctly.</summary>
+    public double WidebandStoich { get; set; } = RayTuned.Core.WidebandReading.Gasoline;
 
     public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RayTuned");
     private static string FilePath => Path.Combine(Folder, "settings.json");

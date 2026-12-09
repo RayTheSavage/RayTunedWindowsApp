@@ -969,6 +969,65 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
     Check(LogAnalyzer.Analyze(bare).Count == 0, "analyzer: no channels to judge means no (and no crash) findings");
 }
 
+// ---- Wideband: ASCII serial decode, reading conversions, controller presets ----
+{
+    // Number extraction from a messy line.
+    var nums = AsciiWidebandParser.ExtractNumbers("A14.70,L0.998,-2.5 end");
+    Check(nums.Count == 3 && Math.Abs(nums[0] - 14.70) < 1e-9 && Math.Abs(nums[2] + 2.5) < 1e-9,
+        "wideband ASCII: pulls every signed decimal off a line in order");
+
+    // AFR-per-line decode, split across Feed calls (partial line buffered).
+    var aem = new AsciiWidebandParser("AEM", 9600, valueIsLambda: false);
+    Check(aem.Feed(System.Text.Encoding.ASCII.GetBytes("14.")).Count == 0, "wideband ASCII: a partial line yields nothing yet");
+    var r = aem.Feed(System.Text.Encoding.ASCII.GetBytes("70\r\n"));
+    Check(r.Count == 1 && Math.Abs(r[0].Afr - 14.70) < 1e-9 && Math.Abs(r[0].Lambda - 14.70 / 14.7) < 1e-9 && r[0].Valid,
+        "wideband ASCII: completes the line across feeds and converts AFR→lambda");
+
+    // Lambda-per-line decode (14Point7 style).
+    var sp = new AsciiWidebandParser("Spartan", 9600, valueIsLambda: true);
+    var lr = sp.Feed(System.Text.Encoding.ASCII.GetBytes("0.850\n"));
+    Check(lr.Count == 1 && Math.Abs(lr[0].Lambda - 0.850) < 1e-9 && Math.Abs(lr[0].Afr - 0.850 * 14.7) < 1e-9,
+        "wideband ASCII: lambda line converts to AFR");
+
+    // Two readings in one feed; an implausible value is flagged invalid.
+    var multi = new AsciiWidebandParser("g", 9600, valueIsLambda: true).Feed(System.Text.Encoding.ASCII.GetBytes("1.00\n5.0\n"));
+    Check(multi.Count == 2 && multi[0].Valid && !multi[1].Valid, "wideband ASCII: emits per line; out-of-range lambda is invalid");
+
+    // Stoich affects the AFR conversion (E85 ~9.8).
+    var e85 = WidebandReading.FromLambda(1.0, stoich: 9.8);
+    Check(Math.Abs(e85.Afr - 9.8) < 1e-9, "wideband: stoich sets the AFR for lambda=1");
+
+    // Controller presets: ASCII ones build a parser; Innovate's binary stream does not (pending verification).
+    Check(WidebandControllers.Create("aem") is AsciiWidebandParser, "wideband presets: AEM builds an ASCII parser");
+    Check(WidebandControllers.Create("innovate") is null, "wideband presets: Innovate MTS has no shipped decoder yet");
+    Check(WidebandControllers.Find("14point7")!.ValueIsLambda && WidebandControllers.Find("aem")!.Ascii,
+        "wideband presets: 14Point7 is lambda, AEM is ASCII");
+}
+
+// ---- LogMeta: parse the .meta.json sidecar and match it to a ROM ----
+{
+    var metaJson = @"{
+      ""format"": ""raytuned-log"", ""app"": ""RayTuned 0.1.0"", ""csvFile"": ""x.csv"", ""samples"": 1234,
+      ""vehicle"": { ""model"": ""WRX"", ""platform"": ""WrxVa"", ""vin"": ""JF1VA..."", ""romId"": ""4B4C9D30"", ""calId"": ""LF9G002T"" },
+      ""interface"": ""OBDX Pro VX"", ""timeColumn"": ""Time (msec)"",
+      ""columns"": [ {""id"":""rpm"",""name"":""Engine Speed"",""unit"":""rpm"",""header"":""Engine Speed (rpm)"",""decimals"":0,""source"":""OBD2 PID 0x0C""} ]
+    }";
+    var m = LogMeta.Parse(metaJson);
+    Check(m != null && m.RomId == "4B4C9D30" && m.CalId == "LF9G002T" && m.Samples == 1234, "log meta: parses vehicle + samples");
+    Check(m!.Columns.Count == 1 && m.Columns[0].Id == "rpm" && m.Columns[0].Header == "Engine Speed (rpm)", "log meta: parses columns");
+    Check(m.MatchesRom("4b4c9d30", "LF9G002T") == true, "log meta: matches the same ROM (case-insensitive)");
+    Check(m.MatchesRom("DEADBEEF", "LF75300H") == false, "log meta: a different cal ID is a mismatch");
+    Check(m.MatchesRom(null, null) == null, "log meta: nothing to compare means no verdict");
+    Check(LogMeta.Parse("not json") == null && LogMeta.Parse("") == null, "log meta: junk/empty parse to null, not a crash");
+
+    // AFR role matching now covers SUBUDS lambda channels and a dedicated wideband column.
+    var subuds = LoggedData.Parse(new[] { "Time (msec),Engine Speed (rpm),A/F Sensor Lambda (lambda),Closed Loop Lambda (lambda)", "0,3000,1.0,0.95" });
+    Check(subuds.Role("afr") == 2, "log roles: SUBUDS 'A/F Sensor Lambda' resolves as afr");
+    Check(subuds.Role("cmdAfr") == 3, "log roles: SUBUDS 'Closed Loop Lambda' resolves as cmdAfr");
+    var wb = LoggedData.Parse(new[] { "Time (msec),Engine Speed (rpm),Wideband AFR (AFR)", "0,3000,14.7" });
+    Check(wb.Role("afr") == 2, "log roles: a 'Wideband' column resolves as afr");
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;
 
