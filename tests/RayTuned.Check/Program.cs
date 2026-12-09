@@ -810,6 +810,165 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
     Check(KnockMonitor.PickParam("dam", avail)?.Id == "ssmDam", "knock: picks the DAM parameter");
 }
 
+// ---- Log statistics: describe, percentile, histogram, correlation ----
+{
+    var s = LogStats.Describe(new[] { 2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0 })!;
+    Check(s.Count == 8 && s.Min == 2 && s.Max == 9, "stats: count/min/max");
+    Check(Math.Abs(s.Mean - 5.0) < 1e-9, "stats: mean");
+    Check(Math.Abs(s.StdDev - 2.138089935) < 1e-6, "stats: sample standard deviation");
+    Check(Math.Abs(s.Median - 4.5) < 1e-9, "stats: median is the 50th percentile");
+    Check(LogStats.Describe(new[] { double.NaN, double.NaN }) == null, "stats: all-NaN channel has no stats");
+
+    var only = LogStats.Describe(new[] { double.NaN, 3.0, double.NaN })!;
+    Check(only.Count == 1 && only.Mean == 3.0 && only.StdDev == 0, "stats: NaN skipped, single value");
+
+    var sorted = new[] { 1.0, 2, 3, 4, 5 };
+    Check(Math.Abs(LogStats.Percentile(sorted, 0.0) - 1) < 1e-9 && Math.Abs(LogStats.Percentile(sorted, 1.0) - 5) < 1e-9, "percentile: ends");
+    Check(Math.Abs(LogStats.Percentile(sorted, 0.25) - 2) < 1e-9, "percentile: interpolates");
+
+    var h = LogStats.MakeHistogram(new[] { 0.0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 }, bins: 5)!;
+    Check(h.BinCount == 5 && h.Total == 11, "histogram: bins and total count");
+    Check(h.Counts[^1] >= 1, "histogram: the max value lands in the last bin");
+    var flat = LogStats.MakeHistogram(new[] { 3.0, 3.0, 3.0 }, bins: 4)!;
+    Check(flat.Total == 3 && flat.BinWidth > 0, "histogram: a flat channel still bins without dividing by zero");
+    Check(LogStats.MakeHistogram(new[] { double.NaN }, 4) == null, "histogram: null when nothing is finite");
+
+    var up = new[] { 1.0, 2, 3, 4, 5 };
+    var down = new[] { 5.0, 4, 3, 2, 1 };
+    Check(Math.Abs(LogStats.Correlation(up, up)!.Value - 1) < 1e-9, "correlation: identical channels = +1");
+    Check(Math.Abs(LogStats.Correlation(up, down)!.Value + 1) < 1e-9, "correlation: opposite channels = -1");
+    Check(LogStats.Correlation(up, new[] { 2.0, 2, 2, 2, 2 }) == null, "correlation: a flat channel is undefined (null)");
+    Check(LogStats.Correlation(new[] { 1.0 }, new[] { 1.0 }) == null, "correlation: needs at least two shared points");
+    Check(Math.Abs(LogStats.Correlation(new[] { double.NaN, 1, 2, 3 }, new[] { 9.0, 1, 2, 3 })!.Value - 1) < 1e-9, "correlation: skips rows where either is NaN");
+
+    var m = LogStats.CorrelationMatrix(new IReadOnlyList<double>[] { up, down });
+    Check(Math.Abs(m[0, 0] - 1) < 1e-9 && Math.Abs(m[1, 1] - 1) < 1e-9, "correlation matrix: diagonal is 1");
+    Check(Math.Abs(m[0, 1] - m[1, 0]) < 1e-12 && Math.Abs(m[0, 1] + 1) < 1e-9, "correlation matrix: symmetric, off-diagonal = -1");
+}
+
+// ---- Cell aggregation + per-cell / per-table auto-tune (shared synthetic RPM×load map) ----
+{
+    // A 3×3 fuel map: X = Engine Speed {2000,3000,4000} rpm, Y = Engine Load {0.5,1.0,1.5} g/rev.
+    var def = new ResolvedDefinition
+    {
+        RomId = new RomId { XmlId = "T" },
+        Scalings = new()
+        {
+            ["data"] = new Scaling { Name = "data", ToExpr = "x", FromExpr = "x", StorageType = "uint8" },
+            ["rpm"] = new Scaling { Name = "rpm", ToExpr = "x*1000", FromExpr = "x/1000", StorageType = "uint8", Units = "RPM" },
+            ["load"] = new Scaling { Name = "load", ToExpr = "x*0.5", FromExpr = "x*2", StorageType = "uint8", Units = "g/rev" },
+        },
+        Tables = new()
+        {
+            new TableDef
+            {
+                Name = "fuel", Type = "3D", Address = 8, Scaling = "data", SizeX = 3, SizeY = 3,
+                Axes = new()
+                {
+                    new TableDef { Name = "Engine Speed", Type = "X Axis", Address = 0, Elements = 3, Scaling = "rpm" },
+                    new TableDef { Name = "Engine Load", Type = "Y Axis", Address = 4, Elements = 3, Scaling = "load" },
+                },
+            },
+        },
+        MissingIncludes = new(),
+    };
+    var rom = new byte[32];
+    rom[0] = 2; rom[1] = 3; rom[2] = 4;   // rpm axis -> 2000,3000,4000
+    rom[4] = 1; rom[5] = 2; rom[6] = 3;   // load axis -> 0.5,1.0,1.5
+    for (int i = 8; i < 17; i++) rom[i] = 100; // data cells all 100
+    var table = RomTable.Open(def, "fuel");
+    Check(table.Rows == 3 && table.Cols == 3, "synthetic fuel table opens 3×3");
+    Check(table.X!.Values(rom)![1] == 3000 && table.Y!.Values(rom)![1] == 1.0, "synthetic axes read 3000 rpm / 1.0 g/rev");
+
+    // CellAggregator: pool an AFR channel onto the map's cells.
+    var aggLines = new List<string> { "Time (msec),Engine Speed (rpm),Engine Load (g/rev),Air/Fuel Ratio (AFR)" };
+    aggLines.Add("0,3000,1.0,12.0");
+    aggLines.Add("100,3000,1.0,13.0");
+    aggLines.Add("200,3000,1.0,14.0");
+    aggLines.Add("300,2000,0.5,15.0");
+    var aggLog = LoggedData.Parse(aggLines);
+    var grid = CellAggregator.FromLog(table, rom, aggLog, aggLog.Role("afr"));
+    Check(grid.Count(1, 1) == 3 && Math.Abs(grid.Mean(1, 1) - 13.0) < 1e-9, "cell aggregate: 3 samples pool onto cell (1,1), mean 13.0");
+    Check(grid.Count(0, 0) == 1 && grid.CellsHit == 2 && grid.TotalSamples == 4, "cell aggregate: hit counts and totals");
+
+    // FuelTableTuner: open-loop lean (12.1 vs 11.0 commanded = +10%) at cell (1,1) → raise it ~10%.
+    var fLines = new List<string> { "Time (msec),Engine Speed (rpm),Engine Load (g/rev),Air/Fuel Ratio (AFR),Commanded AFR (AFR)" };
+    for (int i = 0; i < 8; i++) fLines.Add($"{i * 100},3000,1.0,12.1,11.0");
+    var fLog = LoggedData.Parse(fLines);
+    var current = table.Codec.Read(rom); // all 100
+    var sug = FuelTableTuner.Suggest(table, rom, fLog, current);
+    var c11 = sug.FirstOrDefault(c => c.Row == 1 && c.Col == 1);
+    Check(c11 != null && c11.Samples == 8 && Math.Abs(c11.Suggested - 110) < 0.5, "fuel tuner: lean cell raised ~10%");
+    Check(sug.All(c => c.Row == 1 && c.Col == 1), "fuel tuner: only the sampled cell is suggested");
+
+    // Clamp: 14.0 vs 10.0 commanded = +40%, capped to +25%.
+    var fClamp = new List<string> { "Time (msec),Engine Speed (rpm),Engine Load (g/rev),Air/Fuel Ratio (AFR),Commanded AFR (AFR)" };
+    for (int i = 0; i < 8; i++) fClamp.Add($"{i * 100},3000,1.0,14.0,10.0");
+    var cc = FuelTableTuner.Suggest(table, rom, LoggedData.Parse(fClamp), current).First(c => c.Row == 1 && c.Col == 1);
+    Check(Math.Abs(cc.Suggested - 125) < 0.5, "fuel tuner: a big correction is clamped to the 25% step");
+
+    // Min samples: 3 lean samples (< default 6) → the cell is seen but not moved.
+    var fFew = new List<string> { "Time (msec),Engine Speed (rpm),Engine Load (g/rev),Air/Fuel Ratio (AFR),Commanded AFR (AFR)" };
+    for (int i = 0; i < 3; i++) fFew.Add($"{i * 100},3000,1.0,12.1,11.0");
+    var few = FuelTableTuner.Suggest(table, rom, LoggedData.Parse(fFew), current).First();
+    Check(few.Samples == 3 && !few.Changed, "fuel tuner: a thinly-sampled cell is shown but not changed");
+
+    // KnockTimingAdvisor: a cell that pulled 1.5° → suggest 1.5° less timing; cap at 2°.
+    var tCur = Enumerable.Repeat(20.0, 9).ToArray();
+    var kLines = new List<string> { "Time (msec),Engine Speed (rpm),Engine Load (g/rev),Feedback Knock Correction (deg),Fine Knock Learning (deg)" };
+    for (int i = 0; i < 4; i++) kLines.Add($"{i * 100},3000,1.0,-1.5,0");
+    var kSug = KnockTimingAdvisor.Suggest(table, rom, LoggedData.Parse(kLines), tCur).First(c => c.Row == 1 && c.Col == 1);
+    Check(Math.Abs(kSug.Suggested - 18.5) < 1e-9 && kSug.Changed, "knock timing: pulls the observed 1.5° from the knocking cell");
+    var kCap = new List<string> { "Time (msec),Engine Speed (rpm),Engine Load (g/rev),Feedback Knock Correction (deg),Fine Knock Learning (deg)" };
+    for (int i = 0; i < 4; i++) kCap.Add($"{i * 100},3000,1.0,-3.0,0");
+    var capped = KnockTimingAdvisor.Suggest(table, rom, LoggedData.Parse(kCap), tCur).First(c => c.Row == 1 && c.Col == 1);
+    Check(Math.Abs(capped.Suggested - 18.0) < 1e-9, "knock timing: the per-pass pull is capped at 2°");
+    var kClean = new List<string> { "Time (msec),Engine Speed (rpm),Engine Load (g/rev),Feedback Knock Correction (deg),Fine Knock Learning (deg)" };
+    for (int i = 0; i < 4; i++) kClean.Add($"{i * 100},3000,1.0,0,0");
+    Check(KnockTimingAdvisor.Suggest(table, rom, LoggedData.Parse(kClean), tCur).Count == 0, "knock timing: nothing to do when no timing was pulled");
+}
+
+// ---- Intelligent log analyzer: surface knock, lean, trims, boost; stay quiet on a clean log ----
+{
+    var lines = new List<string>
+    {
+        "Time (msec),Engine Speed (rpm),Throttle Position (%),Air/Fuel Ratio (AFR),Commanded AFR (AFR)," +
+        "Short Term Fuel Trim (%),Long Term Fuel Trim (%),Feedback Knock Correction (deg),Fine Knock Learning (deg)," +
+        "Target Boost (psi),Boost (psi)",
+    };
+    // A WOT pull that runs lean, trims high, overshoots boost, then knocks.
+    for (int i = 0; i < 10; i++)
+    {
+        double ms = i * 100, rpm = 3000 + i * 200;
+        double fbkc = i >= 7 ? -2.9 : 0;      // knock late in the pull
+        lines.Add($"{ms:0},{rpm:0},95,12.8,11.5,8,6,{fbkc:0.0},0,18.0,20.0");
+    }
+    var log = LoggedData.Parse(lines);
+    var insights = LogAnalyzer.Analyze(log);
+    Check(insights.Any(i => i.Category == "Knock" && i.Severity == InsightSeverity.Warning), "analyzer: flags knock events as a warning");
+    Check(insights.Any(i => i.Category == "Fueling" && i.Title.Contains("Lean")), "analyzer: flags lean at WOT");
+    Check(insights.Any(i => i.Category == "Fuel trims"), "analyzer: flags fuel trims out of range");
+    Check(insights.Any(i => i.Category == "Boost" && i.Title.Contains("overshoot")), "analyzer: flags boost overshoot");
+    Check(insights.Any(i => i.Table == "MAF Sensor Scaling") && insights.Any(i => i.Table == "Base Timing"),
+        "analyzer: ties findings to the tables to change");
+    Check(insights[0].Severity == InsightSeverity.Warning, "analyzer: most serious finding is ranked first");
+
+    // A clean cruise log: at target, no knock, trims tiny, boost tracking → no warnings.
+    var clean = new List<string>
+    {
+        "Time (msec),Engine Speed (rpm),Throttle Position (%),Air/Fuel Ratio (AFR),Commanded AFR (AFR)," +
+        "Short Term Fuel Trim (%),Long Term Fuel Trim (%),Feedback Knock Correction (deg),Fine Knock Learning (deg)," +
+        "Target Boost (psi),Boost (psi)",
+    };
+    for (int i = 0; i < 10; i++) clean.Add($"{i * 100},{2500 + i * 100},95,14.7,14.7,2,1,0,0,15.0,15.0");
+    var cleanInsights = LogAnalyzer.Analyze(LoggedData.Parse(clean));
+    Check(!cleanInsights.Any(i => i.Severity == InsightSeverity.Warning), "analyzer: a clean log raises no warnings");
+
+    // Missing channels: a bare RPM/throttle log just finds nothing rather than throwing.
+    var bare = LoggedData.Parse(new[] { "Time (msec),Engine Speed (rpm),Throttle Position (%)", "0,3000,95", "100,3500,95" });
+    Check(LogAnalyzer.Analyze(bare).Count == 0, "analyzer: no channels to judge means no (and no crash) findings");
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;
 

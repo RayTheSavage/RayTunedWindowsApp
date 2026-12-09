@@ -111,3 +111,136 @@ public static class MafTuner
         return result;
     }
 }
+
+/// <summary>A proposed change to one table cell: where it is, the current and suggested value, how many log
+/// samples backed it and a per-tuner detail number (the average fuel factor, or the worst knock pulled).</summary>
+public sealed record CellChange(int Row, int Col, double Current, double Suggested, int Samples, double Detail)
+{
+    public double Delta => Suggested - Current;
+    public double ChangePct => Current != 0 ? (Suggested / Current - 1) * 100 : 0;
+    public bool Changed => Samples > 0 && Math.Abs(Suggested - Current) > 1e-9;
+}
+
+/// <summary>
+/// Auto-tunes a whole fuel/airflow map (2D or 3D, addressed by RPM and load/MAP) from a log — the cell-by-cell
+/// version of <see cref="MafTuner"/>. Each log sample becomes a fuel correction factor (open loop:
+/// measured ÷ commanded AFR; closed loop: 1 + total trim), pooled onto the cell the engine was in. A cell moves
+/// only when it has enough samples, and never more than a set step per pass, so you re-log and converge. The
+/// suggestions are always shown before/after and applied by the owner — nothing is written to the car here.
+/// </summary>
+public static class FuelTableTuner
+{
+    /// <summary>
+    /// Per-cell suggestions for <paramref name="table"/> from <paramref name="log"/>. <paramref name="current"/>
+    /// is the table's values (row-major, length = cells); <paramref name="rom"/> gives the axis breakpoints.
+    /// Returns a change for every cell that saw at least one usable sample (so the overlay can show coverage);
+    /// filter on <see cref="CellChange.Changed"/> for the ones to write.
+    /// </summary>
+    public static IReadOnlyList<CellChange> Suggest(RomTable table, byte[] rom, LoggedData log, double[] current, MafTuneOptions? options = null)
+    {
+        var opt = options ?? new MafTuneOptions();
+        int afrCol = log.Role("afr"), cmdCol = log.Role("cmdAfr"), stftCol = log.Role("stft"), ltftCol = log.Role("ltft");
+        if (afrCol < 0 && stftCol < 0 && ltftCol < 0) return Array.Empty<CellChange>();
+
+        int rows = table.Rows, cols = table.Cols;
+        var sum = new double[rows, cols];
+        var cnt = new int[rows, cols];
+        var colCache = new Dictionary<string, int>();
+        int Col(string role) { if (!colCache.TryGetValue(role, out var c)) { c = log.Role(role); colCache[role] = c; } return c; }
+
+        for (int r = 0; r < log.RowCount; r++)
+        {
+            double afr = Val(log, r, afrCol), cmd = Val(log, r, cmdCol), stft = Val(log, r, stftCol), ltft = Val(log, r, ltftCol);
+            double? factor = MafTuner.FactorFor(afr, cmd, stft, ltft, opt);
+            if (factor is not double f || f <= 0.5 || f >= 1.5) continue;
+
+            double? Get(string role) { int c = Col(role); if (c < 0) return null; double x = log.At(r, c); return double.IsFinite(x) ? x : (double?)null; }
+            var cell = CellTracking.Cell(table, rom, Get);
+            if (cell is not { } cc) continue;
+            sum[cc.Row, cc.Col] += f;
+            cnt[cc.Row, cc.Col]++;
+        }
+
+        double maxUp = 1 + opt.MaxChangePct / 100.0, maxDn = 1 - opt.MaxChangePct / 100.0;
+        var result = new List<CellChange>();
+        for (int row = 0; row < rows; row++)
+            for (int col = 0; col < cols; col++)
+            {
+                int n = cnt[row, col];
+                if (n == 0) continue;
+                int idx = table.Index(row, col);
+                double cur = idx < current.Length ? current[idx] : 0;
+                double avg = sum[row, col] / n;
+                double suggested = n >= opt.MinSamples ? cur * Math.Clamp(avg, maxDn, maxUp) : cur;
+                result.Add(new CellChange(row, col, cur, suggested, n, Detail: avg));
+            }
+        return result;
+    }
+
+    private static double Val(LoggedData log, int r, int col) => col >= 0 ? log.At(r, col) : double.NaN;
+}
+
+public sealed record KnockTimingOptions
+{
+    /// <summary>A cell needs its worst knock correction at or below this (deg) before timing is pulled there.</summary>
+    public double ReactAt { get; init; } = -1.0;
+    /// <summary>Never pull more than this much timing (deg) from a cell in one pass.</summary>
+    public double MaxPullDeg { get; init; } = 2.0;
+    /// <summary>A cell needs at least this many knocking samples before it's acted on (ignore a one-off).</summary>
+    public int MinSamples { get; init; } = 2;
+}
+
+/// <summary>
+/// Suggests pulling ignition timing where a log shows knock. For each cell of a timing table it pools the
+/// knock corrections (Feedback + Fine) the ECU applied, and where a cell knocked past the react line it
+/// proposes lowering that cell's timing by what the ECU was already pulling — capped per pass. It's a
+/// conservative "bake in the correction so the ECU stops having to", always reviewed and applied by the owner.
+/// </summary>
+public static class KnockTimingAdvisor
+{
+    /// <summary>
+    /// Per-cell timing suggestions for <paramref name="table"/> from the knock channels in <paramref name="log"/>.
+    /// <paramref name="current"/> is the table's values (row-major); <paramref name="rom"/> gives the axes.
+    /// Returns a change for every cell that knocked; filter on <see cref="CellChange.Changed"/> to write.
+    /// </summary>
+    public static IReadOnlyList<CellChange> Suggest(RomTable table, byte[] rom, LoggedData log, double[] current, KnockTimingOptions? options = null)
+    {
+        var opt = options ?? new KnockTimingOptions();
+        int fbkc = log.Role("fbkc"), flkc = log.Role("flkc");
+        if (fbkc < 0 && flkc < 0) return Array.Empty<CellChange>();
+
+        int rows = table.Rows, cols = table.Cols;
+        var worst = new double[rows, cols];   // most-negative total correction seen in the cell
+        var cnt = new int[rows, cols];        // samples at or below the react line
+        var colCache = new Dictionary<string, int>();
+        int Col(string role) { if (!colCache.TryGetValue(role, out var c)) { c = log.Role(role); colCache[role] = c; } return c; }
+
+        for (int r = 0; r < log.RowCount; r++)
+        {
+            double fb = fbkc >= 0 && double.IsFinite(log.At(r, fbkc)) ? log.At(r, fbkc) : 0;
+            double fl = flkc >= 0 && double.IsFinite(log.At(r, flkc)) ? log.At(r, flkc) : 0;
+            double corr = fb + fl;
+            if (corr > opt.ReactAt) continue; // only where timing was being pulled
+
+            double? Get(string role) { int c = Col(role); if (c < 0) return null; double x = log.At(r, c); return double.IsFinite(x) ? x : (double?)null; }
+            var cell = CellTracking.Cell(table, rom, Get);
+            if (cell is not { } cc) continue;
+            if (corr < worst[cc.Row, cc.Col]) worst[cc.Row, cc.Col] = corr;
+            cnt[cc.Row, cc.Col]++;
+        }
+
+        var result = new List<CellChange>();
+        for (int row = 0; row < rows; row++)
+            for (int col = 0; col < cols; col++)
+            {
+                int n = cnt[row, col];
+                if (n == 0) continue;
+                int idx = table.Index(row, col);
+                double cur = idx < current.Length ? current[idx] : 0;
+                // Pull by what the ECU pulled, but never more than the per-pass cap. worst is negative.
+                double pull = n >= opt.MinSamples ? Math.Max(worst[row, col], -opt.MaxPullDeg) : 0;
+                result.Add(new CellChange(row, col, cur, cur + pull, n, Detail: worst[row, col]));
+            }
+        return result;
+    }
+}

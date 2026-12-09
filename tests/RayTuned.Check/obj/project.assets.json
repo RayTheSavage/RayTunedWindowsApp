@@ -32,11 +32,11 @@
   "project": {
     "version": "1.0.0",
     "restore": {
-      "projectUniqueName": "C:\\Users\\Raymond\\Documents\\RayTuned Windows App\\tests\\RayTuned.Check\\RayTuned.Check.csproj",
+      "projectUniqueName": "C:\\Users\\Raymond\\Documents\\RayTunedwindowsapp\\.claude\\worktrees\\bold-saha-61bcc3\\tests\\RayTuned.Check\\RayTuned.Check.csproj",
       "projectName": "RayTuned.Check",
-      "projectPath": "C:\\Users\\Raymond\\Documents\\RayTuned Windows App\\tests\\RayTuned.Check\\RayTuned.Check.csproj",
+      "projectPath": "C:\\Users\\Raymond\\Documents\\RayTunedwindowsapp\\.claude\\worktrees\\bold-saha-61bcc3\\tests\\RayTuned.Check\\RayTuned.Check.csproj",
       "packagesPath": "C:\\Users\\Raymond\\.nuget\\packages\\",
-      "outputPath": "C:\\Users\\Raymond\\Documents\\RayTuned Windows App\\tests\\RayTuned.Check\\obj\\",
+      "outputPath": "C:\\Users\\Raymond\\Documents\\RayTunedwindowsapp\\.claude\\worktrees\\bold-saha-61bcc3\\tests\\RayTuned.Check\\obj\\",
       "projectStyle": "PackageReference",
       "configFilePaths": [
         "C:\\Users\\Raymond\\AppData\\Roaming\\NuGet\\NuGet.Config"
@@ -51,8 +51,8 @@
         "net8.0": {
           "targetAlias": "net8.0",
           "projectReferences": {
-            "C:\\Users\\Raymond\\Documents\\RayTuned Windows App\\src\\RayTuned.Core\\RayTuned.Core.csproj": {
-              "projectPath": "C:\\Users\\Raymond\\Documents\\RayTuned Windows App\\src\\RayTuned.Core\\RayTuned.Core.csproj"
+            "C:\\Users\\Raymond\\Documents\\RayTunedwindowsapp\\.claude\\worktrees\\bold-saha-61bcc3\\src\\RayTuned.Core\\RayTuned.Core.csproj": {
+              "projectPath": "C:\\Users\\Raymond\\Documents\\RayTunedwindowsapp\\.claude\\worktrees\\bold-saha-61bcc3\\src\\RayTuned.Core\\RayTuned.Core.csproj"
             }
           }
         }
