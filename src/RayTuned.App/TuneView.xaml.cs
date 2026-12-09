@@ -71,6 +71,11 @@ public partial class TuneView : UserControl
     private SwitchTable? _switch;
     private int _bannerTaps;
 
+    /// <summary>One choice in the "Overlay" picker: a label and the channel role to overlay (null = off, "#" = hit count).</summary>
+    private readonly record struct OverlayOpt(string Label, string? Role);
+    private LoggedData? _overlayLog;   // a saved log read onto the table (null = live source)
+    private string? _overlayRole;      // null = off, "#" = hit counts, else a channel role
+
     /// <summary>Category folders the user has opened (empty = all collapsed, the tidy default). While searching
     /// or filtering, <see cref="_forceExpandAll"/> overrides this so matches are always visible.</summary>
     private readonly HashSet<string> _openCats = new();
@@ -112,6 +117,16 @@ public partial class TuneView : UserControl
         Live.ResetTrace += () => { Cells.ClearTrack(); Live.SetTraceStats(0, 0); };
         Live.Bind(_main.Connection);
         PreviewKeyDown += OnPreviewKeyDown;
+
+        CmbOverlay.ItemsSource = new List<OverlayOpt>
+        {
+            new("Hit count", "#"), new("Off", null), new("AFR", "afr"), new("Cmd AFR", "cmdAfr"),
+            new("Timing", "timing"), new("Boost", "boost"), new("Knock (FBKC)", "fbkc"),
+            new("Fine knock", "flkc"), new("MAF V", "mafv"), new("Coolant", "coolant"), new("IAT", "iat"),
+        };
+        CmbOverlay.DisplayMemberPath = nameof(OverlayOpt.Label);
+        CmbOverlay.SelectedIndex = 0;
+        _overlayRole = "#";
 
         // The first time any ROM is opened, star the essential WRX tuning tables so the ★ filter is a fast path
         // to the maps that matter. One-time (a flag), additive (never un-stars), and the button below re-applies.
@@ -250,6 +265,9 @@ public partial class TuneView : UserControl
         Live.SetTracePanelVisible(true);
         Live.SetShowCounts(true);
         Cells.ShowHits = true;
+        // Show the per-cell AFR average on the map (the headline "log on the table" overlay) for the demo.
+        if (CmbOverlay.Items.OfType<OverlayOpt>().FirstOrDefault(o => o.Role == "afr") is { Role: not null } afr)
+            CmbOverlay.SelectedItem = afr;
         await _main.Connection.ConnectSimulatedAsync();
         Live.SetActive(true);
     }
@@ -266,16 +284,119 @@ public partial class TuneView : UserControl
         Cells.ShowHits = on && Live.ShowCounts;
     }
 
-    /// <summary>Each live sample: trace the cell the engine is in now onto the open table.</summary>
+    /// <summary>Each live sample: trace the cell the engine is in now onto the open table, and (unless a saved
+    /// log is being overlaid) accumulate the chosen channel's value there for the per-cell average.</summary>
     private void OnLiveSample(LogSample s)
     {
         if (_table == null || !Live.Connected) { return; }
         double? Get(string role) => CellTracking.RoleParam(role, Live.LoggedParams) is { } p && s.Values.TryGetValue(p.Id, out var v) ? v : null;
         var cell = CellTracking.Cell(_table, Doc.Work, Get);
-        if (cell is { } c) Cells.SetTrack(c.Row, c.Col);
+
+        if (_overlayLog != null)
+        {
+            // A saved log is on the table — don't disturb it; just move the current-cell marker.
+            Cells.SetCurrentCell(cell?.Row ?? -1, cell?.Col ?? -1);
+        }
+        else if (cell is { } c)
+        {
+            double? overlay = _overlayRole is string role && role != "#" && LiveParamForRole(role) is { } lp
+                              && s.Values.TryGetValue(lp.Id, out var ov) ? ov : null;
+            Cells.SetTrack(c.Row, c.Col, overlay);
+        }
         else Cells.SetTrack(-1, -1);
+
         var (cells, max, _) = Cells.TraceStats();
         Live.SetTraceStats(cells, max);
+    }
+
+    // ------------------------------------------------------------ logged-data overlay on the table
+
+    private void Overlay_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        _overlayRole = CmbOverlay.SelectedItem is OverlayOpt o ? o.Role : null;
+        ApplyOverlay();
+    }
+
+    private void OverlayLog_Click(object sender, RoutedEventArgs e)
+    {
+        if (_table == null) { Msg.Text = "Open a table first, then load a log to read on it."; return; }
+        var dlg = new OpenFileDialog
+        {
+            Title = "Open a log to read on this table",
+            Filter = "RayTuned / RomRaider logs (*.csv)|*.csv|All files (*.*)|*.*",
+            InitialDirectory = Directory.Exists(DataLogger.DefaultDir) ? DataLogger.DefaultDir : null,
+        };
+        if (dlg.ShowDialog(_main) != true) return;
+        try { _overlayLog = LoggedData.Load(dlg.FileName); }
+        catch (Exception ex) { Msg.Text = $"Couldn't read that log: {ex.Message}"; return; }
+
+        // A loaded log is most useful as a per-cell average; default to AFR if the user was on Off/Hit count.
+        if (_overlayRole is null or "#" && CmbOverlay.Items.OfType<OverlayOpt>().FirstOrDefault(o => o.Role == "afr") is { Role: not null } afr)
+            CmbOverlay.SelectedItem = afr; // fires Overlay_Changed -> ApplyOverlay
+        else
+            ApplyOverlay();
+        Msg.Text = $"Reading {Path.GetFileName(dlg.FileName)} on this table.";
+    }
+
+    /// <summary>Build the overlay for the current table from the selected source (a loaded log, or live).</summary>
+    private void ApplyOverlay()
+    {
+        if (_table == null) return;
+        if (_overlayRole == null) { _overlayLog = null; Cells.ClearTrack(); return; }
+
+        bool hits = _overlayRole == "#";
+        Cells.SetOverlayMode(hits ? TableGrid.CellOverlay.Hits : TableGrid.CellOverlay.Average,
+            hits ? null : v => v.ToString("0.0", CultureInfo.InvariantCulture));
+
+        if (_overlayLog != null)
+        {
+            int col = hits ? -1 : _overlayLog.Role(_overlayRole);
+            if (!hits && col < 0)
+            {
+                Cells.ClearTrack();
+                Msg.Text = $"That log has no {OverlayLabel()} channel to read on this table.";
+                return;
+            }
+            Cells.SetLogOverlay(CellAggregator.FromLog(_table, Doc.Work, _overlayLog, col));
+        }
+        else
+        {
+            // Live source: clear and let samples re-accumulate while connected + logging.
+            Cells.ClearTrack();
+            if (!Live.Connected) Msg.Text = "Turn on 📈 Live (or Load log…) to fill this overlay.";
+        }
+    }
+
+    /// <summary>Rebuild a loaded-log overlay for the table now open (called when the table changes).</summary>
+    private void ReapplyLogOverlay()
+    {
+        if (_overlayLog != null && _overlayRole != null) ApplyOverlay();
+    }
+
+    private string OverlayLabel() => CmbOverlay.SelectedItem is OverlayOpt o ? o.Label : "that";
+
+    /// <summary>The live parameter that plays an overlay role, by name (afr/timing/boost/knock/… that cell-tracking's roles don't cover).</summary>
+    private LogParam? LiveParamForRole(string role)
+    {
+        string[] keys = role switch
+        {
+            "afr" => new[] { "air/fuel", "afr", "a/f", "lambda (wide" },
+            "cmdAfr" => new[] { "commanded afr", "commanded air", "target afr", "commanded lambda" },
+            "timing" => new[] { "ignition timing", "ignition total", "timing (" },
+            "boost" => new[] { "boost (" },
+            "fbkc" => new[] { "feedback knock", "knock correction" },
+            "flkc" => new[] { "fine knock", "fine learning knock" },
+            "mafv" => new[] { "maf sensor voltage", "maf voltage" },
+            "coolant" => new[] { "coolant" },
+            "iat" => new[] { "intake air temp", "iat" },
+            _ => Array.Empty<string>(),
+        };
+        if (keys.Length == 0) return null;
+        return Live.LoggedParams.FirstOrDefault(p =>
+        {
+            var str = (p.Name + " " + p.Unit).ToLowerInvariant();
+            return keys.Any(str.Contains);
+        });
     }
 
     /// <summary>"Edit anyway" on an unknown-but-valid ROM: confirm, then turn on expert-mode editing.</summary>
@@ -457,6 +578,7 @@ public partial class TuneView : UserControl
         string range = sc.Min != null || sc.Max != null ? $" · allowed {sc.Min?.ToString(CultureInfo.InvariantCulture) ?? "…"} to {sc.Max?.ToString(CultureInfo.InvariantCulture) ?? "…"}" : "";
         TblMeta.Text = $"{t.Def.Category} · {(t.Cols > 1 ? $"{t.Rows}×{t.Cols}" : $"{t.Rows}")} · values in {(t.Codec.Units.Length > 0 ? t.Codec.Units : "raw units")}{range}{axes}";
         RefreshTable();
+        ReapplyLogOverlay();
     }
 
     private static string Units(string? u) => string.IsNullOrWhiteSpace(u) ? "" : $"({u})";

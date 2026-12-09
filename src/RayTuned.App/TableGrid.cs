@@ -23,13 +23,33 @@ public sealed class TableGrid : Canvas
     private (int r, int c) _anchor, _cursor;
     private bool _dragging;
 
-    // Cell tracking (live map tracing): the cell the engine is in now, and how often each cell has been hit.
+    /// <summary>What the logged-data overlay shows in each visited cell.</summary>
+    public enum CellOverlay { Hits, Average }
+
+    // Cell tracking / log overlay: the cell the engine is in now, and a per-cell accumulator (hit counts and,
+    // when a channel is overlaid, the average of its logged value in each cell). Fed live or from a saved log.
     private (int r, int c)? _track;
-    private int[,]? _visited;
-    private int _visitMax;
+    private CellGrid? _trace;
+    private CellOverlay _overlayMode = CellOverlay.Hits;
+    private Func<double, string>? _overlayFmt;
     private bool _showHits;
     /// <summary>Draw each visited cell's sample count on it, so you can see which cells have enough data to tune.</summary>
     public bool ShowHits { get => _showHits; set { if (_showHits != value) { _showHits = value; InvalidateVisual(); } } }
+
+    /// <summary>Switch the overlay between hit counts (green density) and the average logged value per cell.</summary>
+    public void SetOverlayMode(CellOverlay mode, Func<double, string>? format)
+    {
+        _overlayMode = mode; _overlayFmt = format;
+        InvalidateVisual();
+    }
+
+    /// <summary>Overlay a whole saved log's per-cell accumulation onto the table (replaces any live trace).</summary>
+    public void SetLogOverlay(CellGrid grid)
+    {
+        _trace = grid.Rows == (_t?.Rows ?? -1) && grid.Cols == (_t?.Cols ?? -1) ? grid : null;
+        _track = null;
+        InvalidateVisual();
+    }
     private static readonly Brush TrackFill = Freeze(new SolidColorBrush(Color.FromArgb(0x70, 0x22, 0xC5, 0x5E)));
     private static readonly Pen TrackPen = Freeze(new Pen(new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E)), 3));
     private readonly TextBox _edit;
@@ -90,8 +110,7 @@ public sealed class TableGrid : Canvas
             Selection = new CellRange(0, 0, 0, 0);
             EndEdit(false);
             _track = null;
-            _visited = null;
-            _visitMax = 0;
+            _trace = null;
         }
         InvalidateMeasure();
         InvalidateVisual();
@@ -106,13 +125,16 @@ public sealed class TableGrid : Canvas
         InvalidateVisual();
     }
 
-    /// <summary>Live map tracing: mark the cell the engine is in now (and count it as visited). -1,-1 clears.</summary>
-    public void SetTrack(int row, int col)
+    /// <summary>
+    /// Live map tracing: mark the cell the engine is in now (and count it as visited). <paramref name="value"/>
+    /// is the overlaid channel's value this sample (e.g. AFR), accumulated for the per-cell average. -1,-1 clears
+    /// the current-cell marker.
+    /// </summary>
+    public void SetTrack(int row, int col, double? value = null)
     {
         if (_t == null || row < 0 || col < 0 || row >= _t.Rows || col >= _t.Cols) { if (_track != null) { _track = null; InvalidateVisual(); } return; }
-        _visited ??= new int[_t.Rows, _t.Cols];
-        _visited[row, col]++;
-        if (_visited[row, col] > _visitMax) _visitMax = _visited[row, col];
+        _trace ??= new CellGrid(_t.Rows, _t.Cols);
+        _trace.Add(row, col, value);
         _track = (row, col);
         InvalidateVisual();
     }
@@ -120,19 +142,20 @@ public sealed class TableGrid : Canvas
     public void ClearTrack()
     {
         _track = null;
-        _visited = null;
-        _visitMax = 0;
+        _trace = null;
         InvalidateVisual();
     }
 
-    /// <summary>How many cells have been visited, the busiest cell's count, and the total samples traced.</summary>
-    public (int Cells, int Max, int Total) TraceStats()
+    /// <summary>Mark the current cell without accumulating — used while a loaded-log overlay is shown.</summary>
+    public void SetCurrentCell(int row, int col)
     {
-        if (_visited == null) return (0, 0, 0);
-        int cells = 0, total = 0;
-        foreach (var v in _visited) { if (v > 0) cells++; total += v; }
-        return (cells, _visitMax, total);
+        var next = _t != null && row >= 0 && col >= 0 && row < _t.Rows && col < _t.Cols ? ((int, int)?)(row, col) : null;
+        if (next != _track) { _track = next; InvalidateVisual(); }
     }
+
+    /// <summary>How many cells have been visited, the busiest cell's count, and the total samples traced.</summary>
+    public (int Cells, int Max, int Total) TraceStats() =>
+        _trace == null ? (0, 0, 0) : (_trace.CellsHit, _trace.MaxCount, _trace.TotalSamples);
 
     protected override Size MeasureOverride(Size constraint)
     {
@@ -228,25 +251,60 @@ public sealed class TableGrid : Canvas
                 DrawCentered(dc, t.Codec.Format(_v[i]), r, Brushes.White, ch);
             }
 
-        // Cell tracking: shade visited cells (brighter = hit more often), then outline the current cell.
-        if (_visited != null && _visitMax > 0)
+        // Logged-data overlay: either hit density (green, brighter = more time there) or a per-cell heat of the
+        // average logged value (blue→red). The current cell is outlined afterwards. This is what puts the log
+        // on the tune table instead of on a separate screen.
+        if (_trace is { MaxCount: > 0 } trace)
+        {
+            bool avg = _overlayMode == CellOverlay.Average;
+            double vmin = double.PositiveInfinity, vmax = double.NegativeInfinity;
+            if (avg)
+                for (int row = 0; row < t.Rows; row++)
+                    for (int c = 0; c < t.Cols; c++)
+                        if (trace.Count(row, c) > 0 && trace.Mean(row, c) is var m && double.IsFinite(m))
+                        { if (m < vmin) vmin = m; if (m > vmax) vmax = m; }
+            bool haveRange = avg && vmax > vmin;
+
             for (int row = 0; row < t.Rows; row++)
                 for (int c = 0; c < t.Cols; c++)
-                    if (_visited[row, c] > 0)
+                {
+                    int n = trace.Count(row, c);
+                    if (n == 0) continue;
+                    var cr = CellRect(row, c);
+                    Brush shade;
+                    if (avg)
                     {
-                        byte a = (byte)(40 + 150.0 * _visited[row, c] / _visitMax);
-                        var b = new SolidColorBrush(Color.FromArgb(a, 0x22, 0xC5, 0x5E));
-                        b.Freeze();
-                        var cr = CellRect(row, c);
-                        dc.DrawRectangle(b, null, cr);
-                        if (_showHits)
+                        double m = trace.Mean(row, c);
+                        double f = haveRange && double.IsFinite(m) ? (m - vmin) / (vmax - vmin) : 0.5;
+                        var hc = FromHsv(240 * (1 - f), 0.72, 0.95);
+                        shade = Freeze(new SolidColorBrush(Color.FromArgb(0x7A, hc.R, hc.G, hc.B)));
+                    }
+                    else
+                    {
+                        byte a = (byte)(40 + 150.0 * n / trace.MaxCount);
+                        shade = Freeze(new SolidColorBrush(Color.FromArgb(a, 0x22, 0xC5, 0x5E)));
+                    }
+                    dc.DrawRectangle(shade, null, cr);
+
+                    // The per-cell number: average value in Average mode; sample count in Hits mode (when asked).
+                    if (avg)
+                    {
+                        double m = trace.Mean(row, c);
+                        if (double.IsFinite(m))
                         {
-                            // The sample count, small in the bottom-right corner, so the value stays readable.
-                            var ft = Text(_visited[row, c].ToString(), HitCountText, false, 9.5);
+                            var ft = Text(_overlayFmt?.Invoke(m) ?? m.ToString("0.0", CultureInfo.InvariantCulture), HitCountText, false, 9.5);
                             ft.MaxLineCount = 1;
                             dc.DrawText(ft, new Point(cr.Right - ft.Width - 3, cr.Bottom - ft.Height - 1));
                         }
                     }
+                    else if (_showHits)
+                    {
+                        var ft = Text(n.ToString(), HitCountText, false, 9.5);
+                        ft.MaxLineCount = 1;
+                        dc.DrawText(ft, new Point(cr.Right - ft.Width - 3, cr.Bottom - ft.Height - 1));
+                    }
+                }
+        }
         if (_track is { } tc)
         {
             var r = CellRect(tc.r, tc.c);

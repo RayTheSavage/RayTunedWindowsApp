@@ -192,6 +192,12 @@
             <Button Content="Back to stock" Margin="0,0,14,0" Click="Revert_Click" ToolTip="Put this whole table back to the factory values"/>
             <ToggleButton x:Name="TglStock" Content="Show stock values" VerticalAlignment="Center" Click="TglStock_Click"
                           ToolTip="Show the factory values instead of yours (view only)"/>
+            <Border Width="1" Margin="14,2,12,2" Background="{StaticResource Line}"/>
+            <TextBlock Text="Overlay" VerticalAlignment="Center" Margin="0,0,6,0" Style="{StaticResource MutedText}"/>
+            <ComboBox x:Name="CmbOverlay" Width="120" VerticalAlignment="Center" SelectionChanged="Overlay_Changed"
+                      ToolTip="Shade this table by logged data — hit counts, or the average of a channel (AFR, timing…) in each cell. Live while connected, or load a saved log."/>
+            <Button x:Name="BtnOverlayLog" Content="Load log…" Margin="6,0,0,0" Click="OverlayLog_Click"
+                    ToolTip="Open a saved log and read it on this table: per-cell averages and hit counts, no car needed"/>
           </WrapPanel>
         </Border>
 

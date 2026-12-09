@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("RayTuned.Core")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+b887b46fccdabe91a6a6ae7fc39b236a32271ca4")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+0361a874dd508a6c600cd98778c52fc6045f3ce0")]
 [assembly: System.Reflection.AssemblyProductAttribute("RayTuned.Core")]
 [assembly: System.Reflection.AssemblyTitleAttribute("RayTuned.Core")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
