@@ -64,9 +64,6 @@ public sealed record RomStatus
 /// <summary>Checks ROMs and builds signed RayTunes. Port of the app's RomCheck.kt / the web editor's rom-core.js.</summary>
 public static class RomCheck
 {
-    public const string AppVersion = "desktop-0.1.0";
-    public static readonly (string Id, int Version) EditFeature = ("map-edit", 1);
-
     public static RomStatus Classify(byte[] rom)
     {
         var layout = RomLayout.For(rom);
@@ -137,35 +134,20 @@ public static class RomCheck
         return changes;
     }
 
-    /// <summary>Builds a signed RayTune from a factory ROM plus changes.</summary>
-    public static byte[] BuildRayTune(byte[] stock, RomLayout layout, List<(int Address, byte[] Bytes)> changes, DateTimeOffset? now = null)
+    /// <summary>
+    /// Builds a tune from a factory ROM plus changes: the stock bytes with the changes applied and the factory
+    /// checksums corrected — nothing else. RayTuned writes no signature or identifier of any kind into the tune,
+    /// so a finished tune (and the ROM flashed from it) is indistinguishable from any other edited ROM and carries
+    /// no RayTuned marking. The same protected-area and checksum guards as before still apply.
+    /// </summary>
+    public static byte[] BuildUnsigned(byte[] stock, RomLayout layout, List<(int Address, byte[] Bytes)> changes)
     {
         if (!layout.Checksum.IsValid(stock)) throw new InvalidOperationException("The base ROM's checksums are wrong.");
         foreach (var (a, b) in changes)
             if (layout.TouchesProtected(a, b.Length)) throw new InvalidOperationException($"The change at {Bytes.Addr(a)} is in a protected area of the ROM.");
-        var baseId = layout.CalId(stock) ?? throw new InvalidOperationException("Can't read the ROM's calibration ID.");
-        var draft = new RayTuneBlock
-        {
-            BaseRomId = baseId,
-            BaseSha256 = Bytes.Sha256(stock),
-            TunedSha256 = new byte[32],
-            Created = (now ?? DateTimeOffset.UtcNow).ToUnixTimeSeconds(),
-            AppVersion = AppVersion,
-            Features = new() { EditFeature },
-            Restore = changes.Select(c => (c.Address, stock[c.Address..(c.Address + c.Bytes.Length)])).ToList(),
-        };
-        int size = draft.Encode().Length;
-        int offset = layout.FindFreeSpace(stock, size) ?? throw new InvalidOperationException("There's no unused space in this ROM for the RayTuned signature.");
-        var blockRange = (offset, offset + size - 1);
-        foreach (var (a, b) in changes)
-            if (!(a + b.Length - 1 < blockRange.Item1 || a > blockRange.Item2))
-                throw new InvalidOperationException("A change overlaps the space picked for the RayTuned signature.");
 
         var tuned = (byte[])stock.Clone();
         foreach (var (a, b) in changes) b.CopyTo(tuned, a);
-        layout.Checksum.Fix(tuned);
-        var tunedSha = Bytes.Sha256(tuned, new[] { blockRange, layout.Checksum.Area(tuned) });
-        (draft with { TunedSha256 = tunedSha }).Encode().CopyTo(tuned, offset);
         layout.Checksum.Fix(tuned);
         return tuned;
     }

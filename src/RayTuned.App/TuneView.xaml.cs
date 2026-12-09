@@ -904,8 +904,9 @@ public sealed class SaveTuneWindow : RtDialog
     public SaveTuneWindow(TuneDocument doc, List<string> changed) : base("Save tune", 560)
     {
         var st = doc.Status;
-        Para($"This saves a new RayTune: the factory {st.Layout?.CalId(doc.Stock) ?? doc.Definition.RomId.XmlId} ROM plus your changes. " +
-             "Checksums are fixed, the original bytes are stored inside, and the finished file is checked again before it's written.", false);
+        Para($"This saves a new tune: the factory {st.Layout?.CalId(doc.Stock) ?? doc.Definition.RomId.XmlId} ROM plus your changes, " +
+             "with the checksums fixed. RayTuned writes no marking of any kind into the file, so keep your stock backup — that's how you return to factory. " +
+             "Reopening this tune later edits it in expert mode.", false);
         Para($"Changed ({changed.Count}):");
         var list = new TextBlock
         {

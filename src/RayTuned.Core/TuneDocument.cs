@@ -196,17 +196,17 @@ public sealed class TuneDocument
     public List<string> ChangedTables() =>
         Definition.Tables.Select(t => t.Name).Distinct().Where(IsChanged).ToList();
 
-    /// <summary>The finished, signed tune file (checksums fixed). Throws if it can't be built.</summary>
+    /// <summary>The finished tune file: the base ROM with the edits applied and checksums fixed, carrying no
+    /// RayTuned marking of any kind. Throws if it can't be built.</summary>
     public byte[] BuildTune()
     {
         if (!CanEdit) throw new InvalidOperationException("This ROM is view-only, so it can't be saved as a tune.");
         var layout = Status.Layout!;
         var changes = ChangesFromStock();
         if (changes.Count == 0) throw new InvalidOperationException("Nothing has changed from the factory ROM yet.");
-        var tuned = RomCheck.BuildRayTune(Stock, layout, changes);
-        var check = RomCheck.Classify(tuned);
-        if (check.Kind != RomKind.RayTune || !check.CanRestoreStock)
-            throw new InvalidOperationException("The finished tune didn't pass RayTuned's own check, so it wasn't saved. Nothing was written.");
+        var tuned = RomCheck.BuildUnsigned(Stock, layout, changes);
+        if (!layout.Checksum.IsValid(tuned))
+            throw new InvalidOperationException("The finished tune's checksums didn't come out right, so it wasn't saved. Nothing was written.");
         return tuned;
     }
 }

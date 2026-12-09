@@ -6,8 +6,10 @@ A desktop tuning program for Subarus, written fresh in C# (.NET 8, WPF).
    - Open a ROM, and the matching definition is picked from your folders (EcuFlash or RomRaider).
    - Edit tables (grid, 3D graph, line chart) and switches.
    - Tools: set / add / % / nudge / interpolate / smooth / copy-paste / back to stock, with undo and redo.
-   - Save a signed RayTune with checksums fixed.
-   - Rebuild the factory ROM from a RayTune.
+   - Save a tune with checksums fixed — the factory ROM plus your changes, with no RayTuned marking of any kind
+     written into the file (so a saved tune, and the ROM flashed from it, stays fully open with nothing to identify
+     it). Keep your stock backup to return to factory; reopening a saved tune edits it in expert mode.
+   - Rebuild the factory ROM from an older signed RayTune (tunes made before signing was removed).
    - ROMs: 2015–2018 WRX (2 MB), 2019–2021 WRX (2.5 MB) and FR-S / BRZ / 86 (1.25 MB). A ROM RayTuned
      doesn't have a stock fingerprint for (all 2.5 MB ones, for now) opens as "Unverified" and is edited in
      Expert Mode, like any unrecognised ROM.

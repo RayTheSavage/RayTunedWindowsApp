@@ -91,9 +91,11 @@ void RoundTrip(string romPath, string defFolder, string tableHint)
 
     var tuned = doc.BuildTune();
     var st = RomCheck.Classify(tuned);
-    Check(st.Kind == RomKind.RayTune && st.CanRestoreStock && st.BaseVerified, $"saved tune is a verified RayTune ({st.Kind})");
-    Check(st.Restored!.SequenceEqual(rom), "restoring the tune gives back the exact stock ROM");
+    // A finished tune carries no RayTuned marking: no signature block, and it reads back as a plain edited ROM.
+    Check(st.Kind == RomKind.Unverified, $"saved tune carries no RayTuned marking ({st.Kind})");
+    Check(RayTuneBlock.Find(tuned) == null, "no RAYTUNES signature is written into the tune");
     var layout = st.Layout!;
+    Check(layout.Checksum.IsValid(tuned), "the saved tune's factory checksums are valid");
     bool protectedSame = layout.DoNotTouch.All(r =>
     {
         var area = layout.Checksum.Area(rom);
@@ -103,21 +105,17 @@ void RoundTrip(string romPath, string defFolder, string tableHint)
     });
     Check(protectedSame, "protected areas untouched (checksum bytes aside)");
 
-    // Re-open the tune: edit further, save again, still restores to stock.
+    // Re-open the tune: with no signature it reads as Unverified, so it edits only in expert mode. The edits
+    // survive the round-trip through the file; it just no longer knows its factory base (by design now).
     var doc2 = new TuneDocument("tuned.bin", tuned, def);
-    Check(doc2.CanEdit && doc2.IsChanged(doc2.Table(table.Name)!), "reopened tune is editable and shows the change");
+    Check(!doc2.CanEdit && doc2.Status.Kind == RomKind.Unverified, "a reopened unmarked tune is view-only until expert mode");
+    doc2.SetExpertMode(true);
+    Check(doc2.CanEdit, "expert mode makes the reopened tune editable");
     var t2 = doc2.Table(table.Name)!;
+    Check(doc2.Values(t2).SequenceEqual(doc.Values(table)), "the saved edits survive the round-trip");
     doc2.SetValues(t2, TableTools.Nudge(t2, doc2.Values(t2), new CellRange(2, 2, 2, 2), -1), "second edit");
     var tuned2 = doc2.BuildTune();
-    var st2 = RomCheck.Classify(tuned2);
-    Check(st2.Kind == RomKind.RayTune && st2.Restored!.SequenceEqual(rom), "second save still restores to stock");
-
-    // Foreign edit is noticed.
-    var foreign = (byte[])tuned.Clone();
-    int cell = table.Codec.CellAddress(table.Cells - 1);
-    foreign[cell] ^= 0x01;
-    layout.Checksum.Fix(foreign);
-    Check(RomCheck.Classify(foreign).Kind == RomKind.Modified, "edit by another tool is detected");
+    Check(RomCheck.Classify(tuned2).Kind == RomKind.Unverified && RayTuneBlock.Find(tuned2) == null, "a second save is still unmarked");
 }
 
 var wrxRom = Path.Combine(wrxRoms, "LF75300H.bin");
@@ -635,9 +633,9 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
             Check(doc.IsChanged(table), $"editing {table.Name} works on a 2.5 MB ROM");
 
             var tuned = doc.BuildTune();
-            Check(RomLayout.Wrx2_5Mb.Checksum.IsValid(tuned), "built 2.5 MB RayTune has valid factory checksums");
-            var st = RomCheck.Classify(tuned);
-            Check(st.Kind == RomKind.RayTune && st.Restored!.SequenceEqual(rom), "2.5 MB tune is a RayTune that restores to the exact stock ROM");
+            Check(RomLayout.Wrx2_5Mb.Checksum.IsValid(tuned), "built 2.5 MB tune has valid factory checksums");
+            Check(RayTuneBlock.Find(tuned) == null, "2.5 MB tune carries no RayTuned signature");
+            Check(!tuned.SequenceEqual(rom) && tuned.Length == rom.Length, "2.5 MB tune is the stock ROM plus the edit, same size");
         }
     }
 }
