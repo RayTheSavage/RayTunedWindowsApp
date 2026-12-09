@@ -1,8 +1,0 @@
-C:\Users\Raymond\Documents\RayTunedwindowsapp\dist\RayTuned.pdb
-C:\Users\Raymond\Documents\RayTunedwindowsapp\dist\D3DCompiler_47_cor3.dll
-C:\Users\Raymond\Documents\RayTunedwindowsapp\dist\PenImc_cor3.dll
-C:\Users\Raymond\Documents\RayTunedwindowsapp\dist\PresentationNative_cor3.dll
-C:\Users\Raymond\Documents\RayTunedwindowsapp\dist\vcruntime140_cor3.dll
-C:\Users\Raymond\Documents\RayTunedwindowsapp\dist\wpfgfx_cor3.dll
-C:\Users\Raymond\Documents\RayTunedwindowsapp\dist\RayTuned.Core.pdb
-C:\Users\Raymond\Documents\RayTunedwindowsapp\dist\RayTuned.exe

@@ -1,3 +1,0 @@
-C:\Users\Raymond\Documents\RayTuned Windows App\dist\RayTuned.pdb
-C:\Users\Raymond\Documents\RayTuned Windows App\dist\RayTuned.Core.pdb
-C:\Users\Raymond\Documents\RayTuned Windows App\dist\RayTuned.exe
