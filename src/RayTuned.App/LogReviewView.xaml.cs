@@ -49,6 +49,9 @@ public partial class LogReviewView : UserControl
     /// <summary>Scroll the "Channels over time" panel into view (offline screenshot path).</summary>
     public void ScrollToTimeline() { UpdateLayout(); Scroller.ScrollToBottom(); }
 
+    /// <summary>Scroll the "Auto-tune a table" panel into view (offline screenshot path).</summary>
+    public void ScrollToAutoTune() { UpdateLayout(); AutoTunePanel.BringIntoView(); UpdateLayout(); }
+
     /// <summary>Scroll the "Log analysis" charts (histogram/scatter/correlation) into view (offline screenshot path).</summary>
     public void ScrollToAnalysis()
     {
@@ -147,6 +150,7 @@ public partial class LogReviewView : UserControl
         BuildTimeline();
         BuildInsights();
         BuildAnalysis();
+        BuildAutoTune();
 
         _loading = false;
         ComputeDyno();
@@ -1003,5 +1007,186 @@ public partial class LogReviewView : UserControl
         Canvas.SetLeft(tb, x);
         Canvas.SetTop(tb, y);
         c.Children.Add(tb);
+    }
+
+    // ---------- auto-tune a table: fuel (AFR / trims) or timing (knock) ----------
+
+    private sealed record AtRow(string Where, string Current, string Suggested, string Delta, string Detail, string Samples);
+
+    private RomTable? _atTable;
+    private IReadOnlyList<CellChange> _atChanges = Array.Empty<CellChange>();
+    private bool _atTiming;
+
+    private void BuildAutoTune()
+    {
+        if (_log == null) { AutoTunePanel.Visibility = Visibility.Collapsed; return; }
+        AutoTunePanel.Visibility = Visibility.Visible;
+        if (CmbAtMethod.Items.Count == 0)
+        {
+            CmbAtMethod.Items.Add("Fuel — from AFR / fuel trims");
+            CmbAtMethod.Items.Add("Timing — from knock");
+            CmbAtMethod.SelectedIndex = 0;
+        }
+        _atTable = null; _atChanges = Array.Empty<CellChange>();
+        AtGrid.Visibility = Visibility.Collapsed;
+        BtnAtCopy.IsEnabled = BtnAtSave.IsEnabled = false;
+        TxtAtStatus.Text = _romDoc != null
+            ? "Pick a method and table, then Preview changes."
+            : "Load the ROM this log came from, pick a method and table, then Preview changes.";
+        if (_romDoc != null) PopulateAtTables();
+    }
+
+    private bool AtMethodIsTiming => CmbAtMethod.SelectedIndex == 1;
+
+    private void AtMethod_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_ready) return;
+        if (_romDoc != null) PopulateAtTables();
+    }
+
+    private void AtLoadRom_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFileDialog
+        {
+            Title = "Open the ROM this log came from",
+            Filter = "ROM files (*.bin;*.hex;*.rom)|*.bin;*.hex;*.rom|All files (*.*)|*.*",
+        };
+        if (dlg.ShowDialog(_main) != true) return;
+        try
+        {
+            var rom = File.ReadAllBytes(dlg.FileName);
+            MainWindow.Library.Refresh();
+            var matches = MainWindow.Library.MatchesFor(rom);
+            if (matches.Count == 0) { TxtAtStatus.Text = "No definition matched that ROM. Add its definition folder, or open it in the editor first."; return; }
+            _romDoc = new TuneDocument(dlg.FileName, rom, MainWindow.Library.Resolve(matches[0]));
+            PopulateAtTables();
+            TxtAtStatus.Text = $"Loaded {_romDoc.Definition.RomId.XmlId}. Pick a table and Preview changes.";
+        }
+        catch (Exception ex) { TxtAtStatus.Text = $"Couldn't read that ROM: {ex.Message}"; }
+    }
+
+    /// <summary>List the ROM's tables that suit the chosen method (fuel/airflow, or timing), biggest first.</summary>
+    private void PopulateAtTables()
+    {
+        if (_romDoc is not { } doc) return;
+        string[] want = AtMethodIsTiming
+            ? new[] { "timing", "ignition", "spark advance", "advance (" }
+            : new[] { "maf", "airflow", "fueling", "fuel", "load", "ve " };
+        string[] avoid = AtMethodIsTiming
+            ? new[] { "dwell", "knock" }
+            : new[] { "rail", "injector", "trim", "latency", "target afr", "lambda" };
+
+        var names = new List<string>();
+        foreach (var def in doc.Definition.Tables)
+        {
+            var n = def.Name.ToLowerInvariant();
+            if (!want.Any(n.Contains) || avoid.Any(n.Contains)) continue;
+            RomTable? t;
+            try { t = doc.Table(def.Name); } catch { continue; }
+            if (t is { Rows: > 1 }) names.Add(def.Name); // a real map/curve, not a scalar
+        }
+        names = names.Distinct().OrderByDescending(n => doc.Table(n) is { } t ? t.Cells : 0).ToList();
+        CmbAtTable.ItemsSource = names;
+        CmbAtTable.SelectedItem = names.FirstOrDefault();
+        if (names.Count == 0) TxtAtStatus.Text = AtMethodIsTiming
+            ? "No ignition-timing table found in this ROM's definition."
+            : "No fuel/airflow table found in this ROM's definition.";
+    }
+
+    private void AtPreview_Click(object sender, RoutedEventArgs e)
+    {
+        if (_log == null) return;
+        if (_romDoc is not { } doc) { TxtAtStatus.Text = "Load the ROM this log came from first."; return; }
+        if (CmbAtTable.SelectedItem is not string name) { TxtAtStatus.Text = "Pick a table to tune."; return; }
+
+        RomTable? table;
+        try { table = doc.Table(name); } catch (Exception ex) { TxtAtStatus.Text = $"Couldn't open that table: {ex.Message}"; return; }
+        if (table == null) { TxtAtStatus.Text = "Couldn't open that table."; return; }
+
+        _atTable = table;
+        _atTiming = AtMethodIsTiming;
+        var current = doc.Values(table);
+        _atChanges = _atTiming
+            ? KnockTimingAdvisor.Suggest(table, doc.Work, _log, current)
+            : FuelTableTuner.Suggest(table, doc.Work, _log, current);
+
+        if (_atChanges.Count == 0)
+        {
+            AtGrid.Visibility = Visibility.Collapsed;
+            BtnAtCopy.IsEnabled = BtnAtSave.IsEnabled = false;
+            TxtAtStatus.Text = _atTiming
+                ? "This log shows no knock inside that table's cells — nothing to pull."
+                : "This log has no usable fuel samples inside that table's cells (need AFR, commanded AFR or fuel trims).";
+            return;
+        }
+
+        string[] xl = table.X?.Labels(doc.Work) ?? Array.Empty<string>();
+        string[] yl = table.Y?.Labels(doc.Work) ?? Array.Empty<string>();
+        string Where(CellChange c)
+        {
+            string xp = c.Col < xl.Length ? xl[c.Col] : "";
+            string yp = c.Row < yl.Length ? yl[c.Row] : "";
+            return xp.Length > 0 && yp.Length > 0 ? $"{xp} × {yp}" : xp + yp;
+        }
+        var f = table.Codec.Format;
+        AtGrid.ItemsSource = _atChanges.OrderByDescending(c => Math.Abs(c.Delta)).Select(c => new AtRow(
+            Where(c), f(c.Current), f(c.Suggested),
+            c.Changed ? $"{(c.Delta >= 0 ? "+" : "")}{f(c.Delta)}" : "—",
+            _atTiming ? $"knocked {c.Detail:0.0}°" : $"×{c.Detail:0.00}",
+            c.Samples.ToString())).ToList();
+        AtGrid.Visibility = Visibility.Visible;
+
+        int changed = _atChanges.Count(c => c.Changed);
+        int enough = _atChanges.Count(c => c.Changed || c.Samples >= 2);
+        BtnAtCopy.IsEnabled = true;
+        BtnAtSave.IsEnabled = changed > 0 && doc.CanEdit;
+        TxtAtStatus.Text = _atTiming
+            ? $"{table.Name}: {_atChanges.Count} cells knocked; {changed} would have timing pulled (capped per pass). Review every number, then re-log."
+            : $"{table.Name}: {_atChanges.Count} cells had fuel data; {changed} would change (capped at 25% per pass). Review every number, then re-log."
+            + (doc.CanEdit ? "" : " This ROM is view-only, so open it in the editor with “Edit anyway” to save.");
+    }
+
+    private void AtCopy_Click(object sender, RoutedEventArgs e)
+    {
+        if (_atTable is not { } table) return;
+        var f = table.Codec.Format;
+        var sb = new StringBuilder("Row\tCol\tCurrent\tSuggested\tChange\tDetail\tSamples\n");
+        foreach (var c in _atChanges)
+            sb.Append($"{c.Row}\t{c.Col}\t{f(c.Current)}\t{f(c.Suggested)}\t{f(c.Delta)}\t{(_atTiming ? c.Detail.ToString("0.0", CultureInfo.InvariantCulture) : c.Detail.ToString("0.00", CultureInfo.InvariantCulture))}\t{c.Samples}\n");
+        try { Clipboard.SetText(sb.ToString()); TxtAtStatus.Text = "Copied the changes to the clipboard."; }
+        catch (Exception ex) { TxtAtStatus.Text = $"Couldn't copy: {ex.Message}"; }
+    }
+
+    private void AtSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (_romDoc is not { } doc || _atTable is not { } table) return;
+        if (!doc.CanEdit) { TxtAtStatus.Text = "That ROM is view-only — open it in the editor and use “Edit anyway”."; return; }
+
+        var writes = _atChanges.Where(c => c.Changed).Select(c => (table.Index(c.Row, c.Col), c.Suggested)).ToList();
+        if (writes.Count == 0) return;
+
+        var confirm = MessageBox.Show(_main,
+            $"Write {writes.Count} {(_atTiming ? "timing" : "fuel")} change{(writes.Count == 1 ? "" : "s")} into \"{table.Name}\" and save a new tune?\n\n" +
+            "This is auto-tune output — review it in the editor and log again before you flash it.",
+            "Save corrected tune", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
+        if (confirm != MessageBoxResult.OK) return;
+
+        try
+        {
+            doc.SetValues(table, writes, $"{(_atTiming ? "Knock timing" : "Fuel")} auto-tune ({writes.Count} cells in {table.Name})");
+            var dlg = new SaveFileDialog
+            {
+                Title = "Save corrected tune",
+                Filter = "ROM file (*.bin)|*.bin",
+                FileName = $"{doc.Definition.RomId.XmlId}_{(_atTiming ? "timing" : "fuel")}tune_{DateTime.Now:yyyy-MM-dd_HHmm}.bin",
+            };
+            if (dlg.ShowDialog(_main) == true)
+            {
+                File.WriteAllBytes(dlg.FileName, doc.BuildTune());
+                Settings.Current.AddRecent(dlg.FileName);
+                TxtAtStatus.Text = $"Saved {System.IO.Path.GetFileName(dlg.FileName)}. Open it in the editor to review, then log again.";
+            }
+        }
+        catch (Exception ex) { TxtAtStatus.Text = $"Couldn't save the tune: {ex.Message}"; }
     }
 }

@@ -11,7 +11,8 @@ public sealed class CellGrid
 {
     public int Rows { get; }
     public int Cols { get; }
-    private readonly int[,] _count;
+    private readonly int[,] _count;      // samples that landed in the cell (hits)
+    private readonly int[,] _valCount;   // of those, how many carried a finite tracked value
     private readonly double[,] _sum;
 
     public int TotalSamples { get; private set; }
@@ -22,6 +23,7 @@ public sealed class CellGrid
     {
         Rows = rows; Cols = cols;
         _count = new int[rows, cols];
+        _valCount = new int[rows, cols];
         _sum = new double[rows, cols];
     }
 
@@ -33,13 +35,13 @@ public sealed class CellGrid
         _count[row, col]++;
         TotalSamples++;
         if (_count[row, col] > MaxCount) MaxCount = _count[row, col];
-        if (value is double v && double.IsFinite(v)) _sum[row, col] += v;
+        if (value is double v && double.IsFinite(v)) { _sum[row, col] += v; _valCount[row, col]++; }
     }
 
     public int Count(int row, int col) => _count[row, col];
 
-    /// <summary>The average tracked value in a cell, or NaN if the cell was never hit.</summary>
-    public double Mean(int row, int col) => _count[row, col] > 0 ? _sum[row, col] / _count[row, col] : double.NaN;
+    /// <summary>The average tracked value in a cell, or NaN if no finite value was recorded there.</summary>
+    public double Mean(int row, int col) => _valCount[row, col] > 0 ? _sum[row, col] / _valCount[row, col] : double.NaN;
 }
 
 /// <summary>

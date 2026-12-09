@@ -43,6 +43,7 @@ public partial class MainWindow : Window
         if (args.Contains("--review")) { ShowReviewDemo(Opt("--shot")); return; }
         if (args.Contains("--timelinedemo")) { ShowTimelineDemo(Opt("--shot")); return; }
         if (args.Contains("--analysisdemo")) { ShowAnalysisDemo(Opt("--shot")); return; }
+        if (args.Contains("--autotunedemo")) { ShowAutoTuneDemo(Opt("--shot")); return; }
         if (args.Contains("--comparedemo")) { ShowCompareDemo(Opt("--shot")); return; }
         if (args.Contains("--knockdemo")) { ShowKnockDemo(Opt("--shot")); return; }
         if (args.Contains("--dtcdemo")) { ShowDtcDemo(Opt("--shot")); return; }
@@ -178,6 +179,20 @@ public partial class MainWindow : Window
         {
             await Task.Delay(900);
             if (Host.Content is LogReviewView lv) lv.ScrollToAnalysis();
+            await Task.Delay(300);
+            CaptureWindow(shot);
+            Close();
+        }
+    }
+
+    /// <summary>"--autotunedemo [--shot path]" opens the newest log and scrolls to the "Auto-tune a table" panel, for an offline screenshot.</summary>
+    private async void ShowAutoTuneDemo(string? shot)
+    {
+        ShowLogReview(autoNewest: true);
+        if (shot != null)
+        {
+            await Task.Delay(900);
+            if (Host.Content is LogReviewView lv) lv.ScrollToAutoTune();
             await Task.Delay(300);
             CaptureWindow(shot);
             Close();

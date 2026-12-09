@@ -72,7 +72,7 @@ public partial class TuneView : UserControl
     private int _bannerTaps;
 
     /// <summary>One choice in the "Overlay" picker: a label and the channel role to overlay (null = off, "#" = hit count).</summary>
-    private readonly record struct OverlayOpt(string Label, string? Role);
+    private readonly record struct OverlayOpt(string Label, string? Role) { public override string ToString() => Label; }
     private LoggedData? _overlayLog;   // a saved log read onto the table (null = live source)
     private string? _overlayRole;      // null = off, "#" = hit counts, else a channel role
 
