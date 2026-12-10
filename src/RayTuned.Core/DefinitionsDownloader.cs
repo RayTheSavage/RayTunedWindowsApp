@@ -42,9 +42,9 @@ public static class DefinitionsDownloader
     }
 
     /// <summary>
-    /// The current WRX (FA20DIT 2015–2021 / FA24DIT 2022+) platform definition files. WRX only, same as the
-    /// rest of RayTuned — no Levorg/Ascent/Legacy platforms, and the separate Checksum files are skipped.
-    /// Throws on a network problem.
+    /// The current WRX platform definition files: FA20DIT (2015–2021), FA24DIT (2022+), and the FA20_Early /
+    /// FA24_Early variant files (early-MY WRX calibrations that live in their own platform file). WRX only —
+    /// the non-WRX FB16DIT file and the separate Checksum files are skipped. Throws on a network problem.
     /// </summary>
     public static async Task<IReadOnlyList<RemoteFile>> ListLatestAsync(HttpClient client, CancellationToken ct = default)
     {
@@ -62,8 +62,10 @@ public static class DefinitionsDownloader
             if (string.IsNullOrEmpty(url)) continue;
             if (!name.EndsWith("RomRaider.xml", StringComparison.OrdinalIgnoreCase)) continue;
             if (name.Contains("Checksum", StringComparison.OrdinalIgnoreCase)) continue;
-            if (!(name.StartsWith("FA20DIT_", StringComparison.OrdinalIgnoreCase) ||
-                  name.StartsWith("FA24DIT_", StringComparison.OrdinalIgnoreCase))) continue;
+            // FA20*/FA24* catches FA20DIT_, FA24DIT_ and the FA20_Early_/FA24_Early_ variant files; the non-WRX
+            // FB16DIT_ file (and anything else) is left out, same WRX-only scope as the rest of RayTuned.
+            if (!(name.StartsWith("FA20", StringComparison.OrdinalIgnoreCase) ||
+                  name.StartsWith("FA24", StringComparison.OrdinalIgnoreCase))) continue;
             files.Add(new RemoteFile(name, url));
         }
         return files;

@@ -328,24 +328,30 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
             "FindSubUdsFile locates the SUBUDS def (robust, not the plain glob)");
         Check(SubUdsDef.LoadFromFolders(new List<string> { subudsDir }).Count == defs.Count,
             "LoadFromFolders finds the same SUBUDS def via the robust finder");
-        var l04 = defs.FirstOrDefault(d => d.Id == "L04");
-        Check(l04 != null && l04.Name.Contains("Feedback Knock"), "SUBUDS def has Feedback Knock Correction (L04)");
+        // Match the knock channels by NAME, not ecuparam id: upstream has renumbered ids (L04/L05 → E10/E12),
+        // so id-based assertions are brittle. FBKC/FLKC names are stable.
+        var fbkc = defs.FirstOrDefault(d => d.Name.Contains("Feedback Knock"));
+        Check(fbkc != null, "SUBUDS def has Feedback Knock Correction");
         var forEcu = SubUdsDef.ForEcu(defs, "A629A07407"); // an ECU id listed in the file
-        Check(forEcu.Any(p => p.Id == "subuds_L04") && forEcu.Any(p => p.Id == "subuds_L05"),
+        Check(forEcu.Any(p => p.Name.Contains("Feedback Knock")) && forEcu.Any(p => p.Name.Contains("Fine Learning Knock")),
             "SUBUDS knock corrections available for a real ECU id");
         var tunedId = SubUdsDef.ForEcu(defs, "A629A074FF"); // a flashed (Cobb) ROM bumps the last byte; base layout unchanged
-        Check(tunedId.Any(p => p.Id == "subuds_L04"), "SUBUDS matches a flashed/Cobb ROM ID by its first 4 bytes");
+        Check(tunedId.Any(p => p.Name.Contains("Feedback Knock")), "SUBUDS matches a flashed/Cobb ROM ID by its first 4 bytes");
 
-        // The owner's real Cobb-flashed 2020 WRX reports CD29B07087; stock in the def is CD29B07207 (grouped with
-        // CD29A07107). The flash changed the last byte AND byte 4, so a 4-byte prefix misses — the 3-byte run
-        // (CD29B0, unique to this family) must resolve it to the same addresses.
+        // The owner's real Cobb-flashed 2020 WRX reports CD29B07087. The def groups the stock CD29B07207 with
+        // CD29B07007/CD29A07107/CD29B07107 at one shared address, so the longest-leading-run resolver matches the
+        // flashed id to that group and lands on the same RAM addresses.
         var stockCd29 = SubUdsDef.ForEcu(defs, "CD29B07207");
         var cobbCd29 = SubUdsDef.ForEcu(defs, "CD29B07087");
-        Check(cobbCd29.Any(p => p.Id == "subuds_L04") && cobbCd29.Any(p => p.Id == "subuds_L05"),
-            "SUBUDS matches the owner's Cobb ROM ID CD29B07087 (3-byte near-match)");
-        var sL04 = stockCd29.FirstOrDefault(p => p.Id == "subuds_L04");
-        var cL04 = cobbCd29.FirstOrDefault(p => p.Id == "subuds_L04");
-        Check(sL04 != null && cL04 != null && (cL04.Source as ParamSource.SubUds)?.Address == (sL04.Source as ParamSource.SubUds)?.Address,
+        Check(cobbCd29.Any(p => p.Name.Contains("Feedback Knock")) && cobbCd29.Any(p => p.Name.Contains("Fine Learning Knock")),
+            "SUBUDS matches the owner's Cobb ROM ID CD29B07087 (near-match)");
+        // FBKC/FLKC default on, resolved by name — independent of the ecuparam id scheme.
+        Check(cobbCd29.Where(p => p.Name.Contains("Feedback Knock") || p.Name.Contains("Fine Learning Knock")).All(p => p.DefaultOn)
+              && cobbCd29.Any(p => p.DefaultOn),
+            "FBKC/FLKC default on (name-based, not id-based)");
+        var sFbkc = stockCd29.FirstOrDefault(p => p.Name.Contains("Feedback Knock"));
+        var cFbkc = cobbCd29.FirstOrDefault(p => p.Name.Contains("Feedback Knock"));
+        Check(sFbkc != null && cFbkc != null && (cFbkc.Source as ParamSource.SubUds)?.Address == (sFbkc.Source as ParamSource.SubUds)?.Address,
             "Cobb CD29B07087 resolves to the SAME FBKC RAM address as stock CD29B07207");
 
         // Safety: a near-match must not guess when the shortened prefix spans different addresses, and an ID

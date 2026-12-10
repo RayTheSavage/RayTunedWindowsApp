@@ -33,7 +33,14 @@ public sealed class SubUdsParamDef
 public static class SubUdsDef
 {
     /// <summary>The knock corrections a tuner watches live, on by default when the car exposes them.</summary>
-    private static readonly HashSet<string> DefaultOnIds = new() { "L04", "L05" };
+    /// <summary>The channels that log by default: Feedback Knock Correction (FBKC) and Fine Learning Knock
+    /// Correction (FLKC). Matched by NAME, not ecuparam id — the upstream def has renumbered ids before
+    /// (L04/L05 → E10/E12), and a name match keeps the knock defaults from silently dropping when it does again.</summary>
+    private static bool IsDefaultOn(string name)
+    {
+        var s = name.ToLowerInvariant();
+        return s.Contains("feedback knock") || s.Contains("fine knock") || s.Contains("fine learning knock");
+    }
 
     /// <summary>
     /// CAL ID → stock 5-byte ECU ID fallback for Cobb-flashed ROMs whose modified ECU ID
@@ -237,7 +244,7 @@ public static class SubUdsDef
             source: new ParamSource.SubUds(address, length),
             decimals: Math.Clamp(decimals, 0, 4),
             group: "Subaru RAM (SUBUDS)",
-            defaultOn: DefaultOnIds.Contains(d.Id),
+            defaultOn: IsDefaultOn(d.Name),
             decode: b =>
             {
                 long v = 0;
