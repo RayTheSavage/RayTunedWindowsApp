@@ -116,6 +116,7 @@ public partial class TuneView : UserControl
         Live.ShowCountsChanged += on => Cells.ShowHits = on;
         Live.ResetTrace += () => { Cells.ClearTrack(); Live.SetTraceStats(0, 0); };
         Live.Bind(_main.Connection);
+        Live.SetContext(doc.Status.CalId);
         PreviewKeyDown += OnPreviewKeyDown;
 
         CmbOverlay.ItemsSource = new List<OverlayOpt>

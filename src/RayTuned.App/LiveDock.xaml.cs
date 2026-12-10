@@ -57,6 +57,12 @@ public partial class LiveDock : UserControl
     /// <summary>Everything the connected ECU can log, from the last start. Empty until connected and logging. The channel picker chooses from this.</summary>
     private IReadOnlyList<LogParam> _catalog = Array.Empty<LogParam>();
 
+    /// <summary>The open tune's calibration id, so the channel picker can build the channel list offline (no car needed).</summary>
+    private string? _offlineCalId;
+
+    /// <summary>Tells the dock which ROM is open, so "Choose channels to log…" works before the car is connected.</summary>
+    public void SetContext(string? calId) => _offlineCalId = calId;
+
     public bool Connected => _conn?.IsConnected == true;
 
     private bool _wbReady;                // wideband controls populated; ignore their change events until then
@@ -283,15 +289,25 @@ public partial class LiveDock : UserControl
         return PickForLogging(catalog, Settings.Current.FastLogging);
     }
 
-    /// <summary>"Choose channels to log…": pick exactly which of this ECU's channels get logged.</summary>
+    /// <summary>"Choose channels to log…": pick exactly which of this ECU's channels get logged. Works while
+    /// logging (the live catalog) and offline with a tune open (the catalog built from its calibration).</summary>
     private void Channels_Click(object sender, RoutedEventArgs e)
     {
-        if (_catalog.Count == 0)
+        var catalog = _catalog.Count > 0 ? _catalog : BuildOfflineCatalog();
+        if (catalog.Count == 0)
         {
-            TxtStatus.Text = "Connect the car and open Live first — the channel list comes from your ECU.";
+            MessageBox.Show(Window.GetWindow(this),
+                "RayTuned doesn't have a channel list to choose from yet. Open a tune for your car (or connect the car), then try again.",
+                "Choose channels to log", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        var dlg = new ChannelPickerWindow(_catalog, LoggedParams.Select(p => p.Id), Settings.Current.LogChannelIds.Count > 0)
+
+        // Pre-tick what's logged now: the live set if logging, else a saved custom pick, else the automatic set.
+        var current = LoggedParams.Count > 0 ? LoggedParams.Select(p => p.Id)
+            : Settings.Current.LogChannelIds.Count > 0 ? Settings.Current.LogChannelIds
+            : SelectForLogging(catalog).Select(p => p.Id);
+
+        var dlg = new ChannelPickerWindow(catalog, current, Settings.Current.LogChannelIds.Count > 0)
         {
             Owner = Window.GetWindow(this),
         };
@@ -301,7 +317,21 @@ public partial class LiveDock : UserControl
         Settings.Current.Save();
         // Re-pick the logged set with the new choice: if we're logging, stop and let Sync restart it.
         if (_pollCts != null) { StopLogging(); Sync(); }
-        else { LoggedParams = SelectForLogging(_catalog); BuildGauges(); }
+        else if (_catalog.Count > 0) { LoggedParams = SelectForLogging(_catalog); BuildGauges(); }
+    }
+
+    /// <summary>The channels this ECU can log, worked out from the open tune's calibration (no connection needed):
+    /// the SUBUDS set for that cal id, or the standard OBD/SSM catalog if there's no SUBUDS match.</summary>
+    private IReadOnlyList<LogParam> BuildOfflineCatalog()
+    {
+        if (string.IsNullOrEmpty(_offlineCalId)) return Array.Empty<LogParam>();
+        try
+        {
+            var subuds = SubUdsDef.ForEcu(SubUdsDef.LoadFromFolders(Settings.Current.DefinitionFolders), null, _offlineCalId);
+            if (subuds.Count > 0) return subuds;
+        }
+        catch { /* fall back to the standard catalog */ }
+        return StandardParams.All.ToList();
     }
 
     private static List<LogParam> PickForLogging(IReadOnlyList<LogParam> available, bool fast)
