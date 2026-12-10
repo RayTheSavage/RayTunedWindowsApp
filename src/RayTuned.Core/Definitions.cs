@@ -63,6 +63,8 @@ public sealed record TableDef
     public string? Description { get; init; }
     public List<TableDef> Axes { get; init; } = new();
     public List<string> StaticData { get; init; } = new();
+    /// <summary>For a BitwiseSwitch: the bit(s) it toggles, as (position 0–7, state name). Empty for other tables.</summary>
+    public List<(int Position, string Name)> Bits { get; init; } = new();
 }
 
 /// <summary>One definition as read from a file. Base definitions (no ID string) are only used through includes.</summary>
@@ -149,6 +151,14 @@ public static class DefinitionReader
         try { return Convert.FromHexString(s); } catch (FormatException) { return null; }
     }
 
+    /// <summary>The &lt;bit position="N" name="…"/&gt; children of a BitwiseSwitch table (same spelling in EcuFlash and RomRaider).</summary>
+    private static List<(int Position, string Name)> ReadBits(XElement el) =>
+        el.Elements("bit")
+            .Select(b => (Pos: DecInt(Attr(b, "position")), Name: Attr(b, "name")))
+            .Where(b => b.Pos is >= 0 and <= 7)
+            .Select(b => (b.Pos!.Value, b.Name ?? "on"))
+            .ToList();
+
     private static int? DecInt(string? s) =>
         s != null && int.TryParse(s, NumberStyles.Integer, CultureInfo.InvariantCulture, out var v) ? v : null;
 
@@ -217,6 +227,7 @@ public static class DefinitionReader
                 Description = Child(el, "description"),
                 Axes = el.Elements("table").Select(a => Table(a, true)).OfType<TableDef>().ToList(),
                 StaticData = el.Elements("data").Select(d => d.Value.Trim()).ToList(),
+                Bits = ReadBits(el),
             };
         }
 
@@ -282,6 +293,7 @@ public static class DefinitionReader
                     Description = Child(el, "description"),
                     Axes = el.Elements("table").Select(a => Table(a, name)).OfType<TableDef>().ToList(),
                     StaticData = el.Elements("data").Select(d => d.Value.Trim()).ToList(),
+                    Bits = ReadBits(el),
                 };
             }
 
@@ -344,6 +356,7 @@ public static class DefinitionResolver
             Description = o.Description ?? b.Description,
             Axes = axes,
             StaticData = o.StaticData.Count > 0 ? o.StaticData : b.StaticData,
+            Bits = o.Bits.Count > 0 ? o.Bits : b.Bits,
         };
     }
 

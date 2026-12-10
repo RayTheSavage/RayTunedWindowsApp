@@ -133,31 +133,75 @@ public sealed class TableAxis
     public double[]? Values(byte[] rom) => Codec?.Read(rom);
 }
 
-/// <summary>An on/off or mode switch: a few bytes that must be exactly one of the definition's options.</summary>
+/// <summary>
+/// An on/off or mode switch. Two kinds: a "bloblist" switch whose bytes must be exactly one of the
+/// definition's option values, and a BitwiseSwitch (<see cref="Mask"/> set) that toggles only the masked
+/// bit(s) of one byte and leaves the other bits — often other switches sharing the same byte — untouched.
+/// </summary>
 public sealed class SwitchTable
 {
     public required TableDef Def { get; init; }
     public required int Address { get; init; }
     public required int Length { get; init; }
     public required List<(string Name, byte[] Value)> Options { get; init; }
+    /// <summary>Non-zero for a BitwiseSwitch: the bits of the byte at <see cref="Address"/> this switch owns.</summary>
+    public byte Mask { get; init; }
+    public bool IsBitwise => Mask != 0;
     public string Name => Def.Name;
 
-    /// <summary>The option the bytes match, or -1 if they match none (shown as "unknown", and left alone).</summary>
+    /// <summary>The option the ROM currently holds, or -1 if it matches none (shown as "unknown", and left alone).</summary>
     public int Current(byte[] rom)
     {
+        if (IsBitwise)
+        {
+            int bits = rom[Address] & Mask;
+            if (bits == 0) return 0;      // all owned bits clear → "Off"
+            if (bits == Mask) return 1;   // all owned bits set → "On"
+            return -1;                    // a partial pattern we didn't write → leave it alone
+        }
         for (int i = 0; i < Options.Count; i++)
             if (rom.AsSpan(Address, Options[i].Value.Length).SequenceEqual(Options[i].Value)) return i;
         return -1;
     }
 
+    /// <summary>The exact byte(s) to write at <see cref="Address"/> for an option. For a BitwiseSwitch only the
+    /// masked bits change; every other bit of the current byte is preserved.</summary>
+    public byte[] NewBytes(byte[] rom, int option)
+    {
+        if (IsBitwise)
+        {
+            byte keep = (byte)(rom[Address] & ~Mask);
+            return new[] { (byte)(keep | (option == 1 ? Mask : 0)) };
+        }
+        return Options[option].Value;
+    }
+
     public static bool IsSwitch(ResolvedDefinition def, TableDef t) =>
-        def.Scalings.TryGetValue(t.Scaling ?? "", out var s) && s.IsSwitch;
+        t.Type == "BitwiseSwitch" || (def.Scalings.TryGetValue(t.Scaling ?? "", out var s) && s.IsSwitch);
 
     public static SwitchTable Open(ResolvedDefinition def, string name)
     {
         var t = def.Tables.FirstOrDefault(x => x.Name == name) ?? throw new KeyNotFoundException($"{name} isn't in this definition");
-        if (!def.Scalings.TryGetValue(t.Scaling ?? "", out var s) || !s.IsSwitch) throw new InvalidDataException($"{name} isn't a switch");
         if (t.Address is not int a) throw new InvalidDataException($"{name} has no address in this definition");
+
+        if (t.Type == "BitwiseSwitch")
+        {
+            if (t.Bits.Count == 0) throw new InvalidDataException($"{name}: the switch defines no bit to toggle");
+            if (t.Bits.Count > 1) throw new InvalidDataException($"{name}: this switch sets {t.Bits.Count} bits at once, which RayTuned can't map to a simple on/off — it's read-only.");
+            var (pos, bitName) = t.Bits[0];
+            if (pos is < 0 or > 7) throw new InvalidDataException($"{name}: bit position {pos} is out of range");
+            byte mask = (byte)(1 << pos);
+            return new SwitchTable
+            {
+                Def = t,
+                Address = a,
+                Length = 1,
+                Mask = mask,
+                Options = new() { ("Off", new byte[] { 0 }), (string.IsNullOrWhiteSpace(bitName) ? "On" : bitName, new[] { mask }) },
+            };
+        }
+
+        if (!def.Scalings.TryGetValue(t.Scaling ?? "", out var s) || !s.IsSwitch) throw new InvalidDataException($"{name} isn't a switch");
         if (s.Options.Count == 0) throw new InvalidDataException($"{name}: the switch has no options");
         int len = s.Options[0].Value.Length;
         if (s.Options.Any(o => o.Value.Length != len)) throw new InvalidDataException($"{name}: the switch options have different lengths");

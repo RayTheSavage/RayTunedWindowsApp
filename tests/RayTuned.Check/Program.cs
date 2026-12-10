@@ -127,6 +127,44 @@ if (!File.Exists(frsRom)) frsRom = Directory.Exists(frsRoms) ? Directory.GetFile
 if (File.Exists(frsRom) && Directory.Exists(frsEf)) RoundTrip(frsRom, frsEf, "fuel");
 else Console.WriteLine("SKIP  FR-S round trip (files not found)");
 
+// ---- BitwiseSwitch (on/off calibration switches like "EGR Enable") ----
+{
+    // Two switches sharing one byte, as the FA20DIT defs do (EGR Enable is bit 5 of a byte it shares).
+    var xml =
+        """
+        <rom>
+          <romid><xmlid>SW</xmlid></romid>
+          <table type="BitwiseSwitch" name="EGR Enable" category="Switches" address="0x10"><bit position="5" name="Enabled"/></table>
+          <table type="BitwiseSwitch" name="Byte-mate" category="Switches" address="0x10"><bit position="6" name="On"/></table>
+          <table type="BitwiseSwitch" name="Two bits" category="Switches" address="0x11"><bit position="0" name="a"/><bit position="1" name="b"/></table>
+        </rom>
+        """;
+    var parsed = DefinitionReader.Parse(xml).First();
+    var def = DefinitionResolver.Resolve(parsed, new[] { parsed });
+    var egrDef = def.Tables.First(t => t.Name == "EGR Enable");
+    Check(egrDef.Bits.Count == 1 && egrDef.Bits[0].Position == 5 && egrDef.Bits[0].Name == "Enabled", "BitwiseSwitch <bit> is parsed");
+    Check(SwitchTable.IsSwitch(def, egrDef), "a BitwiseSwitch reads as a switch");
+
+    var egr = SwitchTable.Open(def, "EGR Enable");
+    var mate = SwitchTable.Open(def, "Byte-mate");
+    Check(egr.IsBitwise && egr.Mask == 0x20 && egr.Length == 1, "EGR Enable maps to bit 5 (mask 0x20)");
+    Check(egr.Options.Count == 2 && egr.Options[1].Name == "Enabled", "the on state keeps the definition's bit name");
+
+    var rom = new byte[0x20];
+    rom[0x10] = 0x40;                 // the byte-mate (bit 6) already on, EGR off
+    Check(egr.Current(rom) == 0 && mate.Current(rom) == 1, "reads EGR off while its byte-mate is on");
+    var on = egr.NewBytes(rom, 1);
+    Check(on.Length == 1 && on[0] == 0x60, "turning EGR on sets only bit 5, keeping the byte-mate's bit 6");
+    rom[0x10] = on[0];
+    Check(egr.Current(rom) == 1 && mate.Current(rom) == 1, "EGR now on, byte-mate untouched");
+    Check(egr.NewBytes(rom, 0)[0] == 0x40, "turning EGR off clears only bit 5");
+
+    // A multi-bit BitwiseSwitch can't be reduced to a single on/off, so it's refused (read-only), not guessed.
+    bool readOnly = false;
+    try { SwitchTable.Open(def, "Two bits"); } catch (InvalidDataException) { readOnly = true; }
+    Check(readOnly, "a multi-bit switch is refused (read-only) rather than guessed");
+}
+
 // ---- Tools ----
 {
     var def = new ResolvedDefinition

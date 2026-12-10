@@ -87,7 +87,9 @@ public sealed class TuneDocument
 
     public bool IsSwitch(TableDef t) => SwitchTable.IsSwitch(Definition, t);
 
-    public bool IsChanged(SwitchTable s) => !Work.AsSpan(s.Address, s.Length).SequenceEqual(Stock.AsSpan(s.Address, s.Length));
+    public bool IsChanged(SwitchTable s) => s.IsBitwise
+        ? (Work[s.Address] & s.Mask) != (Stock[s.Address] & s.Mask)
+        : !Work.AsSpan(s.Address, s.Length).SequenceEqual(Stock.AsSpan(s.Address, s.Length));
 
     /// <summary>True if the table or switch with this name differs from stock (false if it can't be opened).</summary>
     public bool IsChanged(string name)
@@ -101,7 +103,7 @@ public sealed class TuneDocument
     public void SetSwitch(SwitchTable s, int option)
     {
         if (!CanEdit) throw new InvalidOperationException("This ROM is view-only.");
-        var nb = s.Options[option].Value;
+        var nb = s.NewBytes(Work, option);
         if (RomLayoutGuard(s.Address, nb.Length)) throw new InvalidOperationException($"{s.Name} is in a protected part of the ROM.");
         var old = Work[s.Address..(s.Address + nb.Length)];
         if (old.SequenceEqual(nb)) return;
