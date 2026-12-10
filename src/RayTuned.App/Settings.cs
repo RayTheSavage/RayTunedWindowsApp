@@ -25,6 +25,10 @@ public sealed class Settings
     /// <summary>Log a lean set of values (fewer bytes per ECU read = fewer CAN frames = a higher sample rate). Default on.</summary>
     public bool FastLogging { get; set; } = true;
 
+    /// <summary>The channels the user hand-picked to log (LogParam ids). Empty = let RayTuned choose automatically
+    /// (the <see cref="FastLogging"/> set). When non-empty it overrides the automatic choice.</summary>
+    public List<string> LogChannelIds { get; set; } = new();
+
     /// <summary>Where the AFR/lambda used for fuel tuning comes from. The ECU's own sensor (over SUBUDS/OBD) is the
     /// default and needs no extra hardware; an external wideband controller is for dyno/bench work.</summary>
     public AfrSource AfrSource { get; set; } = AfrSource.Ecu;

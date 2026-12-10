@@ -179,6 +179,17 @@ public static class StandardParams
     public static List<LogParam> Available(IReadOnlySet<int> supportedPids, string? romId = null, string? calId = null)
         => All.Where(p => IsAvailable(p, supportedPids, romId, calId)).ToList();
 
+    /// <summary>
+    /// The catalog parameters the user picked (by id), plus any inputs a derived pick needs (so e.g. picking
+    /// "boost" also logs map + baro). Order follows the catalog. Empty if none of the ids are in the catalog —
+    /// the caller then falls back to the automatic set.
+    /// </summary>
+    public static List<LogParam> Chosen(IReadOnlyList<LogParam> catalog, IReadOnlyCollection<string> ids)
+    {
+        var picked = catalog.Where(p => ids.Contains(p.Id)).ToList();
+        return picked.Count == 0 ? picked : WithInputs(picked);
+    }
+
     /// <summary>The chosen parameters plus anything they're calculated from (those get logged too).</summary>
     public static List<LogParam> WithInputs(IEnumerable<LogParam> selected)
     {

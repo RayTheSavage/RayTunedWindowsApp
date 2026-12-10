@@ -54,6 +54,9 @@ public partial class LiveDock : UserControl
     /// <summary>The parameters currently being logged, for mapping to table axes.</summary>
     public IReadOnlyList<LogParam> LoggedParams { get; private set; } = Array.Empty<LogParam>();
 
+    /// <summary>Everything the connected ECU can log, from the last start. Empty until connected and logging. The channel picker chooses from this.</summary>
+    private IReadOnlyList<LogParam> _catalog = Array.Empty<LogParam>();
+
     public bool Connected => _conn?.IsConnected == true;
 
     private bool _wbReady;                // wideband controls populated; ignore their change events until then
@@ -209,7 +212,8 @@ public partial class LiveDock : UserControl
                 : SubUdsDef.ForEcu(SubUdsDef.LoadFromFolders(Settings.Current.DefinitionFolders), udsId, info.CalId);
             bool usingSubuds = subuds.Count > 0;
             var catalog = usingSubuds ? subuds : StandardParams.Available(info.SupportedPids, info.RomId, info.CalId);
-            LoggedParams = PickForLogging(catalog, Settings.Current.FastLogging);
+            _catalog = catalog;
+            LoggedParams = SelectForLogging(catalog);
 
             if (LoggedParams.Count == 0) { TxtStatus.Text = "Nothing to log on this ECU."; return; }
 
@@ -267,6 +271,39 @@ public partial class LiveDock : UserControl
     /// channels — so each ECU read is a smaller, quicker round trip. Full mode also adds the temperatures and
     /// everything the catalog marks on-by-default. Fewer/smaller values = fewer CAN frames per sample = more Hz.
     /// </summary>
+    /// <summary>
+    /// What to actually log for this ECU: the user's hand-picked channels if they've chosen any (and at least one
+    /// is available on this ECU), otherwise the automatic set. A saved pick that matches nothing here quietly
+    /// falls back to automatic, so a selection made for a different car never leaves the log empty.
+    /// </summary>
+    private List<LogParam> SelectForLogging(IReadOnlyList<LogParam> catalog)
+    {
+        var ids = Settings.Current.LogChannelIds;
+        if (ids.Count > 0 && StandardParams.Chosen(catalog, ids) is { Count: > 0 } chosen) return chosen;
+        return PickForLogging(catalog, Settings.Current.FastLogging);
+    }
+
+    /// <summary>"Choose channels to log…": pick exactly which of this ECU's channels get logged.</summary>
+    private void Channels_Click(object sender, RoutedEventArgs e)
+    {
+        if (_catalog.Count == 0)
+        {
+            TxtStatus.Text = "Connect the car and open Live first — the channel list comes from your ECU.";
+            return;
+        }
+        var dlg = new ChannelPickerWindow(_catalog, LoggedParams.Select(p => p.Id), Settings.Current.LogChannelIds.Count > 0)
+        {
+            Owner = Window.GetWindow(this),
+        };
+        if (dlg.ShowDialog() != true) return;
+
+        Settings.Current.LogChannelIds = dlg.UseAutomatic ? new List<string>() : dlg.ChosenIds;
+        Settings.Current.Save();
+        // Re-pick the logged set with the new choice: if we're logging, stop and let Sync restart it.
+        if (_pollCts != null) { StopLogging(); Sync(); }
+        else { LoggedParams = SelectForLogging(_catalog); BuildGauges(); }
+    }
+
     private static List<LogParam> PickForLogging(IReadOnlyList<LogParam> available, bool fast)
     {
         var want = new List<LogParam>();

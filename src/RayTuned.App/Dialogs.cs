@@ -140,6 +140,75 @@ public sealed class PickDefinitionWindow : RtDialog
     }
 }
 
+/// <summary>"Choose channels to log…": tick exactly which of the connected ECU's channels get logged.</summary>
+public sealed class ChannelPickerWindow : RtDialog
+{
+    private readonly List<(string Id, CheckBox Box)> _boxes = new();
+
+    /// <summary>The ticked channel ids — valid when the dialog returns true and <see cref="UseAutomatic"/> is false.</summary>
+    public List<string> ChosenIds { get; private set; } = new();
+
+    /// <summary>True if the user chose to hand the channel choice back to RayTuned's automatic set.</summary>
+    public bool UseAutomatic { get; private set; }
+
+    public ChannelPickerWindow(IReadOnlyList<LogParam> catalog, IEnumerable<string> currentIds, bool customActive)
+        : base("Choose channels to log", 560)
+    {
+        var current = currentIds.ToHashSet();
+        Para(customActive
+            ? "These are the channels your ECU can log. Tick the ones you want. You're on a custom set now; \"Use automatic\" hands the choice back to RayTuned."
+            : "These are the channels your ECU can log — RayTuned is choosing them for you now. Tick exactly the ones you want to log instead, or leave it to keep the automatic set.");
+        Para("Fewer channels read faster (higher Hz). For the live map-trace to work, keep engine speed and the load/MAP channels ticked.");
+
+        var quick = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 2, 0, 4) };
+        var all = new Button { Content = "Select all", Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 8, 0) };
+        var none = new Button { Content = "Select none", Padding = new Thickness(8, 2, 8, 2) };
+        all.Click += (_, _) => { foreach (var (_, b) in _boxes) b.IsChecked = true; };
+        none.Click += (_, _) => { foreach (var (_, b) in _boxes) b.IsChecked = false; };
+        quick.Children.Add(all);
+        quick.Children.Add(none);
+        Body.Children.Add(quick);
+
+        var list = new StackPanel();
+        foreach (var group in catalog.GroupBy(p => p.Group))
+        {
+            list.Children.Add(new TextBlock
+            {
+                Text = group.Key, FontWeight = FontWeights.SemiBold, FontSize = 12,
+                Foreground = (Brush)Application.Current.Resources["Muted"], Margin = new Thickness(0, 8, 0, 3),
+            });
+            foreach (var p in group)
+            {
+                var box = new CheckBox
+                {
+                    Content = $"{p.Name}  ({p.Unit})",
+                    IsChecked = current.Contains(p.Id),
+                    Foreground = (Brush)Application.Current.Resources["Text"],
+                    Margin = new Thickness(6, 2, 0, 2), FontSize = 12,
+                };
+                _boxes.Add((p.Id, box));
+                list.Children.Add(box);
+            }
+        }
+        Body.Children.Add(new ScrollViewer { Content = list, MaxHeight = 380, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+
+        AddButton("Cancel", () => DialogResult = false);
+        AddButton("Use automatic", () => { UseAutomatic = true; DialogResult = true; });
+        AddButton("Log selected", Accept, primary: true);
+    }
+
+    private void Accept()
+    {
+        ChosenIds = _boxes.Where(b => b.Box.IsChecked == true).Select(b => b.Id).ToList();
+        if (ChosenIds.Count == 0)
+        {
+            MessageBox.Show(this, "Tick at least one channel, or choose \"Use automatic\".", "Nothing selected", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        DialogResult = true;
+    }
+}
+
 /// <summary>Asks before turning on expert mode for a ROM RayTuned doesn't recognise.</summary>
 public sealed class ExpertWindow : RtDialog
 {

@@ -165,6 +165,17 @@ else Console.WriteLine("SKIP  FR-S round trip (files not found)");
     Check(readOnly, "a multi-bit switch is refused (read-only) rather than guessed");
 }
 
+// ---- Log channel selection (the "Choose channels to log" picker) ----
+{
+    var catalog = StandardParams.All; // stand-in for an ECU's available catalog
+    var chosen = StandardParams.Chosen(catalog, new HashSet<string> { "rpm", "boost", "coolant" });
+    var ids = chosen.Select(p => p.Id).ToHashSet();
+    Check(ids.Contains("rpm") && ids.Contains("boost") && ids.Contains("coolant"), "picked channels are logged");
+    Check(ids.Contains("map") && ids.Contains("baro"), "a derived pick (boost) pulls in its inputs (map, baro)");
+    Check(StandardParams.Chosen(catalog, new HashSet<string>()).Count == 0, "no picks -> empty (caller falls back to automatic)");
+    Check(StandardParams.Chosen(catalog, new HashSet<string> { "nonesuch" }).Count == 0, "unknown ids -> empty (stale pick ignored)");
+}
+
 // ---- Tools ----
 {
     var def = new ResolvedDefinition

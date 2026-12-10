@@ -15,6 +15,10 @@
                   Click="FastLogging_Click"
                   ToolTip="Log a lean set of values so each ECU read is smaller — fewer CAN frames per sample means a higher sample rate (Hz). Turn off to log everything."/>
 
+        <Button x:Name="BtnChannels" Content="Choose channels to log…" Margin="0,8,0,0" HorizontalAlignment="Left"
+                Padding="9,3" FontSize="11" Click="Channels_Click"
+                ToolTip="Pick exactly which of your ECU's channels get logged, instead of the automatic set."/>
+
         <!-- Wideband AFR source: the ECU's own sensor (default) or an external serial controller (dyno/bench) -->
         <Border x:Name="WbPanel" Margin="0,10,0,0" Padding="9" Background="{StaticResource Panel2}" CornerRadius="6"
                 BorderBrush="{StaticResource Line}" BorderThickness="1">
