@@ -30,9 +30,7 @@ public static class DefinitionsDownloader
 
     /// <summary>Default place the downloaded definitions are stored, and auto-added to the definition folders.</summary>
     public static string DefaultTargetDir =>
-        System.IO.Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "RayTuned", "definitions", "jengacat");
+        System.IO.Path.Combine(AppPaths.Definitions, "jengacat");
 
     private static HttpClient NewClient()
     {

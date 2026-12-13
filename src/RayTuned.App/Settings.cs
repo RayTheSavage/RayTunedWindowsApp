@@ -12,7 +12,7 @@ public enum AfrSource
     ExternalWideband,
 }
 
-/// <summary>Small things RayTuned remembers between runs, in %AppData%\RayTuned\settings.json.</summary>
+/// <summary>Small things RayTuned remembers between runs, in the RayTuned data folder (see <see cref="RayTuned.Core.AppPaths"/>).</summary>
 public sealed class Settings
 {
     public List<string> DefinitionFolders { get; set; } = new();
@@ -46,8 +46,8 @@ public sealed class Settings
     /// <summary>Stoichiometric AFR of the fuel (14.7 petrol, ~9.8 E85), so lambda converts to AFR correctly.</summary>
     public double WidebandStoich { get; set; } = RayTuned.Core.WidebandReading.Gasoline;
 
-    public static string Folder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RayTuned");
-    private static string FilePath => Path.Combine(Folder, "settings.json");
+    public static string Folder => RayTuned.Core.AppPaths.DataRoot;
+    private static string FilePath => RayTuned.Core.AppPaths.SettingsFile;
 
     public static Settings Current { get; } = Load();
 

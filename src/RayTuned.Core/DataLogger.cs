@@ -18,9 +18,8 @@ public sealed class DataLogger
 
     public DataLogger(string dir) => _dir = dir;
 
-    /// <summary>Default place logs are kept: %AppData%\RayTuned\logs.</summary>
-    public static string DefaultDir => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RayTuned", "logs");
+    /// <summary>Default place logs are kept: the <c>logs</c> subfolder of the RayTuned data folder.</summary>
+    public static string DefaultDir => AppPaths.Logs;
 
     public LogWriter Start(IReadOnlyList<LogParam> columns, EcuInfo? info, string appVersion)
     {
