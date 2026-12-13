@@ -22,7 +22,8 @@ public sealed class Settings
     /// <summary>Set once the essential WRX tuning tables have been auto-starred, so it isn't redone every open.</summary>
     public bool StarredEssentials { get; set; }
 
-    /// <summary>Log a lean set of values (fewer bytes per ECU read = fewer CAN frames = a higher sample rate). Default on.</summary>
+    /// <summary>Parked: the old "fast logging" lean-set toggle is gone from the UI (the channel picker replaces it).
+    /// The field stays so old settings files still load and the feature can return.</summary>
     public bool FastLogging { get; set; } = true;
 
     /// <summary>The channels the user hand-picked to log (LogParam ids). Empty = let RayTuned choose automatically

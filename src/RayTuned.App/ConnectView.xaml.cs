@@ -46,8 +46,6 @@ public partial class ConnectView : UserControl
 
     private void Flash_Click(object sender, RoutedEventArgs e) => _main.ShowFlash();
 
-    private void Knock_Click(object sender, RoutedEventArgs e) => _main.ShowKnock();
-
     /// <summary>Probes the ECU for its id every way we know and shows the raw replies, so a car that falls back
     /// to OBD/SSM can be diagnosed from ground truth (screenshot it, or send the saved trace).</summary>
     private async void Diagnose_Click(object sender, RoutedEventArgs e) => await RunDiagnosticAsync();

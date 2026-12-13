@@ -76,6 +76,48 @@
 
       <!-- Table list -->
       <DockPanel Background="{StaticResource Panel}">
+
+        <!-- ROM details: ECU, car, cal id, checksum status, features, file/dirty -->
+        <Expander DockPanel.Dock="Top" Style="{StaticResource CatFolder}" IsExpanded="True" Margin="0,6,0,0">
+          <Expander.Header>
+            <TextBlock Text="ROM details" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Text}" VerticalAlignment="Center"/>
+          </Expander.Header>
+          <Grid Margin="30,2,12,8">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+              <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+              <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="File" Style="{StaticResource MutedText}" FontSize="11" Margin="0,1,12,1"/>
+            <TextBlock Grid.Row="0" Grid.Column="1" x:Name="RdFile" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,1,0,1" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+            <TextBlock Grid.Row="1" Grid.Column="0" Text="ECU" Style="{StaticResource MutedText}" FontSize="11" Margin="0,1,12,1"/>
+            <TextBlock Grid.Row="1" Grid.Column="1" x:Name="RdEcu" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,1,0,1"/>
+            <TextBlock Grid.Row="2" Grid.Column="0" Text="Car" Style="{StaticResource MutedText}" FontSize="11" Margin="0,1,12,1"/>
+            <TextBlock Grid.Row="2" Grid.Column="1" x:Name="RdCar" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,1,0,1"/>
+            <TextBlock Grid.Row="3" Grid.Column="0" Text="Cal ID" Style="{StaticResource MutedText}" FontSize="11" Margin="0,1,12,1"/>
+            <TextBlock Grid.Row="3" Grid.Column="1" x:Name="RdCal" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,1,0,1"/>
+            <TextBlock Grid.Row="4" Grid.Column="0" Text="Checksum" Style="{StaticResource MutedText}" FontSize="11" Margin="0,1,12,1"/>
+            <TextBlock Grid.Row="4" Grid.Column="1" x:Name="RdChecksum" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,1,0,1"/>
+          </Grid>
+        </Expander>
+
+        <!-- ROM Features: toggleable features from rom-features.xml (empty until a pack is installed) -->
+        <Expander DockPanel.Dock="Top" Style="{StaticResource CatFolder}">
+          <Expander.Header>
+            <DockPanel>
+              <TextBlock DockPanel.Dock="Right" x:Name="RdFeatures" Style="{StaticResource MutedText}" FontSize="11" VerticalAlignment="Center" Margin="6,0,8,0"/>
+              <TextBlock Text="ROM Features" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Text}" VerticalAlignment="Center"/>
+            </DockPanel>
+          </Expander.Header>
+          <StackPanel Margin="30,2,12,8">
+            <TextBlock x:Name="TxtNoFeatures" Style="{StaticResource MutedText}" FontSize="11" TextWrapping="Wrap"
+                       Text="No ROM features are available for this ROM yet. Feature packs install into the RayTuned data folder."/>
+            <StackPanel x:Name="RomFeaturesList"/>
+          </StackPanel>
+        </Expander>
+
+        <Border DockPanel.Dock="Top" Height="1" Background="{StaticResource Line}" Margin="0,4,0,0"/>
+
         <StackPanel DockPanel.Dock="Top" Margin="12,12,12,6">
           <Grid>
             <TextBox x:Name="Search" TextChanged="Filter_Changed" PreviewKeyDown="Search_KeyDown"/>

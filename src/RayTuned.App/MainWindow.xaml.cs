@@ -20,7 +20,7 @@ public partial class MainWindow : Window
         // --editdemo is an offline screenshot run: use only the folder it's given, not the user's whole set.
         if (!Environment.GetCommandLineArgs().Contains("--editdemo"))
             Library.Folders.AddRange(Settings.Current.DefinitionFolders);
-        ShowStart();
+        ShowTuning();
         Drop += (_, e) =>
         {
             if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0) OpenRom(files[0]);
@@ -117,6 +117,17 @@ public partial class MainWindow : Window
         enc.Save(f);
     }
 
+    /// <summary>The default view: the tuning screen. With no ROM loaded it shows an empty-state prompt
+    /// (open a ROM, connect, or drop a file); opening a ROM replaces it with the full editor.</summary>
+    public void ShowTuning()
+    {
+        if (!ConfirmLeave()) return;
+        _tune = null;
+        TxtDoc.Text = "";
+        Host.Content = new TuneEmptyView(this);
+    }
+
+    /// <summary>The Home / start screen: the launcher (open, connect, review a log, codes, definitions).</summary>
     public void ShowStart()
     {
         if (!ConfirmLeave()) return;

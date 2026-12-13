@@ -4,10 +4,10 @@
              xmlns:local="clr-namespace:RayTuned.App">
   <ScrollViewer VerticalScrollBarVisibility="Auto">
     <StackPanel MaxWidth="980" Margin="32,36">
-      <TextBlock Text="What do you want to do?" Style="{StaticResource H1}"/>
-      <TextBlock Text="Pick one. You can drop a ROM file anywhere on this window too." Style="{StaticResource MutedText}" Margin="0,6,0,24"/>
+      <TextBlock Text="RayTuned" Style="{StaticResource H1}"/>
+      <TextBlock Text="Free, open Subaru tuning. Drop a ROM file anywhere on this window, or pick a starting point." Style="{StaticResource MutedText}" Margin="0,6,0,24"/>
 
-      <UniformGrid Columns="5" Margin="-8,0">
+      <UniformGrid Columns="4" Margin="-8,0">
         <Button Style="{StaticResource Card}" Margin="8" Click="OpenTune_Click">
           <StackPanel>
             <TextBlock Text="🔧" FontSize="30"/>
@@ -30,14 +30,6 @@
             <TextBlock Text="Review a log" Style="{StaticResource H2}" Margin="0,10,0,4"/>
             <TextBlock TextWrapping="Wrap" Style="{StaticResource MutedText}"
                        Text="Open a saved log for a virtual dyno (estimated power on a pull) and MAF-scaling auto-tune from your fuel data."/>
-          </StackPanel>
-        </Button>
-        <Button Style="{StaticResource Card}" Margin="8" Click="Knock_Click">
-          <StackPanel>
-            <TextBlock Text="⚠️" FontSize="30"/>
-            <TextBlock Text="Knock monitor" Style="{StaticResource H2}" Margin="0,10,0,4"/>
-            <TextBlock TextWrapping="Wrap" Style="{StaticResource MutedText}"
-                       Text="Watch DAM, Feedback Knock Correction and Fine Knock Learning live while you drive, with alerts when timing is pulled."/>
           </StackPanel>
         </Button>
         <Button Style="{StaticResource Card}" Margin="8" Click="Codes_Click">
@@ -102,11 +94,13 @@
 
       <Border Background="{StaticResource Panel}" CornerRadius="10" Padding="18" Margin="0,24,0,0" BorderBrush="{StaticResource Line}" BorderThickness="1">
         <StackPanel>
-          <TextBlock Text="Safety rules RayTuned always follows" Style="{StaticResource H2}"/>
+          <TextBlock Text="Use at your own risk" Style="{StaticResource H2}"/>
           <TextBlock TextWrapping="Wrap" Style="{StaticResource MutedText}" Margin="0,8,0,0" LineHeight="20">
-            • Factory ROMs and RayTunes edit directly; an unrecognised ROM opens read-only but can be edited with "Edit anyway".<LineBreak/>
-            • Every saved tune keeps what's needed to rebuild the exact factory ROM.<LineBreak/>
-            • Checksums are fixed on every save, and the finished file is checked again before it's written.<LineBreak/>
+            RayTuned is free and open source, with no warranty. Modifying your ECU can damage the engine, void your warranty, and make the car illegal for the road. You are responsible for every change you make and every file you flash. Keep your stock backup.<LineBreak/><LineBreak/>
+            What RayTuned does to help:<LineBreak/>
+            • Factory ROMs and RayTunes edit directly; an unrecognised ROM opens read-only until you choose "Edit anyway".<LineBreak/>
+            • Every saved tune keeps what's needed to rebuild the exact factory ROM — and no RayTuned marking is written into the file.<LineBreak/>
+            • Checksums are fixed on every save, and the finished file is checked again before anything is written.<LineBreak/>
             • Writing only happens over the cable, never Bluetooth, and always checks the ECU and the ROM first.
           </TextBlock>
         </StackPanel>

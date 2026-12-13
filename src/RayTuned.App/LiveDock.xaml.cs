@@ -71,16 +71,7 @@ public partial class LiveDock : UserControl
     public LiveDock()
     {
         InitializeComponent();
-        ChkFast.IsChecked = Settings.Current.FastLogging;
         InitWidebandControls();
-    }
-
-    private void FastLogging_Click(object sender, RoutedEventArgs e)
-    {
-        Settings.Current.FastLogging = ChkFast.IsChecked == true;
-        Settings.Current.Save();
-        // Re-pick the logged set with the new mode: if we're logging, stop and let Sync restart it.
-        if (_pollCts != null) { StopLogging(); Sync(); }
     }
 
     // ---- Wideband AFR source ------------------------------------------------------------------------------
@@ -273,11 +264,6 @@ public partial class LiveDock : UserControl
     }
 
     /// <summary>
-    /// The values to log. Fast mode keeps it lean — the gauges + cell-tracking inputs plus AFR and the knock
-    /// channels — so each ECU read is a smaller, quicker round trip. Full mode also adds the temperatures and
-    /// everything the catalog marks on-by-default. Fewer/smaller values = fewer CAN frames per sample = more Hz.
-    /// </summary>
-    /// <summary>
     /// What to actually log for this ECU: the user's hand-picked channels if they've chosen any (and at least one
     /// is available on this ECU), otherwise the automatic set. A saved pick that matches nothing here quietly
     /// falls back to automatic, so a selection made for a different car never leaves the log empty.
@@ -286,7 +272,7 @@ public partial class LiveDock : UserControl
     {
         var ids = Settings.Current.LogChannelIds;
         if (ids.Count > 0 && StandardParams.Chosen(catalog, ids) is { Count: > 0 } chosen) return chosen;
-        return PickForLogging(catalog, Settings.Current.FastLogging);
+        return PickForLogging(catalog);
     }
 
     /// <summary>"Choose channels to log…": pick exactly which of this ECU's channels get logged. Works while
@@ -334,16 +320,16 @@ public partial class LiveDock : UserControl
         return StandardParams.All.ToList();
     }
 
-    private static List<LogParam> PickForLogging(IReadOnlyList<LogParam> available, bool fast)
+    /// <summary>The automatic logging set when the user hasn't hand-picked channels: the gauges + cell-tracking
+    /// inputs (rpm/map/throttle/maf), AFR and the knock channels, plus the temperatures and everything the
+    /// catalog marks on-by-default. Use "Choose channels to log…" to log a leaner or different set.</summary>
+    private static List<LogParam> PickForLogging(IReadOnlyList<LogParam> available)
     {
         var want = new List<LogParam>();
         void Add(LogParam? p) { if (p != null && !want.Contains(p)) want.Add(p); }
         LogParam? Role(string r) => CellTracking.RoleParam(r, available) ?? KnockMonitor.PickParam(r, available);
 
-        foreach (var role in new[] { "rpm", "map", "throttle", "maf", "afr", "dam", "fbkc", "flkc" }) Add(Role(role));
-        if (fast) return want.Count > 0 ? want : available.Take(6).ToList();
-
-        foreach (var role in new[] { "coolant", "iat" }) Add(Role(role));
+        foreach (var role in new[] { "rpm", "map", "throttle", "maf", "afr", "dam", "fbkc", "flkc", "coolant", "iat" }) Add(Role(role));
         foreach (var p in available.Where(p => p.DefaultOn)) Add(p);
         return want.Count > 0 ? want : available.Take(10).ToList();
     }
@@ -371,7 +357,7 @@ public partial class LiveDock : UserControl
     private static string AppVersion =>
         typeof(LiveDock).Assembly.GetName().Version?.ToString() ?? "0.1.0";
 
-    /// <summary>Begin writing this logging run to a RomRaider-style CSV (+ .meta.json) in %AppData%\RayTuned\logs,
+    /// <summary>Begin writing this logging run to a RomRaider-style CSV (+ .meta.json) in the RayTuned logs folder,
     /// and, when the external wideband is the chosen AFR source, start its serial reader and add a Wideband column
     /// so the gauge, the saved log and the auto-tuner all see the same value.</summary>
     private void StartRecorder(EcuInfo info)

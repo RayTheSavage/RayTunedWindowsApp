@@ -40,8 +40,7 @@
               <TextBlock Grid.Row="5" Grid.Column="1" x:Name="TxtSupport" Margin="0,6,0,0" TextWrapping="Wrap"/>
             </Grid>
             <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
-              <Button x:Name="BtnKnock" Content="⚠️ Knock monitor" Click="Knock_Click"/>
-              <Button x:Name="BtnFlash" Content="⚡ Write / flash" Margin="10,0,0,0" Click="Flash_Click"/>
+              <Button x:Name="BtnFlash" Content="⚡ Write / flash" Click="Flash_Click"/>
               <Button x:Name="BtnDiag" Content="🔍 Diagnose ECU id" Margin="10,0,0,0" Click="Diagnose_Click"/>
             </StackPanel>
           </StackPanel>

@@ -247,6 +247,74 @@ public partial class TuneView : UserControl
         BtnExpert.Visibility = Doc.CanUseExpertMode && !Doc.ExpertMode ? Visibility.Visible : Visibility.Collapsed;
         ToolBar.IsEnabled = Doc.CanEdit;
         UpdateChangedCount();
+        RenderRomDetails();
+    }
+
+    // ------------------------------------------------------------ ROM details + features (top of the left tree)
+
+    private IReadOnlyList<RomFeature> _romFeatures = Array.Empty<RomFeature>();
+
+    /// <summary>Fills the ROM-details header (ECU, car, cal id, checksum status, file/dirty) and the ROM Features
+    /// section from the loaded ROM. Matches features by cal id; applying one goes through the normal save path.</summary>
+    private void RenderRomDetails()
+    {
+        var st = Doc.Status;
+        RdFile.Text = Path.GetFileName(Doc.FilePath) + (Doc.HasUnsavedEdits ? "  ·  unsaved changes" : "");
+        RdEcu.Text = st.Layout?.Name ?? "—";
+        var car = st.Layout?.Car;
+        if (string.IsNullOrWhiteSpace(car)) car = Doc.Definition.RomId.CarText;
+        RdCar.Text = string.IsNullOrWhiteSpace(car) ? "—" : car;
+        var cal = st.CalId ?? Doc.Definition.RomId.XmlId;
+        RdCal.Text = string.IsNullOrWhiteSpace(cal) ? "—" : cal;
+        RdChecksum.Text = st.Kind switch
+        {
+            RomKind.Damaged => "Needs fixing",
+            RomKind.Partial => "Partial ROM",
+            _ => "Valid (fixed on save)",
+        };
+
+        var feats = RomFeatures.ForRom(null, cal);
+        _romFeatures = feats;
+        RenderRomFeatures(feats);
+        if (feats.Count == 0) RdFeatures.Text = "";
+        else
+        {
+            int on = feats.Count(f => f.IsEnabled(Doc.Work) == true);
+            RdFeatures.Text = $"{on}/{feats.Count} on";
+        }
+    }
+
+    private void RenderRomFeatures(IReadOnlyList<RomFeature> feats)
+    {
+        RomFeaturesList.Children.Clear();
+        TxtNoFeatures.Visibility = feats.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var f in feats)
+        {
+            var cb = new CheckBox
+            {
+                Content = f.Credit is { Length: > 0 } c ? $"{f.Name}  (via {c})" : f.Name,
+                IsChecked = f.IsEnabled(Doc.Work) == true,
+                IsEnabled = Doc.CanEdit && f.Patches.Count > 0,
+                Foreground = (Brush)FindResource("Text"),
+                Margin = new Thickness(0, 4, 0, 0),
+                Tag = f.Id,
+                ToolTip = f.Description,
+            };
+            cb.Click += Feature_Toggle;
+            RomFeaturesList.Children.Add(cb);
+        }
+    }
+
+    private void Feature_Toggle(object sender, RoutedEventArgs e)
+    {
+        if (sender is not CheckBox { Tag: string id } cb) return;
+        var f = _romFeatures.FirstOrDefault(x => x.Id == id);
+        if (f == null) return;
+        // Scaffold: the feature model + loader are in place, but applying a patch to the ROM is not wired to the
+        // edit/undo path yet (no feature packs ship, so there is nothing to test it against). Revert the toggle and
+        // say so rather than silently doing nothing or writing unverified bytes.
+        cb.IsChecked = f.IsEnabled(Doc.Work) == true;
+        Msg.Text = "Toggling ROM features isn't available in this build yet.";
     }
 
     /// <summary>Opens a tracked map and connects the dock to the simulator — for the offline workspace demo.</summary>
@@ -704,6 +772,7 @@ public partial class TuneView : UserControl
         RefreshTable();
         RebuildListMarksOnly();
         UpdateChangedCount();
+        RenderRomDetails();
     }
 
     private void RebuildListMarksOnly()

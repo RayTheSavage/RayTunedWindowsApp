@@ -21,7 +21,7 @@
           </StackPanel>
         </Button>
         <TextBlock x:Name="TxtDoc" DockPanel.Dock="Left" Margin="18,0,0,0" VerticalAlignment="Center" Style="{StaticResource MutedText}"/>
-        <TextBlock DockPanel.Dock="Right" Text="v0.1 · WRX 2015–2026" VerticalAlignment="Center" Margin="14,0,0,0" Style="{StaticResource MutedText}" FontSize="11"/>
+        <TextBlock DockPanel.Dock="Right" Text="RayTuned v0.1" VerticalAlignment="Center" Margin="14,0,0,0" Style="{StaticResource MutedText}" FontSize="11"/>
         <local:ConnectionBar x:Name="ConnBar" HorizontalAlignment="Right" VerticalAlignment="Center"/>
       </DockPanel>
     </Border>

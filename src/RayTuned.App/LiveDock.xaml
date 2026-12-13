@@ -11,10 +11,6 @@
         </DockPanel>
         <TextBlock x:Name="TxtStatus" Style="{StaticResource MutedText}" FontSize="11" Margin="0,8,0,0" TextWrapping="Wrap"/>
 
-        <CheckBox x:Name="ChkFast" Content="⚡ Fast logging" Margin="0,8,0,0" FontSize="11" Foreground="{StaticResource Muted}"
-                  Click="FastLogging_Click"
-                  ToolTip="Log a lean set of values so each ECU read is smaller — fewer CAN frames per sample means a higher sample rate (Hz). Turn off to log everything."/>
-
         <Button x:Name="BtnChannels" Content="Choose channels to log…" Margin="0,8,0,0" HorizontalAlignment="Left"
                 Padding="9,3" FontSize="11" Click="Channels_Click"
                 ToolTip="Pick exactly which of your ECU's channels get logged, instead of the automatic set."/>

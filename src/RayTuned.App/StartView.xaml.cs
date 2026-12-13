@@ -47,8 +47,6 @@ public partial class StartView : UserControl
 
     private void ReviewLog_Click(object sender, RoutedEventArgs e) => _main.ShowLogReview();
 
-    private void Knock_Click(object sender, RoutedEventArgs e) => _main.ShowKnock();
-
     private void Codes_Click(object sender, RoutedEventArgs e) => _main.ShowCodes();
 
     private void OpenTune_Click(object sender, RoutedEventArgs e)
