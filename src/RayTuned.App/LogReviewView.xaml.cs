@@ -26,11 +26,6 @@ public partial class LogReviewView : UserControl
     private IReadOnlyList<Pull> _pulls = Array.Empty<Pull>();
     private bool _hasSpeed;
     private bool _loading;
-
-    private IReadOnlyList<MafObservation> _obs = Array.Empty<MafObservation>();
-    private TuneDocument? _romDoc;
-    private RomTable? _mafTable;
-    private IReadOnlyList<MafSuggestion> _suggestions = Array.Empty<MafSuggestion>();
     private bool _ready; // controls aren't all built until the ctor finishes; ignore input events until then
 
     /// <summary>Set before showing to auto-load the newest log once the view lays out (offline screenshot path).</summary>
@@ -119,8 +114,6 @@ public partial class LogReviewView : UserControl
         _loading = true;
         _pulls = PullDetector.Find(_log);
         _hasSpeed = _log.Role("speed") >= 0;
-        _obs = MafTuner.Observe(_log);
-        _romDoc = null; _mafTable = null; _suggestions = Array.Empty<MafSuggestion>();
 
         double dur = _log.RowCount > 0 ? _log.TimeS[^1] : 0;
         double hz = dur > 0 ? _log.RowCount / dur : 0;
@@ -140,16 +133,6 @@ public partial class LogReviewView : UserControl
         DynoPanel.Visibility = _pulls.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         GearInputs.Visibility = TyreInputs.Visibility = _hasSpeed ? Visibility.Collapsed : Visibility.Visible;
         if (_pulls.Count > 0) CmbPull.SelectedIndex = 0;
-
-        // MAF panel.
-        MafPanel.Visibility = Visibility.Visible;
-        MafGrid.Visibility = Visibility.Collapsed;
-        BtnCopyMaf.IsEnabled = BtnSaveMaf.IsEnabled = false;
-        if (_obs.Count == 0)
-            TxtMafStatus.Text = "This log has no MAF-sensor voltage channel, so MAF scaling can't be lined up with the table. " +
-                                "Add \"MAF Sensor Voltage\" (and AFR + fuel trims) to what you log, then drive and re-open the log.";
-        else
-            TxtMafStatus.Text = $"{_obs.Count} usable fuel samples. Load the ROM this log came from to see corrections.";
 
         BuildTimeline();
         BuildInsights();
@@ -259,169 +242,6 @@ public partial class LogReviewView : UserControl
         Canvas.SetLeft(tb, x);
         Canvas.SetTop(tb, y);
         Chart.Children.Add(tb);
-    }
-
-    // ---------- MAF auto-tune ----------
-
-    private sealed record SugRow(double Voltage, double Current, double Suggested, string Delta, string Samples);
-
-    private void LoadRom_Click(object sender, RoutedEventArgs e)
-    {
-        if (_obs.Count == 0) return;
-        var dlg = new OpenFileDialog
-        {
-            Title = "Open the ROM this log came from",
-            Filter = "ROM files (*.bin;*.hex;*.rom)|*.bin;*.hex;*.rom|All files (*.*)|*.*",
-        };
-        if (dlg.ShowDialog(_main) != true) return;
-
-        try
-        {
-            var rom = File.ReadAllBytes(dlg.FileName);
-            MainWindow.Library.Refresh();
-            var matches = MainWindow.Library.MatchesFor(rom);
-            if (matches.Count == 0)
-            {
-                TxtMafStatus.Text = "No definition matched that ROM, so the MAF table can't be found. Open it in the editor first, or add its definition folder.";
-                return;
-            }
-            var def = MainWindow.Library.Resolve(matches[0]);
-            var doc = new TuneDocument(dlg.FileName, rom, def);
-            var table = FindMafTable(doc);
-            var (volts, current) = table != null ? AxisAndValues(doc, table) : (null, null);
-            if (table == null || volts == null || current == null)
-            {
-                TxtMafStatus.Text = "That ROM's definition has no MAF-sensor scaling table with a voltage axis.";
-                return;
-            }
-
-            _romDoc = doc; _mafTable = table;
-            _suggestions = MafTuner.Suggest(volts, current, _obs);
-            ShowSuggestions();
-        }
-        catch (Exception ex)
-        {
-            TxtMafStatus.Text = $"Couldn't read that ROM: {ex.Message}";
-        }
-    }
-
-    private void ShowSuggestions()
-    {
-        int changed = _suggestions.Count(s => s.Changed);
-        int enoughData = _suggestions.Count(s => s.Samples >= 6);
-        MafGrid.ItemsSource = _suggestions.Select(s => new SugRow(
-            s.Voltage, s.Current, s.Suggested,
-            s.Changed ? $"{s.ChangePct:+0.0;-0.0}%" : "—",
-            s.Samples.ToString())).ToList();
-        MafGrid.Visibility = Visibility.Visible;
-        BtnCopyMaf.IsEnabled = true;
-        BtnSaveMaf.IsEnabled = changed > 0;
-        TxtMafStatus.Text = $"{_mafTable!.Name}: {enoughData} of {_suggestions.Count} breakpoints had enough data; " +
-                            $"{changed} would change. Changes are capped at 25% per pass — re-log and repeat to converge. " +
-                            "Review every number before you write it.";
-    }
-
-    private void CopyMaf_Click(object sender, RoutedEventArgs e)
-    {
-        var sb = new StringBuilder("MAF voltage\tCurrent\tSuggested\tChange %\tSamples\n");
-        foreach (var s in _suggestions)
-            sb.Append($"{s.Voltage.ToString("F3", CultureInfo.InvariantCulture)}\t{s.Current.ToString("F2", CultureInfo.InvariantCulture)}\t" +
-                      $"{s.Suggested.ToString("F2", CultureInfo.InvariantCulture)}\t{s.ChangePct.ToString("F1", CultureInfo.InvariantCulture)}\t{s.Samples}\n");
-        try { Clipboard.SetText(sb.ToString()); TxtMafStatus.Text = "Copied the table to the clipboard."; }
-        catch (Exception ex) { TxtMafStatus.Text = $"Couldn't copy: {ex.Message}"; }
-    }
-
-    private void SaveMaf_Click(object sender, RoutedEventArgs e)
-    {
-        if (_romDoc is not { } doc || _mafTable is not { } table) return;
-        if (!doc.CanEdit)
-        {
-            TxtMafStatus.Text = "That ROM is view-only (unrecognised), so a corrected tune can't be built from it here. Open it in the editor and use \"Edit anyway\".";
-            return;
-        }
-
-        var writes = new List<(int Index, double Value)>();
-        for (int i = 0; i < _suggestions.Count; i++)
-            if (_suggestions[i].Changed) writes.Add((i, _suggestions[i].Suggested));
-        if (writes.Count == 0) return;
-
-        var confirm = MessageBox.Show(_main,
-            $"Write {writes.Count} corrected value{(writes.Count == 1 ? "" : "s")} into \"{table.Name}\" and save a new tune?\n\n" +
-            "This is auto-tune output — double-check it in the editor and log again before you flash it.",
-            "Save corrected tune", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
-        if (confirm != MessageBoxResult.OK) return;
-
-        try
-        {
-            doc.SetValues(table, writes, $"MAF scaling auto-tune ({writes.Count} breakpoints)");
-            var dlg = new SaveFileDialog
-            {
-                Title = "Save corrected tune",
-                Filter = "ROM file (*.bin)|*.bin",
-                FileName = $"{doc.Definition.RomId.XmlId}_MAFtune_{DateTime.Now:yyyy-MM-dd_HHmm}.bin",
-            };
-            if (dlg.ShowDialog(_main) == true)
-            {
-                File.WriteAllBytes(dlg.FileName, doc.BuildTune());
-                Settings.Current.AddRecent(dlg.FileName);
-                TxtMafStatus.Text = $"Saved {System.IO.Path.GetFileName(dlg.FileName)}. Open it in the editor to review, then log again.";
-            }
-        }
-        catch (Exception ex)
-        {
-            TxtMafStatus.Text = $"Couldn't save the tune: {ex.Message}";
-        }
-    }
-
-    /// <summary>The MAF-sensor scaling table in this ROM's definition, if it has one with a voltage axis.</summary>
-    private static RomTable? FindMafTable(TuneDocument doc)
-    {
-        RomTable? Try(Func<string, bool> match)
-        {
-            foreach (var def in doc.Definition.Tables)
-            {
-                var n = def.Name.ToLowerInvariant();
-                if (!match(n)) continue;
-                RomTable? t;
-                try { t = doc.Table(def.Name); } catch { continue; }
-                if (t == null) continue;
-                var (volts, _) = AxisAndValues(doc, t);
-                if (volts != null) return t;
-            }
-            return null;
-        }
-        // Prefer an explicit "MAF ... scaling/sensor" table, then anything MAF with a voltage axis.
-        return Try(n => n.Contains("maf") && (n.Contains("scal") || n.Contains("sensor")))
-            ?? Try(n => n.Contains("mass air"))
-            ?? Try(n => n.Contains("maf"));
-    }
-
-    /// <summary>The voltage axis and current values of a 1-axis MAF table, or (null, null) if it isn't one.</summary>
-    private static (double[]? Volts, double[]? Values) AxisAndValues(TuneDocument doc, RomTable t)
-    {
-        TableAxis? axis = t.Cols == 1 ? t.Y : t.Rows == 1 ? t.X : null;
-        if (axis == null) return (null, null);
-
-        // The voltage breakpoints come from the axis values, or from its labels when the axis is static
-        // (Subaru defs store the MAF voltage axis as fixed labels, not bytes in the ROM).
-        var volts = axis.Values(doc.Work);
-        if (volts == null || volts.Length == 0)
-        {
-            var labels = axis.Labels(doc.Work);
-            if (labels.Length == 0) return (null, null);
-            var parsed = new double[labels.Length];
-            for (int i = 0; i < labels.Length; i++)
-                if (!double.TryParse(labels[i], NumberStyles.Float, CultureInfo.InvariantCulture, out parsed[i]))
-                    return (null, null);
-            volts = parsed;
-        }
-
-        // Must look like a MAF voltage axis: named for voltage, rising within sensor range.
-        bool voltish = (axis.Name + " " + axis.Units).ToLowerInvariant().Contains("volt")
-                       && volts[0] >= 0 && volts[^1] <= 6;
-        if (!voltish) return (null, null);
-        var values = doc.Values(t);
-        return values.Length == volts.Length ? (volts, values) : (null, null);
     }
 
     // ---------- channels over time: plot, scrub, overlay ----------
@@ -1013,190 +833,13 @@ public partial class LogReviewView : UserControl
         c.Children.Add(tb);
     }
 
-    // ---------- auto-tune a table: fuel (AFR / trims) or timing (knock) ----------
+    // ---------- auto-tune: now on the table itself (one path) ----------
 
-    private sealed record AtRow(string Where, string Current, string Suggested, string Delta, string Detail, string Samples);
-
-    private RomTable? _atTable;
-    private IReadOnlyList<CellChange> _atChanges = Array.Empty<CellChange>();
-    private bool _atTiming;
-
+    /// <summary>Show the pointer card once a log is loaded — auto-tune moved onto the table's Suggested overlay.</summary>
     private void BuildAutoTune()
     {
-        if (_log == null) { AutoTunePanel.Visibility = Visibility.Collapsed; return; }
-        AutoTunePanel.Visibility = Visibility.Visible;
-        if (CmbAtMethod.Items.Count == 0)
-        {
-            CmbAtMethod.Items.Add("Fuel — from AFR / fuel trims");
-            CmbAtMethod.Items.Add("Timing — from knock");
-            CmbAtMethod.SelectedIndex = 0;
-        }
-        _atTable = null; _atChanges = Array.Empty<CellChange>();
-        AtGrid.Visibility = Visibility.Collapsed;
-        BtnAtCopy.IsEnabled = BtnAtSave.IsEnabled = false;
-        TxtAtStatus.Text = _romDoc != null
-            ? "Pick a method and table, then Preview changes."
-            : "Load the ROM this log came from, pick a method and table, then Preview changes.";
-        if (_romDoc != null) PopulateAtTables();
+        AutoTunePanel.Visibility = _log == null ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private bool AtMethodIsTiming => CmbAtMethod.SelectedIndex == 1;
-
-    private void AtMethod_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (!_ready) return;
-        if (_romDoc != null) PopulateAtTables();
-    }
-
-    private void AtLoadRom_Click(object sender, RoutedEventArgs e)
-    {
-        var dlg = new OpenFileDialog
-        {
-            Title = "Open the ROM this log came from",
-            Filter = "ROM files (*.bin;*.hex;*.rom)|*.bin;*.hex;*.rom|All files (*.*)|*.*",
-        };
-        if (dlg.ShowDialog(_main) != true) return;
-        try
-        {
-            var rom = File.ReadAllBytes(dlg.FileName);
-            MainWindow.Library.Refresh();
-            var matches = MainWindow.Library.MatchesFor(rom);
-            if (matches.Count == 0) { TxtAtStatus.Text = "No definition matched that ROM. Add its definition folder, or open it in the editor first."; return; }
-            _romDoc = new TuneDocument(dlg.FileName, rom, MainWindow.Library.Resolve(matches[0]));
-            PopulateAtTables();
-            var loaded = $"Loaded {_romDoc.Definition.RomId.XmlId}.";
-            // If the log recorded which calibration it came from, warn when this ROM isn't it — tuning the
-            // wrong ROM off these corrections would move the wrong cells. Compare on cal ID only (the reliable
-            // common identifier), so a missing or differently-formatted ROM ID never raises a false alarm.
-            if (_logMeta?.MatchesRom(null, _romDoc.Definition.RomId.XmlId) == false)
-                loaded += $" ⚠ This log came from {_logMeta.CalId}, not this ROM — corrections may not line up. Load the matching ROM to be safe.";
-            TxtAtStatus.Text = loaded + " Pick a table and Preview changes.";
-        }
-        catch (Exception ex) { TxtAtStatus.Text = $"Couldn't read that ROM: {ex.Message}"; }
-    }
-
-    /// <summary>List the ROM's tables that suit the chosen method (fuel/airflow, or timing), biggest first.</summary>
-    private void PopulateAtTables()
-    {
-        if (_romDoc is not { } doc) return;
-        string[] want = AtMethodIsTiming
-            ? new[] { "timing", "ignition", "spark advance", "advance (" }
-            : new[] { "maf", "airflow", "fueling", "fuel", "load", "ve " };
-        string[] avoid = AtMethodIsTiming
-            ? new[] { "dwell", "knock" }
-            : new[] { "rail", "injector", "trim", "latency", "target afr", "lambda" };
-
-        var names = new List<string>();
-        foreach (var def in doc.Definition.Tables)
-        {
-            var n = def.Name.ToLowerInvariant();
-            if (!want.Any(n.Contains) || avoid.Any(n.Contains)) continue;
-            RomTable? t;
-            try { t = doc.Table(def.Name); } catch { continue; }
-            if (t is { Rows: > 1 }) names.Add(def.Name); // a real map/curve, not a scalar
-        }
-        names = names.Distinct().OrderByDescending(n => doc.Table(n) is { } t ? t.Cells : 0).ToList();
-        CmbAtTable.ItemsSource = names;
-        CmbAtTable.SelectedItem = names.FirstOrDefault();
-        if (names.Count == 0) TxtAtStatus.Text = AtMethodIsTiming
-            ? "No ignition-timing table found in this ROM's definition."
-            : "No fuel/airflow table found in this ROM's definition.";
-    }
-
-    private void AtPreview_Click(object sender, RoutedEventArgs e)
-    {
-        if (_log == null) return;
-        if (_romDoc is not { } doc) { TxtAtStatus.Text = "Load the ROM this log came from first."; return; }
-        if (CmbAtTable.SelectedItem is not string name) { TxtAtStatus.Text = "Pick a table to tune."; return; }
-
-        RomTable? table;
-        try { table = doc.Table(name); } catch (Exception ex) { TxtAtStatus.Text = $"Couldn't open that table: {ex.Message}"; return; }
-        if (table == null) { TxtAtStatus.Text = "Couldn't open that table."; return; }
-
-        _atTable = table;
-        _atTiming = AtMethodIsTiming;
-        var current = doc.Values(table);
-        _atChanges = _atTiming
-            ? KnockTimingAdvisor.Suggest(table, doc.Work, _log, current)
-            : FuelTableTuner.Suggest(table, doc.Work, _log, current);
-
-        if (_atChanges.Count == 0)
-        {
-            AtGrid.Visibility = Visibility.Collapsed;
-            BtnAtCopy.IsEnabled = BtnAtSave.IsEnabled = false;
-            TxtAtStatus.Text = _atTiming
-                ? "This log shows no knock inside that table's cells — nothing to pull."
-                : "This log has no usable fuel samples inside that table's cells (need AFR, commanded AFR or fuel trims).";
-            return;
-        }
-
-        string[] xl = table.X?.Labels(doc.Work) ?? Array.Empty<string>();
-        string[] yl = table.Y?.Labels(doc.Work) ?? Array.Empty<string>();
-        string Where(CellChange c)
-        {
-            string xp = c.Col < xl.Length ? xl[c.Col] : "";
-            string yp = c.Row < yl.Length ? yl[c.Row] : "";
-            return xp.Length > 0 && yp.Length > 0 ? $"{xp} × {yp}" : xp + yp;
-        }
-        var f = table.Codec.Format;
-        AtGrid.ItemsSource = _atChanges.OrderByDescending(c => Math.Abs(c.Delta)).Select(c => new AtRow(
-            Where(c), f(c.Current), f(c.Suggested),
-            c.Changed ? $"{(c.Delta >= 0 ? "+" : "")}{f(c.Delta)}" : "—",
-            _atTiming ? $"knocked {c.Detail:0.0}°" : $"×{c.Detail:0.00}",
-            c.Samples.ToString())).ToList();
-        AtGrid.Visibility = Visibility.Visible;
-
-        int changed = _atChanges.Count(c => c.Changed);
-        int enough = _atChanges.Count(c => c.Changed || c.Samples >= 2);
-        BtnAtCopy.IsEnabled = true;
-        BtnAtSave.IsEnabled = changed > 0 && doc.CanEdit;
-        TxtAtStatus.Text = _atTiming
-            ? $"{table.Name}: {_atChanges.Count} cells knocked; {changed} would have timing pulled (capped per pass). Review every number, then re-log."
-            : $"{table.Name}: {_atChanges.Count} cells had fuel data; {changed} would change (capped at 25% per pass). Review every number, then re-log."
-            + (doc.CanEdit ? "" : " This ROM is view-only, so open it in the editor with “Edit anyway” to save.");
-    }
-
-    private void AtCopy_Click(object sender, RoutedEventArgs e)
-    {
-        if (_atTable is not { } table) return;
-        var f = table.Codec.Format;
-        var sb = new StringBuilder("Row\tCol\tCurrent\tSuggested\tChange\tDetail\tSamples\n");
-        foreach (var c in _atChanges)
-            sb.Append($"{c.Row}\t{c.Col}\t{f(c.Current)}\t{f(c.Suggested)}\t{f(c.Delta)}\t{(_atTiming ? c.Detail.ToString("0.0", CultureInfo.InvariantCulture) : c.Detail.ToString("0.00", CultureInfo.InvariantCulture))}\t{c.Samples}\n");
-        try { Clipboard.SetText(sb.ToString()); TxtAtStatus.Text = "Copied the changes to the clipboard."; }
-        catch (Exception ex) { TxtAtStatus.Text = $"Couldn't copy: {ex.Message}"; }
-    }
-
-    private void AtSave_Click(object sender, RoutedEventArgs e)
-    {
-        if (_romDoc is not { } doc || _atTable is not { } table) return;
-        if (!doc.CanEdit) { TxtAtStatus.Text = "That ROM is view-only — open it in the editor and use “Edit anyway”."; return; }
-
-        var writes = _atChanges.Where(c => c.Changed).Select(c => (table.Index(c.Row, c.Col), c.Suggested)).ToList();
-        if (writes.Count == 0) return;
-
-        var confirm = MessageBox.Show(_main,
-            $"Write {writes.Count} {(_atTiming ? "timing" : "fuel")} change{(writes.Count == 1 ? "" : "s")} into \"{table.Name}\" and save a new tune?\n\n" +
-            "This is auto-tune output — review it in the editor and log again before you flash it.",
-            "Save corrected tune", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
-        if (confirm != MessageBoxResult.OK) return;
-
-        try
-        {
-            doc.SetValues(table, writes, $"{(_atTiming ? "Knock timing" : "Fuel")} auto-tune ({writes.Count} cells in {table.Name})");
-            var dlg = new SaveFileDialog
-            {
-                Title = "Save corrected tune",
-                Filter = "ROM file (*.bin)|*.bin",
-                FileName = $"{doc.Definition.RomId.XmlId}_{(_atTiming ? "timing" : "fuel")}tune_{DateTime.Now:yyyy-MM-dd_HHmm}.bin",
-            };
-            if (dlg.ShowDialog(_main) == true)
-            {
-                File.WriteAllBytes(dlg.FileName, doc.BuildTune());
-                Settings.Current.AddRecent(dlg.FileName);
-                TxtAtStatus.Text = $"Saved {System.IO.Path.GetFileName(dlg.FileName)}. Open it in the editor to review, then log again.";
-            }
-        }
-        catch (Exception ex) { TxtAtStatus.Text = $"Couldn't save the tune: {ex.Message}"; }
-    }
+    private void GoTune_Click(object sender, RoutedEventArgs e) => _main.ShowTuning();
 }

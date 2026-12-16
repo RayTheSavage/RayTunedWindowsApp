@@ -236,10 +236,21 @@
                           ToolTip="Show the factory values instead of yours (view only)"/>
             <Border Width="1" Margin="14,2,12,2" Background="{StaticResource Line}"/>
             <TextBlock Text="Overlay" VerticalAlignment="Center" Margin="0,0,6,0" Style="{StaticResource MutedText}"/>
-            <ComboBox x:Name="CmbOverlay" Width="120" VerticalAlignment="Center" SelectionChanged="Overlay_Changed"
-                      ToolTip="Shade this table by logged data — hit counts, or the average of a channel (AFR, timing…) in each cell. Live while connected, or load a saved log."/>
+            <ComboBox x:Name="CmbMode" Width="108" VerticalAlignment="Center" SelectionChanged="OverlayMode_Changed"
+                      ToolTip="Measured: the average logged value per cell. Suggested: the auto-tune new value (fuel / MAF). Heatmap: how many samples landed in each cell (confidence)."/>
+            <ComboBox x:Name="CmbOverlay" Width="108" Margin="6,0,0,0" VerticalAlignment="Center" SelectionChanged="Overlay_Changed"
+                      ToolTip="Which channel to average in Measured mode (AFR, timing…)."/>
             <Button x:Name="BtnOverlayLog" Content="Load log…" Margin="6,0,0,0" Click="OverlayLog_Click"
-                    ToolTip="Open a saved log and read it on this table: per-cell averages and hit counts, no car needed"/>
+                    ToolTip="Open a saved log and read it on this table — measured, suggested or heatmap. No car needed."/>
+            <StackPanel x:Name="SuggestTools" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed">
+              <Border Width="1" Margin="10,2,10,2" Background="{StaticResource Line}"/>
+              <TextBlock Text="min samples" VerticalAlignment="Center" Margin="0,0,5,0" Style="{StaticResource MutedText}"/>
+              <TextBox x:Name="ConfBox" Width="42" Text="6" VerticalAlignment="Center" KeyDown="ConfBox_KeyDown"
+                       ToolTip="A cell needs at least this many log samples before 'Apply all' writes it (and it shades stronger with more)."/>
+              <Button Content="Apply cell" Margin="6,0,0,0" Click="ApplyCell_Click" ToolTip="Write the suggested value into the selected cell."/>
+              <Button Content="Apply selection" Margin="4,0,0,0" Click="ApplySelection_Click" ToolTip="Write suggestions for every selected cell that has data."/>
+              <Button Content="Apply all" Margin="4,0,0,0" Click="ApplyAll_Click" ToolTip="Write every cell whose suggestion meets the minimum-samples threshold."/>
+            </StackPanel>
           </WrapPanel>
         </Border>
 

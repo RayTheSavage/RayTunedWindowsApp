@@ -74,7 +74,14 @@ public partial class TuneView : UserControl
     /// <summary>One choice in the "Overlay" picker: a label and the channel role to overlay (null = off, "#" = hit count).</summary>
     private readonly record struct OverlayOpt(string Label, string? Role) { public override string ToString() => Label; }
     private LoggedData? _overlayLog;   // a saved log read onto the table (null = live source)
-    private string? _overlayRole;      // null = off, "#" = hit counts, else a channel role
+    private string? _overlayRole;      // the channel averaged in Measured mode (afr, timing…)
+
+    /// <summary>How the logged-data overlay reads on the table.</summary>
+    private enum OverlayDisplay { Measured, Suggested, Heatmap }
+    private OverlayDisplay _overlayDisplay = OverlayDisplay.Measured;
+    private IReadOnlyList<CellChange> _suggestChanges = Array.Empty<CellChange>();
+    private CellGrid? _liveSuggestGrid;    // live-accumulated fuel factors per cell, for live Suggested
+    private int _liveSuggestSamples;
 
     /// <summary>Category folders the user has opened (empty = all collapsed, the tidy default). While searching
     /// or filtering, <see cref="_forceExpandAll"/> overrides this so matches are always visible.</summary>
@@ -119,15 +126,17 @@ public partial class TuneView : UserControl
         Live.SetContext(doc.Status.CalId);
         PreviewKeyDown += OnPreviewKeyDown;
 
+        CmbMode.ItemsSource = new List<string> { "Measured", "Suggested", "Heatmap" };
+        CmbMode.SelectedIndex = 0;
         CmbOverlay.ItemsSource = new List<OverlayOpt>
         {
-            new("Hit count", "#"), new("Off", null), new("AFR", "afr"), new("Cmd AFR", "cmdAfr"),
-            new("Timing", "timing"), new("Boost", "boost"), new("Knock (FBKC)", "fbkc"),
-            new("Fine knock", "flkc"), new("MAF V", "mafv"), new("Coolant", "coolant"), new("IAT", "iat"),
+            new("AFR", "afr"), new("Cmd AFR", "cmdAfr"), new("Timing", "timing"), new("Boost", "boost"),
+            new("Knock (FBKC)", "fbkc"), new("Fine knock", "flkc"), new("MAF V", "mafv"),
+            new("Coolant", "coolant"), new("IAT", "iat"),
         };
         CmbOverlay.DisplayMemberPath = nameof(OverlayOpt.Label);
         CmbOverlay.SelectedIndex = 0;
-        _overlayRole = "#";
+        _overlayRole = "afr";
 
         // The first time any ROM is opened, star the essential WRX tuning tables so the ★ filter is a fast path
         // to the maps that matter. One-time (a flag), additive (never un-stars), and the button below re-applies.
@@ -366,24 +375,50 @@ public partial class TuneView : UserControl
             // A saved log is on the table — don't disturb it; just move the current-cell marker.
             Cells.SetCurrentCell(cell?.Row ?? -1, cell?.Col ?? -1);
         }
+        else if (_overlayDisplay == OverlayDisplay.Suggested)
+        {
+            // Live auto-tune: pool each sample's fuel correction factor onto the cell it's in, and rebuild the
+            // suggestion overlay every so often so it fills in as you drive.
+            if (cell is { } c)
+            {
+                double? f = LiveFuelFactor(s);
+                if (f is double ff && ff > 0.5 && ff < 1.5)
+                {
+                    (_liveSuggestGrid ??= new CellGrid(_table.Rows, _table.Cols)).Add(c.Row, c.Col, ff);
+                    if (++_liveSuggestSamples % 10 == 0) RebuildLiveSuggestions();
+                }
+                Cells.SetCurrentCell(c.Row, c.Col);
+            }
+            else Cells.SetCurrentCell(-1, -1);
+        }
         else if (cell is { } c)
         {
-            double? overlay = _overlayRole is string role && role != "#" && LiveParamForRole(role) is { } lp
+            double? overlay = _overlayDisplay == OverlayDisplay.Measured && _overlayRole is string role && LiveParamForRole(role) is { } lp
                               && s.Values.TryGetValue(lp.Id, out var ov) ? ov : null;
             Cells.SetTrack(c.Row, c.Col, overlay);
         }
         else Cells.SetTrack(-1, -1);
 
         var (cells, max, _) = Cells.TraceStats();
-        Live.SetTraceStats(cells, max);
+        if (_overlayDisplay != OverlayDisplay.Suggested) Live.SetTraceStats(cells, max);
     }
 
     // ------------------------------------------------------------ logged-data overlay on the table
 
+    /// <summary>The overlay mode (Measured / Suggested / Heatmap) changed: show the right extra controls and redraw.</summary>
+    private void OverlayMode_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        _overlayDisplay = CmbMode.SelectedIndex switch { 1 => OverlayDisplay.Suggested, 2 => OverlayDisplay.Heatmap, _ => OverlayDisplay.Measured };
+        if (CmbOverlay != null) CmbOverlay.IsEnabled = _overlayDisplay == OverlayDisplay.Measured;
+        if (SuggestTools != null) SuggestTools.Visibility = _overlayDisplay == OverlayDisplay.Suggested ? Visibility.Visible : Visibility.Collapsed;
+        _liveSuggestGrid = null; _liveSuggestSamples = 0;
+        ApplyOverlay();
+    }
+
     private void Overlay_Changed(object sender, SelectionChangedEventArgs e)
     {
         _overlayRole = CmbOverlay.SelectedItem is OverlayOpt o ? o.Role : null;
-        ApplyOverlay();
+        if (_overlayDisplay == OverlayDisplay.Measured) ApplyOverlay();
     }
 
     private void OverlayLog_Click(object sender, RoutedEventArgs e)
@@ -398,48 +433,149 @@ public partial class TuneView : UserControl
         if (dlg.ShowDialog(_main) != true) return;
         try { _overlayLog = LoggedData.Load(dlg.FileName); }
         catch (Exception ex) { Msg.Text = $"Couldn't read that log: {ex.Message}"; return; }
-
-        // A loaded log is most useful as a per-cell average; default to AFR if the user was on Off/Hit count.
-        if (_overlayRole is null or "#" && CmbOverlay.Items.OfType<OverlayOpt>().FirstOrDefault(o => o.Role == "afr") is { Role: not null } afr)
-            CmbOverlay.SelectedItem = afr; // fires Overlay_Changed -> ApplyOverlay
-        else
-            ApplyOverlay();
         Msg.Text = $"Reading {Path.GetFileName(dlg.FileName)} on this table.";
+        ApplyOverlay();
     }
 
-    /// <summary>Build the overlay for the current table from the selected source (a loaded log, or live).</summary>
+    /// <summary>Minimum samples a cell needs before "Apply all" writes it (and the shading confidence scale).</summary>
+    private int Conf() => int.TryParse(ConfBox?.Text, out var n) && n > 0 ? n : 6;
+
+    private void ConfBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && _overlayDisplay == OverlayDisplay.Suggested) { ApplyOverlay(); e.Handled = true; }
+    }
+
+    /// <summary>Build the overlay for the current table in the current mode, from a loaded log or the live feed.</summary>
     private void ApplyOverlay()
     {
         if (_table == null) return;
-        if (_overlayRole == null) { _overlayLog = null; Cells.ClearTrack(); return; }
-
-        bool hits = _overlayRole == "#";
-        Cells.SetOverlayMode(hits ? TableGrid.CellOverlay.Hits : TableGrid.CellOverlay.Average,
-            hits ? null : v => v.ToString("0.0", CultureInfo.InvariantCulture));
-
-        if (_overlayLog != null)
+        switch (_overlayDisplay)
         {
-            int col = hits ? -1 : _overlayLog.Role(_overlayRole);
-            if (!hits && col < 0)
-            {
-                Cells.ClearTrack();
-                Msg.Text = $"That log has no {OverlayLabel()} channel to read on this table.";
-                return;
-            }
-            Cells.SetLogOverlay(CellAggregator.FromLog(_table, Doc.Work, _overlayLog, col));
-        }
-        else
-        {
-            // Live source: clear and let samples re-accumulate while connected + logging.
-            Cells.ClearTrack();
-            if (!Live.Connected) Msg.Text = "Turn on 📈 Live (or Load log…) to fill this overlay.";
+            case OverlayDisplay.Heatmap:
+                Cells.SetOverlayMode(TableGrid.CellOverlay.Hits, null);
+                if (_overlayLog != null) Cells.SetLogOverlay(CellAggregator.FromLog(_table, Doc.Work, _overlayLog, -1));
+                else { Cells.ClearTrack(); if (!Live.Connected) Msg.Text = "Turn on 📈 Live (or Load log…) to fill this heatmap."; }
+                break;
+            case OverlayDisplay.Measured:
+                ApplyMeasured();
+                break;
+            case OverlayDisplay.Suggested:
+                ApplySuggested();
+                break;
         }
     }
 
-    /// <summary>Rebuild a loaded-log overlay for the table now open (called when the table changes).</summary>
+    private void ApplyMeasured()
+    {
+        if (_table == null) return;
+        Cells.SetOverlayMode(TableGrid.CellOverlay.Average, v => v.ToString("0.0", CultureInfo.InvariantCulture));
+        if (_overlayLog != null)
+        {
+            int col = _overlayRole != null ? _overlayLog.Role(_overlayRole) : -1;
+            if (col < 0) { Cells.ClearTrack(); Msg.Text = $"That log has no {OverlayLabel()} channel to read on this table."; return; }
+            Cells.SetLogOverlay(CellAggregator.FromLog(_table, Doc.Work, _overlayLog, col));
+        }
+        else { Cells.ClearTrack(); if (!Live.Connected) Msg.Text = "Turn on 📈 Live (or Load log…) to fill this overlay."; }
+    }
+
+    private void ApplySuggested()
+    {
+        if (_table == null) return;
+        if (_overlayLog != null)
+        {
+            _suggestChanges = OverlayTuner.Suggest(_table, Doc.Work, _overlayLog, Doc.Values(_table));
+            Cells.SetSuggestionOverlay(_suggestChanges, _table.Codec.Format, Conf());
+            int withData = _suggestChanges.Count(c => c.Samples > 0), changed = _suggestChanges.Count(c => c.Changed);
+            Msg.Text = withData == 0
+                ? (OverlayTuner.IsMafVoltageTable(_table)
+                    ? "No usable MAF samples in this log (need MAF voltage + AFR / commanded AFR or fuel trims)."
+                    : "No fuel data landed in this table's cells (need AFR / commanded AFR or fuel trims, plus RPM and load/MAP).")
+                : $"{withData} cells have data; {changed} would change (capped per pass). Green = more fuel, orange = less. Review, then Apply.";
+        }
+        else if (Live.Connected)
+        {
+            RebuildLiveSuggestions();
+            if (_suggestChanges.Count == 0) Msg.Text = "Drive to collect fuel data — suggestions fill in as cells get samples.";
+        }
+        else
+        {
+            _suggestChanges = Array.Empty<CellChange>();
+            Cells.ClearSuggestionOverlay();
+            Msg.Text = "Turn on 📈 Live (or Load log…) to get suggestions.";
+        }
+    }
+
+    /// <summary>Rebuild live auto-tune suggestions from the accumulated per-cell fuel factors.</summary>
+    private void RebuildLiveSuggestions()
+    {
+        if (_table == null || _liveSuggestGrid is not { } g) { _suggestChanges = Array.Empty<CellChange>(); return; }
+        var current = Doc.Values(_table);
+        var opt = new MafTuneOptions();
+        double maxUp = 1 + opt.MaxChangePct / 100.0, maxDn = 1 - opt.MaxChangePct / 100.0;
+        var list = new List<CellChange>();
+        for (int row = 0; row < _table.Rows; row++)
+            for (int col = 0; col < _table.Cols; col++)
+            {
+                int n = g.Count(row, col);
+                if (n == 0) continue;
+                int idx = _table.Index(row, col);
+                double cur = idx < current.Length ? current[idx] : 0;
+                double avg = g.Mean(row, col);
+                double suggested = n >= opt.MinSamples && double.IsFinite(avg) ? cur * Math.Clamp(avg, maxDn, maxUp) : cur;
+                list.Add(new CellChange(row, col, cur, suggested, n, Detail: avg));
+            }
+        _suggestChanges = list;
+        Cells.SetSuggestionOverlay(_suggestChanges, _table.Codec.Format, Conf());
+    }
+
+    /// <summary>One sample's fuel correction factor (open loop: measured ÷ commanded AFR; closed loop: 1 + trim),
+    /// from the live channels, or null when the sample can't produce one.</summary>
+    private double? LiveFuelFactor(LogSample s)
+    {
+        double V(string role) => LiveParamForRole(role) is { } p && s.Values.TryGetValue(p.Id, out var v) ? v : double.NaN;
+        return MafTuner.FactorFor(V("afr"), V("cmdAfr"), V("stft"), V("ltft"), new MafTuneOptions());
+    }
+
+    private enum SuggestScope { Cell, Selection, All }
+
+    private void ApplyCell_Click(object sender, RoutedEventArgs e) => ApplySuggestions(SuggestScope.Cell);
+    private void ApplySelection_Click(object sender, RoutedEventArgs e) => ApplySuggestions(SuggestScope.Selection);
+    private void ApplyAll_Click(object sender, RoutedEventArgs e) => ApplySuggestions(SuggestScope.All);
+
+    /// <summary>Write the suggested values into the table: one cell, the selection, or every cell at or above the
+    /// minimum-samples threshold. Goes through the normal edit path, so Undo works and Save re-checksums.</summary>
+    private void ApplySuggestions(SuggestScope scope)
+    {
+        if (_table == null) return;
+        if (!Doc.CanEdit) { Msg.Text = "This ROM is view-only."; return; }
+        if (TglStock.IsChecked == true) { Msg.Text = "Turn off \"Show stock values\" to apply."; return; }
+        if (_suggestChanges.Count == 0) { Msg.Text = "No suggestions yet. In Suggested mode, load a log or turn on 📈 Live."; return; }
+
+        var byCell = _suggestChanges.Where(c => c.Changed).ToDictionary(c => (c.Row, c.Col));
+        var sel = Cells.Selection;
+        IEnumerable<CellChange> pick = scope switch
+        {
+            SuggestScope.Cell => byCell.TryGetValue((sel.Top, sel.Left), out var c0) ? new[] { c0 } : Enumerable.Empty<CellChange>(),
+            SuggestScope.Selection => sel.Cells().Where(p => byCell.ContainsKey((p.Row, p.Col))).Select(p => byCell[(p.Row, p.Col)]),
+            _ => _suggestChanges.Where(c => c.Changed && c.Samples >= Conf()),
+        };
+        var writes = pick.Select(c => (_table!.Index(c.Row, c.Col), c.Suggested)).ToList();
+        if (writes.Count == 0) { Msg.Text = scope == SuggestScope.All ? $"No cells have at least {Conf()} samples yet." : "No suggestion for the selected cell(s)."; return; }
+        try
+        {
+            Doc.SetValues(_table, writes, $"Auto-tune {writes.Count} cell{(writes.Count == 1 ? "" : "s")} in {_table.Name}");
+            Msg.Text = $"Applied {writes.Count} suggestion{(writes.Count == 1 ? "" : "s")}. Re-log to check and converge.";
+        }
+        catch (Exception ex) { Msg.Text = "Not applied: " + ex.Message; }
+    }
+
+    /// <summary>Re-show the overlay for the table now open (called when the table changes).</summary>
     private void ReapplyLogOverlay()
     {
-        if (_overlayLog != null && _overlayRole != null) ApplyOverlay();
+        _liveSuggestGrid = null; _liveSuggestSamples = 0;
+        if (_table == null) return;
+        if (_overlayLog != null || Live.Connected) ApplyOverlay();
+        else { _suggestChanges = Array.Empty<CellChange>(); Cells.ClearSuggestionOverlay(); }
     }
 
     private string OverlayLabel() => CmbOverlay.SelectedItem is OverlayOpt o ? o.Label : "that";
@@ -451,6 +587,8 @@ public partial class TuneView : UserControl
         {
             "afr" => new[] { "air/fuel", "afr", "a/f", "lambda (wide" },
             "cmdAfr" => new[] { "commanded afr", "commanded air", "target afr", "commanded lambda" },
+            "stft" => new[] { "short term fuel trim", "short term ft", "stft", "a/f correction" },
+            "ltft" => new[] { "long term fuel trim", "long term ft", "ltft", "a/f learning" },
             "timing" => new[] { "ignition timing", "ignition total", "timing (" },
             "boost" => new[] { "boost (" },
             "fbkc" => new[] { "feedback knock", "knock correction" },
@@ -773,6 +911,8 @@ public partial class TuneView : UserControl
         RebuildListMarksOnly();
         UpdateChangedCount();
         RenderRomDetails();
+        // In Suggested mode the current values just moved, so recompute what's left to suggest.
+        if (_table != null && _overlayDisplay == OverlayDisplay.Suggested) ApplyOverlay();
     }
 
     private void RebuildListMarksOnly()

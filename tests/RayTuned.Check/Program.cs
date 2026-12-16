@@ -979,6 +979,42 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
     var kClean = new List<string> { "Time (msec),Engine Speed (rpm),Engine Load (g/rev),Feedback Knock Correction (deg),Fine Knock Learning (deg)" };
     for (int i = 0; i < 4; i++) kClean.Add($"{i * 100},3000,1.0,0,0");
     Check(KnockTimingAdvisor.Suggest(table, rom, LoggedData.Parse(kClean), tCur).Count == 0, "knock timing: nothing to do when no timing was pulled");
+
+    // OverlayTuner: the single auto-tune entry point the on-table overlay uses. A fuel map routes to the
+    // cell-by-cell fuel tuner (same answer); a 1-D MAF-voltage curve routes to the MAF tuner.
+    Check(!OverlayTuner.IsMafVoltageTable(table), "overlay tuner: a fuel map is not treated as a MAF curve");
+    var routedFuel = OverlayTuner.Suggest(table, rom, fLog, current).FirstOrDefault(c => c.Row == 1 && c.Col == 1);
+    Check(routedFuel != null && Math.Abs(routedFuel.Suggested - 110) < 0.5, "overlay tuner: routes a fuel map through the fuel tuner");
+
+    var mafDef = new ResolvedDefinition
+    {
+        RomId = new RomId { XmlId = "M" },
+        Scalings = new()
+        {
+            ["gps"] = new Scaling { Name = "gps", ToExpr = "x", FromExpr = "x", StorageType = "uint8", Units = "g/s" },
+            ["volt"] = new Scaling { Name = "volt", ToExpr = "x*0.02", FromExpr = "x/0.02", StorageType = "uint8", Units = "V" },
+        },
+        Tables = new()
+        {
+            new TableDef
+            {
+                Name = "Mass Airflow Sensor Scaling", Type = "2D", Address = 8, Scaling = "gps", SizeY = 4,
+                Axes = new() { new TableDef { Name = "MAF Sensor Voltage", Type = "Y Axis", Address = 0, Elements = 4, Scaling = "volt" } },
+            },
+        },
+        MissingIncludes = new(),
+    };
+    var mrom = new byte[32];
+    mrom[0] = 50; mrom[1] = 100; mrom[2] = 150; mrom[3] = 200;   // voltage axis -> 1,2,3,4 V
+    for (int i = 8; i < 12; i++) mrom[i] = 100;                   // g/s values
+    var mtable = RomTable.Open(mafDef, "Mass Airflow Sensor Scaling");
+    Check(mtable.Rows == 4 && mtable.Cols == 1, "overlay tuner: MAF scaling opens as a 1-D curve");
+    Check(OverlayTuner.IsMafVoltageTable(mtable), "overlay tuner: a 1-D MAF voltage curve is detected");
+    var mafLog = new List<string> { "Time (msec),MAF Sensor Voltage (V),Air/Fuel Ratio (AFR),Commanded AFR (AFR)" };
+    for (int i = 0; i < 12; i++) mafLog.Add($"{i * 100},2.0,12.1,11.0");   // at 2 V, running +10% lean
+    var mafRouted = OverlayTuner.Suggest(mtable, mrom, LoggedData.Parse(mafLog), mtable.Codec.Read(mrom));
+    Check(mafRouted.Count == 4 && mafRouted.All(c => c.Col == 0), "overlay tuner: a MAF curve yields one suggestion per breakpoint");
+    Check(mafRouted.Any(c => c.Changed && c.Suggested > c.Current), "overlay tuner: the MAF breakpoint seeing lean data is raised");
 }
 
 // ---- Intelligent log analyzer: surface knock, lean, trims, boost; stay quiet on a clean log ----
