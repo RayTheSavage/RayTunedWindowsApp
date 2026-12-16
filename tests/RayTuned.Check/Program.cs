@@ -1205,6 +1205,67 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
     finally { try { Directory.Delete(dir, true); } catch { } }
 }
 
+// ---- FR-S / BRZ / 86 Denso SH72531 bootloader cryptography (ported from FastECU) ----
+{
+    // The payload cipher is a Feistel network; decrypt reverses the encrypt round keys, so a round trip
+    // over any whole number of 4-byte words returns the original bytes. This guards the port's inner loop.
+    var rnd = new Random(0x72531);
+    var plain = new byte[0x400];
+    rnd.NextBytes(plain);
+    var enc = DensoSh72531.EncryptPayload(plain);
+    var dec = DensoSh72531.DecryptPayload(enc);
+    Check(enc.Length == plain.Length && dec.AsSpan().SequenceEqual(plain), "SH72531 payload cipher round-trips (decrypt∘encrypt = identity)");
+    Check(!enc.AsSpan().SequenceEqual(plain), "SH72531 payload cipher actually scrambles the data");
+
+    // A word of zeroes is not left as zeroes, and the transform is deterministic.
+    var z = DensoSh72531.EncryptPayload(new byte[4]);
+    Check(z.Length == 4 && !(z[0] == 0 && z[1] == 0 && z[2] == 0 && z[3] == 0), "SH72531 cipher maps 0x00000000 to non-zero");
+    Check(DensoSh72531.EncryptPayload(new byte[4]).AsSpan().SequenceEqual(z), "SH72531 cipher is deterministic");
+
+    // Trailing bytes that don't fill a 4-byte word are dropped, exactly as FastECU's len &= ~3 does.
+    Check(DensoSh72531.EncryptPayload(new byte[6]).Length == 4, "SH72531 cipher drops a partial trailing word");
+
+    // SecurityAccess key: 4 bytes in, 4 bytes out, deterministic, and not a pass-through of the seed.
+    var seed = new byte[] { 0x12, 0x34, 0x56, 0x78 };
+    var key = DensoSh72531.SeedKey(seed);
+    Check(key.Length == 4, "SH72531 seed→key returns 4 bytes");
+    Check(DensoSh72531.SeedKey(seed).AsSpan().SequenceEqual(key), "SH72531 seed→key is deterministic");
+    Check(!key.AsSpan().SequenceEqual(seed), "SH72531 seed→key is not the identity");
+    Check(!DensoSh72531.SeedKey(new byte[] { 0x12, 0x34, 0x56, 0x79 }).AsSpan().SequenceEqual(key), "SH72531 seed→key depends on every seed byte");
+}
+
+// ---- SH72531 write guardrails: every refusal here happens before any ECU command is sent ----
+{
+    var ecu = new EcuClient(new CanLink(new SimulatedTransport(new SimulatedEcu())));
+
+    try { DensoSh72531Flasher.WriteRomAsync(ecu, new byte[0x100000]).GetAwaiter().GetResult(); Check(false, "SH72531 write refuses a wrong-size image"); }
+    catch (FlashException) { Check(true, "SH72531 write refuses a wrong-size image"); }
+
+    var brzBin = @"C:\Users\Raymond\Documents\GT86 Files\brz-frs-stock-roms\roms\ZA1JD00C.bin";
+    if (File.Exists(brzBin))
+    {
+        var stock = File.ReadAllBytes(brzBin);
+        if (stock.Length == DensoSh72531Flasher.RomSize)
+        {
+            var dbw = new SubaruDbwChecksum(0x13F500, 0x13F5E8);
+            Check(dbw.IsValid(stock), "stock BRZ ROM has a valid subarudbw checksum");
+
+            var bad = (byte[])stock.Clone();
+            bad[0x9000] ^= 0xFF;
+            if (!dbw.IsValid(bad))
+            {
+                try { DensoSh72531Flasher.WriteRomAsync(ecu, bad).GetAwaiter().GetResult(); Check(false, "SH72531 write refuses a bad-checksum image"); }
+                catch (FlashException e) { Check(e.Message.Contains("checksum", StringComparison.OrdinalIgnoreCase), "SH72531 write refuses an image whose checksum isn't valid"); }
+            }
+
+            var bt = new EcuClient(new CanLink(new SimulatedTransport(new SimulatedEcu(() => stock)), wired: false));
+            try { DensoSh72531Flasher.WriteRomAsync(bt, stock).GetAwaiter().GetResult(); Check(false, "SH72531 write refuses a non-cable link"); }
+            catch (FlashException e) { Check(e.Message.Contains("cable", StringComparison.OrdinalIgnoreCase), "SH72531 write refuses a non-cable (e.g. Bluetooth) link"); }
+        }
+    }
+    else Console.WriteLine("SKIP  SH72531 checksum/link guardrail test (BRZ ROM not found)");
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;
 

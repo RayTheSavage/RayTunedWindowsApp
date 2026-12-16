@@ -10,6 +10,9 @@ public sealed class EcuClient
     public int RequestId { get; }
     public int ResponseId { get; }
 
+    /// <summary>The underlying link, for the few flows (the Denso in-car gateway unlock) that must send to CAN ids other than the engine ECU's own.</summary>
+    public IEcuLink Link => _link;
+
     private readonly SemaphoreSlim _mutex = new(1, 1);
 
     /// <summary>TesterPresent with "suppress positive response": keeps the session alive, the ECU answers nothing.</summary>
