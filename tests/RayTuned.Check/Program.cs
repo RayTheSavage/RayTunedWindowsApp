@@ -1273,6 +1273,111 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
     else Console.WriteLine("SKIP  SH72531 checksum/link guardrail test (BRZ ROM not found)");
 }
 
+// ---- Fast logging: hybrid UDS 0x2A periodic + 0x22 overflow (2015–2021 WRX) ----
+{
+    // Plan: neighbours share a ≤ 7-byte window; every window is ONE contiguous range (the SH7254x quirk).
+    var rpm = new SubUds.Need("rpm", 0xFFF8C0F8, 2);
+    var maf = new SubUds.Need("maf", 0xFFF8C0FC, 2);
+    var p1 = SubUdsPeriodicPlan.Build(new[] { maf, rpm });
+    Check(p1.Windows.Count == 1 && p1.Windows[0] == new RamRange(0xFFF8C0F8, 6) && p1.Overflow == null,
+        "fast plan: RPM + MAF 4 bytes apart share one 6-byte window, nothing overflows");
+    var frame = new byte[] { 0x00, 0x2E, 0xE0, 0x00, 0x00, 0x04, 0xB0, 0x00 };
+    var dec = p1.Decode(new[] { frame });
+    Check(dec["rpm"].SequenceEqual(new byte[] { 0x2E, 0xE0 }) && dec["maf"].SequenceEqual(new byte[] { 0x04, 0xB0 }),
+        "fast plan: a value at address a sits at frame byte 1 + (a − window start)");
+
+    // More than five windows: the five that matter most get the 100 Hz slots, the rest go to 0x22 F300.
+    string[] names = { "Coolant Temperature", "Engine Speed", "Intake Air Temperature", "Feedback Knock Correction",
+                       "Battery Voltage", "Ignition Timing", "Throttle Position", "Manifold Relative Pressure" };
+    var spread = names.Select((n, i) => new SubUds.Need(n, 0xFFF80000 + i * 0x100, 1)).ToList();
+    spread.Add(new SubUds.Need("Big Block", 0xFFF90000, 12)); // longer than a window: always 0x22
+    var p2 = SubUdsPeriodicPlan.Build(spread, FastSlotPriority.Weight);
+    var fastKeys = p2.FastKeys.ToHashSet();
+    Check(p2.Windows.Count == 5 && p2.Windows.All(w => w.Length <= 7), "fast plan: capped at 5 windows of ≤ 7 bytes");
+    Check(new[] { "Engine Speed", "Feedback Knock Correction", "Ignition Timing", "Throttle Position", "Manifold Relative Pressure" }.All(fastKeys.Contains),
+        "fast plan: RPM, feedback knock, timing, throttle and boost win the fast slots");
+    Check(p2.OverflowNeeds.Select(n => n.Key).OrderBy(k => k).SequenceEqual(new[] { "Battery Voltage", "Big Block", "Coolant Temperature", "Intake Air Temperature" }),
+        "fast plan: temperatures, battery and the 12-byte block go to the 0x22 overflow");
+    Check(p2.Windows.Zip(p2.Windows.Skip(1)).All(t => t.First.Address < t.Second.Address), "fast plan: slots ordered by address (F200…F204)");
+    Check(FastSlotPriority.Weight("Target Boost") < FastSlotPriority.Weight("Manifold Relative Pressure"),
+        "fast plan: target boost ranks below actual boost");
+
+    // Stream against the simulated ECU, which enforces the real rules (L5 or 7F 2A 33, one PDID per request,
+    // 5 slots, only range[0] streamed).
+    var simTx = new SimulatedTransport(new SimulatedEcu());
+    var simSession = new EcuSession(simTx);
+    var simInfo = simSession.ConnectAsync().GetAwaiter().GetResult();
+    Check(simInfo.UdsEcuId == "53494D3031" && simInfo.SsmInitHex == null && simInfo.RomId == simInfo.UdsEcuId,
+        "fast connect: 22 F182 answers first, so the slow SSM init is skipped");
+
+    var simNeeds = new[]
+    {
+        new SubUds.Need("fbk", 0xFFF8A79A, 1), new SubUds.Need("flk", 0xFFF8A7A7, 1),
+        new SubUds.Need("rpm", 0xFFF8B496, 2), new SubUds.Need("maf", 0xFFF8B4A0, 2),
+        new SubUds.Need("ect", 0xFFF8B4A4, 1), new SubUds.Need("tps", 0xFFF8B4A5, 1), new SubUds.Need("map", 0xFFF8B4A6, 1),
+    };
+    var simPlan = SubUdsPeriodicPlan.Build(simNeeds);
+    Check(simPlan.Windows.Count == 4 && simPlan.Overflow == null, "fast plan: the simulator set fits 4 slots (MAF/ECT/TPS/MAP in one 7-byte window)");
+    var stream = SubUdsPeriodicStream.StartAsync(simSession.Ecu, simTx, EngineProfile.WrxFa20_2015_2021, simPlan).GetAwaiter().GetResult();
+    Check(simTx.Ecu.ActivePeriodic == 4, "fast stream: L5 unlock, defines and 2A 03 accepted — 4 PDIDs streaming");
+    var sw1 = stream.NextSweepAsync(1000).GetAwaiter().GetResult();
+    Check(sw1 != null && sw1.Values["rpm"].SequenceEqual(new byte[] { 0x2E, 0xE0 }) && sw1.Values["map"].SequenceEqual(new byte[] { 0xD0 }),
+        "fast stream: a sweep decodes RPM and boost from the periodic frames");
+    simTx.Ecu.PokeRam(0xFFF8B496, 0x3A);
+    PeriodicSweep? moved = null;
+    for (int i = 0; i < 20 && moved == null; i++)
+    {
+        var s = stream.NextSweepAsync(1000).GetAwaiter().GetResult();
+        if (s != null && s.Values["rpm"][0] == 0x3A) moved = s;
+    }
+    Check(moved != null && !moved.Raw.SequenceEqual(sw1!.Raw), "fast stream: a RAM change shows up in the next sweeps");
+    stream.StopAsync().GetAwaiter().GetResult();
+    Check(simTx.Ecu.ActivePeriodic == 0, "fast stream: teardown (2A 04 / 2C 03 / 10 01) stops every PDID");
+    simTx.Ecu.PokeRam(0xFFF8B496, 0x2E);
+
+    // The engine end to end: SUBUDS + an OBD value, cal id with a level-5 key → fast path; rows deduplicated.
+    var simParams = SubUdsDef.SimulatorParams();
+    var coolantObd = StandardParams.Available(simInfo.SupportedPids, simInfo.RomId, simInfo.CalId).FirstOrDefault(p => p.Source is ParamSource.Obd o && o.Pid == 0x05);
+    var logged = simParams.Concat(coolantObd != null ? new[] { coolantObd } : Array.Empty<LogParam>()).ToList();
+    var wrxInfo = simInfo with { CalId = "LF9G002T" };
+    var eng = new LogEngine(simSession.Ecu, wrxInfo, logged);
+    Check(eng.FastEligible, "fast engine: eligible (SUBUDS values, L5 key for LF9G, periodic-capable cable)");
+    var rows = new List<LogSample>();
+    bool sawFast = false; double streamHz = 0;
+    using (var runCts = new CancellationTokenSource(1300))
+    {
+        try
+        {
+            eng.RunAsync(s => { lock (rows) rows.Add(s); if (eng.FastActive) { sawFast = true; streamHz = Math.Max(streamHz, eng.StreamHz); } }, ct: runCts.Token).GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException) { }
+    }
+    var rpmParam = simParams.First(p => p.Name.Contains("Engine Speed", StringComparison.OrdinalIgnoreCase));
+    Check(sawFast && eng.FastFallbackReason == null, $"fast engine: ran on the 0x2A stream ({eng.FastNote})");
+    Check(rows.Any(r => r.Values.TryGetValue(rpmParam.Id, out var v) && Math.Abs(v - 3000) < 1), "fast engine: rows carry RPM 3000 from the stream");
+    Check(coolantObd == null || rows.Any(r => r.Values.ContainsKey(coolantObd.Id)), "fast engine: OBD values arrive from the background refresh");
+    Check(rows.Count is >= 2 and <= 12, $"fast engine: unchanged sweeps are not written ({rows.Count} rows over 1.3 s, heartbeat only)");
+    Check(streamHz > 20, $"fast engine: raw stream well above the row rate ({streamHz:F0} Hz sweeps)");
+    Check(simTx.Ecu.ActivePeriodic == 0, "fast engine: stopping logging tears the stream down");
+
+    // An ECU that refuses 0x2A: permanent fallback to plain 0x22 — logging carries on.
+    simTx.Ecu.RefusePeriodic = true;
+    var eng2 = new LogEngine(simSession.Ecu, wrxInfo, simParams);
+    var rows2 = new List<LogSample>();
+    using (var runCts = new CancellationTokenSource(800))
+    {
+        try { eng2.RunAsync(s => { lock (rows2) rows2.Add(s); }, ct: runCts.Token).GetAwaiter().GetResult(); }
+        catch (OperationCanceledException) { }
+    }
+    Check(eng2.FastFallbackReason != null && !eng2.FastEligible, $"fast engine: a refusal falls back for good ({eng2.FastFallbackReason})");
+    Check(rows2.Any(r => r.Values.TryGetValue(rpmParam.Id, out var v) && Math.Abs(v - 3000) < 1), "fast engine: plain 0x22 logging still delivers RPM after the fallback");
+    simTx.Ecu.RefusePeriodic = false;
+
+    // Not a WRX with a level-5 key (the simulator's own cal id): never tries the fast path.
+    Check(!new LogEngine(simSession.Ecu, simInfo, simParams).FastEligible, "fast engine: a calibration without a level-5 key stays on 0x22");
+    simSession.CloseAsync().GetAwaiter().GetResult();
+}
+
 Console.WriteLine($"\n{pass} passed, {fail} failed");
 return fail == 0 ? 0 : 1;
 

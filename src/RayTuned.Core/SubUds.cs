@@ -177,10 +177,17 @@ public static class SubUds
         return second with { UsedExtendedSession = true };
     }
 
-    private static async Task<SubUdsIdentity> ReadIdAsync(EcuClient ecu, CancellationToken ct)
+    /// <summary>
+    /// One quick 22 F182 in the default session (no retries, no extended session) — the fast-connect probe: a
+    /// 2015–2021 WRX answers in ~20 ms, where SSM init on a 2019+ ECU just times out. Null if it doesn't answer.
+    /// </summary>
+    public static async Task<string?> QuickIdAsync(EcuClient ecu, long timeoutMs = 500, CancellationToken ct = default) =>
+        (await ReadIdAsync(ecu, ct, timeoutMs).ConfigureAwait(false)).EcuId;
+
+    private static async Task<SubUdsIdentity> ReadIdAsync(EcuClient ecu, CancellationToken ct, long timeoutMs = 1000)
     {
         byte[] resp;
-        try { resp = await ecu.RequestAsync(new byte[] { 0x22, 0xF1, 0x82 }, 1000, ct: ct).ConfigureAwait(false); }
+        try { resp = await ecu.RequestAsync(new byte[] { 0x22, 0xF1, 0x82 }, timeoutMs, ct: ct).ConfigureAwait(false); }
         catch { return new SubUdsIdentity(null, Array.Empty<byte>(), null, false); }
         if (resp.Length >= 8 && resp.U(0) == 0x62 && resp.U(1) == 0xF1 && resp.U(2) == 0x82)
             return new SubUdsIdentity(CanBytes.ToHex(resp[3..8], ""), resp, null, false);

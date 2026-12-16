@@ -53,4 +53,24 @@ public interface ICanTransport
 
     /// <summary>Throw away anything waiting in the receive buffer.</summary>
     void ClearReceive();
+
+    /// <summary>
+    /// True when this cable hands UDS 0x2A periodic frames (CAN ids 0x770–0x77F) to their own queue, apart from
+    /// the diagnostic replies. They must be kept apart: an ISO-TP request clears the diagnostic queue and skips
+    /// frames with other ids, so a 0x22 poll running alongside would otherwise swallow the 100 Hz stream.
+    /// </summary>
+    bool SupportsPeriodic => false;
+
+    /// <summary>Next periodic (0x770–0x77F) frame, or null if none arrives within <paramref name="timeoutMs"/>.</summary>
+    Task<CanFrame?> ReceivePeriodicAsync(long timeoutMs, CancellationToken ct = default) => Task.FromResult<CanFrame?>(null);
+
+    /// <summary>Throw away any periodic frames waiting.</summary>
+    void ClearPeriodic() { }
+}
+
+/// <summary>CAN id helpers shared by every transport.</summary>
+public static class CanIds
+{
+    /// <summary>Subaru UDS 0x2A periodic frames: PDID F200 on 0x771 … F204 on 0x775 (the whole 0x770–0x77F block).</summary>
+    public static bool IsPeriodic(int id) => (id & 0x7F0) == 0x770;
 }

@@ -11,8 +11,14 @@ public sealed class SimulatedTransport : ICanTransport
 {
     private readonly SimulatedEcu _ecu;
     private readonly Channel<CanFrame> _rx = Channel.CreateUnbounded<CanFrame>();
+    private readonly Channel<CanFrame> _periodic = Channel.CreateBounded<CanFrame>(
+        new BoundedChannelOptions(4096) { FullMode = BoundedChannelFullMode.DropOldest });
+    private CancellationTokenSource? _tickCts;
     private List<CanFrame> _queuedConsecutive = new();
     private bool _isOpen;
+
+    /// <summary>The fake ECU behind this cable (for tests that poke its RAM or check its state).</summary>
+    public SimulatedEcu Ecu => _ecu;
 
     private const int AnswerDelayMs = 2;
 
@@ -30,19 +36,56 @@ public sealed class SimulatedTransport : ICanTransport
     {
         _isOpen = true;
         TrafficListener?.Invoke($"SIM opened at {bitrate} bps");
+        StartPeriodicTicks();
         return Task.CompletedTask;
     }
 
     public Task CloseAsync()
     {
         _isOpen = false;
+        _tickCts?.Cancel();
+        _tickCts = null;
         ClearReceive();
+        ClearPeriodic();
         return Task.CompletedTask;
     }
 
     public void ClearReceive()
     {
         while (_rx.Reader.TryRead(out _)) { /* drain */ }
+    }
+
+    public bool SupportsPeriodic => true;
+
+    public async Task<CanFrame?> ReceivePeriodicAsync(long timeoutMs, CancellationToken ct = default)
+    {
+        if (_periodic.Reader.TryRead(out var ready)) return ready;
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter((int)Math.Max(0, timeoutMs));
+        try { return await _periodic.Reader.ReadAsync(cts.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
+    }
+
+    public void ClearPeriodic()
+    {
+        while (_periodic.Reader.TryRead(out _)) { /* drain */ }
+    }
+
+    /// <summary>Every 10 ms, put whatever the fake ECU is streaming (UDS 0x2A) on the periodic queue.</summary>
+    private void StartPeriodicTicks()
+    {
+        _tickCts?.Cancel();
+        var cts = new CancellationTokenSource();
+        _tickCts = cts;
+        _ = Task.Run(async () =>
+        {
+            while (!cts.IsCancellationRequested)
+            {
+                try { await Task.Delay(10, cts.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { break; }
+                foreach (var f in _ecu.PeriodicFrames()) _periodic.Writer.TryWrite(f);
+            }
+        });
     }
 
     public async Task<CanFrame?> ReceiveAsync(long timeoutMs, CancellationToken ct = default)

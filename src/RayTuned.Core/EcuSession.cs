@@ -9,7 +9,9 @@ public sealed record EcuInfo(
     string? SsmInitHex,
     IReadOnlySet<int> SupportedPids,
     /// <summary>Calibration ID read over OBD-II Mode 09 (e.g. "LF75300H") when the ECU answers it, else null.</summary>
-    string? CalId = null)
+    string? CalId = null,
+    /// <summary>The 5-byte ECU id from UDS 22 F182 when it answered at connect (the SUBUDS logger key), else null.</summary>
+    string? UdsEcuId = null)
 {
     /// <summary>The car, worked out automatically from the VIN.</summary>
     public Vehicle Vehicle => VehicleDetector.Detect(Vin);
@@ -56,16 +58,27 @@ public sealed class EcuSession
         if (pids.Count == 0) throw new NoEcuAnswerException();
 
         var vin = await TryAsync(Obd2.ReadVinAsync(Ecu, ct)).ConfigureAwait(false);
-        var ssm = await TryAsync(Ssm.InitAsync(Ecu, ct)).ConfigureAwait(false);
+
+        // Fast connect: ask UDS 22 F182 for the ECU id FIRST (~20 ms on a 2015–2021 WRX) and only fall back to SSM
+        // init when it doesn't answer — on a 2019+ ECU SSM is never answered and each try burns a 1.5 s timeout. A
+        // 2022+ WRX (FA24) answers neither on 0x7E0, so both are skipped. Same 5 bytes either way.
+        string? udsId = null;
+        Ssm.InitInfo? ssm = null;
+        if (VehicleDetector.Detect(vin).Platform != Platform.WrxVb)
+        {
+            udsId = await TryAsync(SubUds.QuickIdAsync(Ecu, 500, ct)).ConfigureAwait(false);
+            if (udsId == null) ssm = await TryAsync(Ssm.InitAsync(Ecu, ct)).ConfigureAwait(false);
+        }
         var calId = await TryAsync(Obd2.ReadCalIdAsync(Ecu, ct)).ConfigureAwait(false);
 
         Info = new EcuInfo(
             TransportName: Link.DisplayName,
             Vin: vin,
-            RomId: ssm?.RomId,
+            RomId: udsId ?? ssm?.RomId,
             SsmInitHex: ssm?.RawHex,
             SupportedPids: pids,
-            CalId: calId);
+            CalId: calId,
+            UdsEcuId: udsId);
         return Info;
     }
 
