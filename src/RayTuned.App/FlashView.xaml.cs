@@ -176,6 +176,11 @@ public partial class FlashView : UserControl
         // is still being verified on the bench. Keep the write controls off so nothing can start a write.
         bool denso = DensoSh72531Flasher.IsFa20Sh72531(_info?.CalId);
         BtnRestore.IsEnabled = _backup != null && !_flashing && _session != null && !denso;
+        // Recovery is for an ECU that WON'T connect; a connected ECU is healthy — that's what Restore is for.
+        BtnRecover.IsEnabled = _backup != null && !_flashing && !_conn.IsConnected;
+        TxtRecover.Text = _conn.IsConnected
+            ? "The ECU is connected and answering, so it isn't stuck — use Restore in step 1 instead."
+            : _backup == null ? "Load your stock backup in step 1 first." : "";
         if (denso)
         {
             BtnFlash.IsEnabled = false;
@@ -233,14 +238,46 @@ public partial class FlashView : UserControl
         _ = RunWriteAsync((s, note, prog, ct) => EcuFlasher.RestoreAsync(s, _backup!, _volts, note, prog, ct));
     }
 
-    /// <summary>Shared machinery for a write (flash or restore): disable controls, show progress, report the outcome.</summary>
-    private async Task RunWriteAsync(Func<EcuSession, Action<string>, Action<double>, CancellationToken, Task<int>> write)
+    private async void Recover_Click(object sender, RoutedEventArgs e)
     {
-        if (_session is not { } session) return;
+        if (_backup == null || _conn.IsConnected) return;
+        var confirm = MessageBox.Show(_main,
+            "Recover the ECU by writing the loaded backup straight back?\n\n" +
+            "Use this only when a write was interrupted and the ECU no longer answers a normal connect. RayTuned first " +
+            "checks the ECU is sitting in its flash kernel — if it's running normally, nothing is written.\n\n" +
+            "Ignition ON, engine off, charger on the battery. Continue?",
+            "Recover stuck ECU", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+        if (confirm != MessageBoxResult.Yes) return;
+
+        EcuSession session;
+        try { session = await _conn.OpenForRecoveryAsync(); }
+        catch (Exception ex)
+        {
+            TxtRecover.Foreground = (System.Windows.Media.Brush)FindResource("Bad");
+            TxtRecover.Text = $"Couldn't open the cable: {ex.Message}";
+            return;
+        }
+        try
+        {
+            await RunWriteAsync(session, (s, note, prog, ct) => EcuFlasher.RecoverAsync(s, _backup!, note, prog, ct));
+        }
+        finally
+        {
+            try { await session.CloseAsync(); } catch { /* ignore */ }
+        }
+    }
+
+    /// <summary>Shared machinery for a write (flash or restore): disable controls, show progress, report the outcome.</summary>
+    private Task RunWriteAsync(Func<EcuSession, Action<string>, Action<double>, CancellationToken, Task<int>> write)
+        => _session is { } session ? RunWriteAsync(session, write) : Task.CompletedTask;
+
+    private async Task RunWriteAsync(EcuSession session, Func<EcuSession, Action<string>, Action<double>, CancellationToken, Task<int>> write)
+    {
         _flashCts = new CancellationTokenSource();
         _flashing = true;
         BtnFlash.IsEnabled = false;
         BtnRestore.IsEnabled = false;
+        BtnRecover.IsEnabled = false;
         BtnBackup.IsEnabled = false;
         BtnLoadBackup.IsEnabled = false;
         BtnPick.IsEnabled = false;

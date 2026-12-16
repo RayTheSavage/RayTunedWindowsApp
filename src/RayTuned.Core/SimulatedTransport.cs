@@ -153,7 +153,9 @@ public sealed class SimulatedTransport : ICanTransport
 
     private async Task AnswerAsync(byte[] request)
     {
-        var frames = IsoTp.Segment(SimulatedEcu.ResponseId, _ecu.Handle(request));
+        var answer = _ecu.Handle(request);
+        if (answer.Length == 0) return; // no answer (e.g. an ECU stuck in its kernel ignoring OBD-II)
+        var frames = IsoTp.Segment(SimulatedEcu.ResponseId, answer);
         await _rx.Writer.WriteAsync(frames[0]).ConfigureAwait(false);
         _queuedConsecutive = frames.Skip(1).ToList();
     }

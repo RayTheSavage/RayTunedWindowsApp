@@ -76,6 +76,19 @@ public static class WritePreflight
 
         return null;
     }
+
+    /// <summary>Engine speed from OBD-II PID 0x0C, or null if the ECU doesn't answer it.</summary>
+    public static async Task<int?> ReadRpmAsync(EcuClient ecu, CancellationToken ct = default)
+    {
+        try
+        {
+            var r = await Obd2.ReadPidsAsync(ecu, new[] { 0x0C }, ct).ConfigureAwait(false);
+            if (r.TryGetValue(0x0C, out var b) && b.Length >= 2) return ((b[0] << 8) | b[1]) / 4;
+        }
+        catch (OperationCanceledException) { throw; }
+        catch { /* no answer */ }
+        return null;
+    }
 }
 
 /// <summary>
@@ -91,9 +104,46 @@ public static class EcuFlasher
     /// point. Throws <see cref="FlashException"/> with a plain reason if any gate fails — nothing on the ECU
     /// was changed in that case.
     /// </summary>
-    public static async Task<int> FlashAsync(
+    public static Task<int> FlashAsync(
         EcuSession session, byte[] writeBytes, RomBackup? backup, double? volts,
         Action<string>? onNote = null, Action<double>? onProgress = null, CancellationToken ct = default)
+        => FlashCoreAsync(session, writeBytes, backup, volts, recovering: false, onNote, onProgress, ct);
+
+    /// <summary>
+    /// Boot-loop recovery: an ECU left in its onboard kernel by an interrupted write answers nothing normal — no
+    /// OBD-II, no SSM, no UDS identity — so it can't be connected the usual way. Open the cable with
+    /// <see cref="EcuSession.OpenForRecoveryAsync"/>, then this probes a bare RequestDownload (74 20 = the kernel is
+    /// alive) and writes the saved <paramref name="backup"/> straight back. It refuses — nothing written — unless the
+    /// kernel answers, and the backup must be a complete ROM whose factory checksums are valid.
+    /// </summary>
+    public static async Task<int> RecoverAsync(
+        EcuSession session, RomBackup backup,
+        Action<string>? onNote = null, Action<double>? onProgress = null, CancellationToken ct = default)
+    {
+        if (backup.StoppedAt != null || backup.Rom.Length == 0)
+            throw new FlashException("This backup is incomplete, so it can't bring the ECU back. Nothing was changed.");
+        if (!RomReader.SelfVerifies(backup.Rom))
+            throw new FlashException("This backup isn't a 2 MB / 2.5 MB WRX ROM with valid factory checksums, so it can't be trusted to bring the ECU back. Use your saved stock backup. Nothing was changed.");
+        if (!session.Link.Wired || !session.Link.CanWriteTunes)
+            throw new FlashException("Recovery is only allowed over a wired cable, never Bluetooth. Nothing was changed.");
+
+        onNote?.Invoke("Looking for the ECU's onboard kernel…");
+        switch (await SubaruFlasher.ProbeKernelAsync(session.Ecu, ct).ConfigureAwait(false))
+        {
+            case UdsFlash.DownloadProbe.Accepted:
+                break;
+            case UdsFlash.DownloadProbe.Refused:
+                throw new FlashException("The ECU is running normally — it isn't stuck in its kernel. Connect from the top bar and use Restore instead. Nothing was changed.");
+            default:
+                throw new FlashException("The ECU didn't answer at all. Check the cable is in, the ignition is ON, and a charger is on the battery, then try again. Nothing was changed.");
+        }
+        onNote?.Invoke("Kernel found — writing your backup back…");
+        return await FlashCoreAsync(session, backup.Rom, backup, null, recovering: true, onNote, onProgress, ct).ConfigureAwait(false);
+    }
+
+    private static async Task<int> FlashCoreAsync(
+        EcuSession session, byte[] writeBytes, RomBackup? backup, double? volts, bool recovering,
+        Action<string>? onNote, Action<double>? onProgress, CancellationToken ct)
     {
         if (WritePreflight.IsOtherToolsEncryptedFile(writeBytes))
             throw new FlashException("This file is encrypted the way other tuning tools save their ROMs. RayTuned only writes plaintext ROMs it read or the RayTuned editor saved. Nothing was changed.");
@@ -111,9 +161,19 @@ public static class EcuFlasher
         var problem = WritePreflight.Problem(session.Link, image, backup, volts);
         if (problem != null) throw new FlashException(problem);
 
-        onNote?.Invoke("Checking the ECU is the right type…");
-        if (await SubaruFlasher.ConfirmEcuIdentityAsync(session.Ecu, ct).ConfigureAwait(false) == false)
-            throw new FlashException("The ECU returned a different signature at 0x6000 — it isn't the SH72543/SH72544 this key is for. Won't write. Nothing was changed.");
+        if (!recovering)
+        {
+            // Engine off: a write with the engine turning would erase the ECU out from under it. A healthy ECU always
+            // answers PID 0x0C; no answer means it isn't running normal code (e.g. stuck in its kernel), so it can't be
+            // running the engine either and the flasher's own kernel probe takes over.
+            onNote?.Invoke("Checking the engine is off…");
+            if (await WritePreflight.ReadRpmAsync(session.Ecu, ct).ConfigureAwait(false) is int rpm && rpm > 0)
+                throw new FlashException($"The engine is running ({rpm} rpm). Switch it off — ignition on, engine off — and try again. Nothing was changed.");
+
+            onNote?.Invoke("Checking the ECU is the right type…");
+            if (await SubaruFlasher.ConfirmEcuIdentityAsync(session.Ecu, ct).ConfigureAwait(false) == false)
+                throw new FlashException("The ECU returned a different signature at 0x6000 — it isn't the SH72543/SH72544 this key is for. Won't write. Nothing was changed.");
+        }
 
         var profile = EngineProfile.ForCalId(image.CalId)
             ?? throw new FlashException($"RayTuned has no SecurityAccess key for calibration {image.CalId}. Won't write. Nothing was changed.");

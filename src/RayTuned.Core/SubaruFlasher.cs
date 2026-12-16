@@ -47,6 +47,14 @@ public static class SubaruFlasher
     private const int Block = 0x100;
 
     /// <summary>
+    /// Is the ECU sitting in its onboard kernel? A bare RequestDownload for the 2 MB code window, with no session
+    /// first: a healthy ECU refuses it (7F 34), the kernel takes it (74 20), a dead or unpowered ECU says nothing.
+    /// It opens a window but never erases or writes.
+    /// </summary>
+    public static Task<UdsFlash.DownloadProbe> ProbeKernelAsync(EcuClient ecu, CancellationToken ct = default)
+        => UdsFlash.ProbeDownloadWindowAsync(ecu, CodeStart, FlashRegion.RomCode2Mb.Size, ct);
+
+    /// <summary>
     /// Best-effort confirm that the connected ECU is the SH72543/SH72544 the FA20DIT key applies to, by
     /// reading 4 bytes at 0x6000 over SSM: true = the expected signature, false = a different one (don't
     /// write), null = couldn't read it (SSM isn't the FastECU read path, so a failure here isn't proof of a

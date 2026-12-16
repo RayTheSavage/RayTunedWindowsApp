@@ -11,8 +11,13 @@
 
         <!-- Not connected -->
         <Border x:Name="NotConnected" Background="{StaticResource Panel}" CornerRadius="8" Padding="18" BorderBrush="{StaticResource Line}" BorderThickness="1">
-          <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap"
-                     Text="Not connected. Use the Connect control in the top bar to connect to your car, and this screen fills in."/>
+          <StackPanel>
+            <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap"
+                       Text="Not connected. Use the Connect control in the top bar to connect to your car, and this screen fills in."/>
+            <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap" Margin="0,12,0,0"
+                       Text="WRX won't connect after a write was interrupted (no start, ECU silent)? It may be stuck in its flash kernel — recover it with your stock backup."/>
+            <Button HorizontalAlignment="Left" Margin="0,10,0,0" Content="🛟 Recover a stuck ECU…" Click="Flash_Click"/>
+          </StackPanel>
         </Border>
 
         <!-- Car info -->

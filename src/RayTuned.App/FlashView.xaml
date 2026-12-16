@@ -68,6 +68,20 @@
             <TextBlock x:Name="TxtFlash" Margin="0,8,0,0" TextWrapping="Wrap"/>
           </StackPanel>
         </Border>
+
+        <!-- Boot-loop recovery: for an ECU an interrupted write left stuck in its kernel (2015–2021 WRX) -->
+        <Border Background="{StaticResource Panel}" CornerRadius="8" Padding="18" Margin="0,16,0,0" BorderBrush="{StaticResource Line}" BorderThickness="1">
+          <StackPanel>
+            <TextBlock Text="Recover a stuck ECU (2015–2021 WRX)" Style="{StaticResource H2}"/>
+            <TextBlock Style="{StaticResource MutedText}" Margin="0,8,0,0" TextWrapping="Wrap"
+                       Text="If a write was interrupted, the ECU can be left in its flash kernel: the car won't start and a normal connect gets no answer. Load your stock backup in step 1, pick the cable in the top bar (don't connect), ignition ON, charger on — then Recover. It only writes if the ECU's kernel answers; a healthy ECU is left alone."/>
+            <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+              <Button x:Name="BtnRecover" Content="🛟 Recover with the loaded backup" IsEnabled="False" Click="Recover_Click"
+                      Background="{StaticResource Bad}" BorderBrush="{StaticResource Bad}" Foreground="White"/>
+            </StackPanel>
+            <TextBlock x:Name="TxtRecover" Style="{StaticResource MutedText}" Margin="0,8,0,0" TextWrapping="Wrap"/>
+          </StackPanel>
+        </Border>
       </StackPanel>
     </ScrollViewer>
   </Grid>

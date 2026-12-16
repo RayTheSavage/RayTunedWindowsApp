@@ -147,9 +147,17 @@ public sealed class SimulatedEcu
         lock (_lock) return HandleCore(req);
     }
 
+    /// <summary>Engine speed reported on OBD-II PID 0x0C. Set 0 for "ignition on, engine off" (the flash preflight).</summary>
+    public int EngineRpm { get; set; } = 3000;
+
+    /// <summary>The only services an ECU stuck in its onboard kernel still answers; everything else gets silence.</summary>
+    private static readonly HashSet<int> KernelServices = new() { 0x10, 0x11, 0x27, 0x31, 0x34, 0x37, 0x3E, 0xB6 };
+
     private byte[] HandleCore(byte[] req)
     {
         if (req.Length == 0) return B(0x7F, 0x00, 0x13);
+        // Boot-looped: the kernel doesn't run the normal diagnostic stack — no OBD-II, SSM or UDS identity answers.
+        if (_inKernel && !KernelServices.Contains(req.U(0))) return Array.Empty<byte>();
         return req.U(0) switch
         {
             0x01 => Mode01(req),
@@ -354,7 +362,7 @@ public sealed class SimulatedEcu
         for (int i = 1; i < req.Length; i++)
         {
             int pid = req.U(i);
-            byte[]? data = pid % 0x20 == 0 ? SupportMask(pid) : Encode(pid);
+            byte[]? data = pid % 0x20 == 0 ? SupportMask(pid) : pid == 0x0C ? B2(EngineRpm * 4) : Encode(pid);
             if (data != null)
             {
                 ms.WriteByte((byte)pid);

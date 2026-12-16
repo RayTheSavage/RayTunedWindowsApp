@@ -93,8 +93,12 @@ stock fingerprint opens as **Unverified** and is edited in Expert Mode, like any
   blocks → transfer exit → checksum verify. Crypto verified against the bootloader's own test vectors.
   Gates enforced by `EcuFlasher`: wired cable only (never Bluetooth), valid factory checksums for a supported
   calibration (foreign / other-tool / corrupt ROMs refused), the SH72543/SH72544 signature confirmed, battery
-  ≥ 12 V. **Restore** writes a loaded backup straight back — the recovery after a bad write. *Not yet
-  confirmed on a running ECU; `--flashdemo` opens the screen offline.*
+  ≥ 12 V, **engine off** (OBD-II RPM must read 0). **Restore** writes a loaded backup straight back — the
+  recovery after a bad write. **Boot-loop recovery**: an ECU an interrupted write left in its flash kernel
+  answers no normal connect, so *Recover a stuck ECU* opens the cable without identifying the car, probes a
+  bare RequestDownload (`74 20` = kernel alive; a healthy ECU refuses it and is left alone) and writes the
+  saved stock backup back (complete, valid factory checksums). *Not yet confirmed on a running ECU;
+  `--flashdemo` opens the screen offline.*
 - **FR-S / BRZ / 86 (Denso SH72531)** — the read + write **engine** is ported from FastECU (on-board kernel;
   seed/key and payload cipher unit-tested). The **read (backup) is wired and usable today**; the **write is
   not enabled** — the write code is complete and guardrailed (refuses anything but a 1.25 MB image with a
