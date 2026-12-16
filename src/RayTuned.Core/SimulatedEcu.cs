@@ -181,14 +181,22 @@ public sealed class SimulatedEcu
         };
     }
 
+    /// <summary>How many 0x23 ReadMemoryByAddress requests were answered (successfully or not).</summary>
+    public int ReadMemoryRequests { get; private set; }
+
+    /// <summary>When set, a 0x23 read longer than this is refused (7F 23 31) — like a link that can't carry the burst.</summary>
+    public int? MaxReadLength { get; set; }
+
     /// <summary>ReadMemoryByAddress (0x23 0x24 00 a2 a1 a0 l1 l0): the FastECU read path, served from the flash ROM.</summary>
     private byte[] ReadMemoryByAddress(byte[] req)
     {
+        ReadMemoryRequests++;
         if (req.Length != 8 || req.U(1) != 0x24) return B(0x7F, 0x23, 0x13);
         var flash = _rom?.Invoke();
         if (flash == null) return B(0x7F, 0x23, 0x22);
         int addr = (req.U(3) << 16) | (req.U(4) << 8) | req.U(5);
         int len = (req.U(6) << 8) | req.U(7);
+        if (MaxReadLength is int max && len > max) return B(0x7F, 0x23, 0x31);
         if (addr < 0 || len < 1 || addr + len > flash.Length) return B(0x7F, 0x23, 0x31);
         return Concat(B(0x63), flash[addr..(addr + len)]);
     }

@@ -38,10 +38,12 @@ stock fingerprint opens as **Unverified** and is edited in Expert Mode, like any
   USB, driven in native **DVI** binary mode for fast logging (~25 Hz). Both hand over raw CAN; RayTuned does
   ISO-TP, SSM and OBD-II itself.
 - Connect reads supported PIDs, VIN (→ car detection), SSM ROM ID, cal ID and voltage.
-- Back up the ROM — read twice and compared, saved as a `.bin`; nothing is written. The read path matches the
-  ECU:
+- Back up the ROM, saved as a `.bin`; nothing is written. The read path matches the ECU:
   - **WRX** — Jengacat's FastECU way: extended session, SecurityAccess unlock, UDS `0x23` ReadMemoryByAddress
-    in 1 KB blocks (the path that works on this ECU).
+    in **4,080-byte blocks** (the most one ISO-TP answer carries — 4× fewer requests than 1 KB), stepping down
+    to 1 KB and 128 B by itself if a cable drops the long bursts. One pass, then the image's own factory
+    checksum and markers vouch for it; only a ROM whose checksum doesn't add up is read a second time and
+    compared.
   - **FR-S / BRZ / 86** — over the Denso **on-board kernel** (connect → SecurityAccess → jump to the kernel →
     `0xB7` page dump → decrypt), the way FastECU reads it. No external kernel binary is needed.
 

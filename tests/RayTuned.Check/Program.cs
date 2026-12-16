@@ -532,9 +532,52 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
         Check(oneBlock.Length == 0x400 && oneBlock.AsSpan().SequenceEqual(stock.AsSpan(0x6000, 0x400)), "UDS 0x23 reads a 1024-byte block at the right address");
         var udsRom = RomReader.ReadViaUdsAsync(rdSession.Ecu, EngineProfile.WrxFa20_2015_2021, 0x200000).GetAwaiter().GetResult();
         Check(udsRom.AsSpan().SequenceEqual(stock), "FastECU UDS read (10 03 + unlock + 0x23) returns the full 2 MB ROM");
+        int reqBefore = rdEcu.ReadMemoryRequests;
         var udsBackup = RomReader.BackupViaUdsAsync(rdSession.Ecu, EngineProfile.WrxFa20_2015_2021, 0x200000).GetAwaiter().GetResult();
-        Check(udsBackup.Rom.AsSpan().SequenceEqual(stock) && udsBackup.StoppedAt == null, "FastECU UDS backup reads twice and matches");
+        int onePass = (0x200000 + 0x0FF0 - 1) / 0x0FF0;
+        int reqs = rdEcu.ReadMemoryRequests - reqBefore;
+        Check(udsBackup.Rom.AsSpan().SequenceEqual(stock) && udsBackup.StoppedAt == null && reqs == onePass,
+            $"fast ROM read: one pass of 4,080-byte blocks ({reqs} requests, not 2 × 2,048), vouched for by the ROM's own checksum");
+        Check(RomReader.SelfVerifies(stock), "fast ROM read: a stock 2 MB WRX image self-verifies (Sum16 + markers)");
+
+        // A link that can't carry a 4 KB burst: the read steps down and still returns the whole ROM.
+        rdEcu.MaxReadLength = 0x400;
+        var notes = new List<string>();
+        var stepped = RomReader.ReadViaUdsAsync(rdSession.Ecu, EngineProfile.WrxFa20_2015_2021, 0x200000, onNote: notes.Add).GetAwaiter().GetResult();
+        Check(stepped.AsSpan().SequenceEqual(stock) && notes.Any(n => n.Contains("1024-byte")),
+            "fast ROM read: steps down 4,080 → 1,024 when the big block is refused, and still reads it all");
+        rdEcu.MaxReadLength = 0x80;
+        notes.Clear();
+        var stepped2 = RomReader.ReadViaUdsAsync(rdSession.Ecu, EngineProfile.WrxFa20_2015_2021, 0x10000, onNote: notes.Add).GetAwaiter().GetResult();
+        Check(stepped2.AsSpan().SequenceEqual(stock.AsSpan(0, 0x10000)) && notes.Any(n => n.Contains("128-byte")),
+            "fast ROM read: steps all the way down to 128-byte blocks if it has to");
+        rdEcu.MaxReadLength = null;
         rdSession.CloseAsync().GetAwaiter().GetResult();
+
+        // A ROM whose checksum doesn't add up can't vouch for itself: read a second time and compared.
+        var unfixed = (byte[])stock.Clone();
+        unfixed[0x100000] ^= 0x5A;
+        var ufEcu = new SimulatedEcu(() => unfixed);
+        var ufSession = new EcuSession(new SimulatedTransport(ufEcu));
+        ufSession.ConnectAsync().GetAwaiter().GetResult();
+        var ufBackup = RomReader.BackupViaUdsAsync(ufSession.Ecu, EngineProfile.WrxFa20_2015_2021, 0x200000).GetAwaiter().GetResult();
+        Check(!RomReader.SelfVerifies(unfixed) && ufBackup.Rom.AsSpan().SequenceEqual(unfixed) && ufEcu.ReadMemoryRequests == 2 * onePass,
+            "fast ROM read: an image with a bad checksum is read twice and compared");
+        ufSession.CloseAsync().GetAwaiter().GetResult();
+
+        // Cancelling mid-read still leaves the session (10 01) so the bus is clean for whatever comes next.
+        var cxEcu = new SimulatedEcu(() => stock);
+        var cxSession = new EcuSession(new SimulatedTransport(cxEcu));
+        cxSession.ConnectAsync().GetAwaiter().GetResult();
+        using (var cx = new CancellationTokenSource())
+        {
+            bool cancelled = false;
+            try { RomReader.ReadViaUdsAsync(cxSession.Ecu, EngineProfile.WrxFa20_2015_2021, 0x200000, onProgress: p => { if (p > 0.1) cx.Cancel(); }, ct: cx.Token).GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { cancelled = true; }
+            var afterCancel = UdsFlash.ReadMemoryByAddressAsync(cxSession.Ecu, 0, 4).GetAwaiter().GetResult();
+            Check(cancelled && afterCancel.Length == 4, "fast ROM read: a cancel stops cleanly and the ECU still answers right after");
+        }
+        cxSession.CloseAsync().GetAwaiter().GetResult();
 
         // fd801dc boot-loop recovery: an ECU stuck in its onboard kernel is rewritten with NO session/key traffic.
         var blEcu = new SimulatedEcu(() => stock);
