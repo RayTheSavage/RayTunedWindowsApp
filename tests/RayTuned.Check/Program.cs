@@ -615,6 +615,48 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
         Check(RecoverReason(stuck2, new RomBackup(stock[..0x100000], 0x100000))?.Contains("incomplete") == true && stuck2.WrittenCode().Length == 0,
             "boot-loop recovery: refused for an incomplete backup, nothing written");
 
+        // In-car kernel entry (FastECU's in_car): bench 10 43 refused → quiet the car → key in session 03 → 10 02 → write → wake.
+        bool SameFrames(IEnumerable<(int Id, byte[] Payload)> got, IEnumerable<(int Id, byte[] Payload, int WaitMs)> want) =>
+            got.Select(f => (f.Id, CanBytes.ToHex(f.Payload))).SequenceEqual(want.Select(f => (f.Id, CanBytes.ToHex(f.Payload))));
+        var quiet = SubaruFlasher.QuietFrames;
+        var awake = SubaruFlasher.AwakeFrames;
+
+        var car = new SimulatedEcu(() => stock) { EngineRpm = 0, InCar = true };
+        var carSession = new EcuSession(new SimulatedTransport(car));
+        carSession.ConnectAsync().GetAwaiter().GetResult();
+        var carNotes = new List<string>();
+        int carWritten = EcuFlasher.FlashAsync(carSession, stock, null, 13.0, carNotes.Add).GetAwaiter().GetResult();
+        Check(carWritten == FlashRegion.RomCode2Mb.Size && car.WrittenCode().AsSpan().SequenceEqual(expected) && carNotes.Any(n => n.Contains("in-car way")),
+            "in-car entry: bench 10 43 refused → quiet → key → 10 02 → the whole code region written");
+        Check(SameFrames(car.Broadcasts, quiet.Concat(awake)),
+            "in-car entry: FastECU's exact 9 quiet frames before, and 3 wake frames after the write");
+        carSession.CloseAsync().GetAwaiter().GetResult();
+
+        var deaf = new SimulatedEcu(() => stock) { EngineRpm = 0, InCar = true, IgnoresFunctionalSession = true };
+        var deafSession = new EcuSession(new SimulatedTransport(deaf));
+        deafSession.ConnectAsync().GetAwaiter().GetResult();
+        var deafNotes = new List<string>();
+        int deafWritten = EcuFlasher.FlashAsync(deafSession, stock, null, 13.0, deafNotes.Add).GetAwaiter().GetResult();
+        Check(deafWritten == FlashRegion.RomCode2Mb.Size && deaf.WrittenCode().AsSpan().SequenceEqual(expected) && deafNotes.Any(n => n.Contains("(10 03) directly")),
+            "in-car entry: an ECU that ignored the broadcast 10 03 gets 7E0 10 03 directly, then writes");
+        deafSession.CloseAsync().GetAwaiter().GetResult();
+
+        var blocked = new SimulatedEcu(() => stock) { EngineRpm = 0, InCar = true, RefuseProgrammingNrc = 0x22 };
+        var blockedSession = new EcuSession(new SimulatedTransport(blocked));
+        blockedSession.ConnectAsync().GetAwaiter().GetResult();
+        Check(Reason(() => EcuFlasher.FlashAsync(blockedSession, stock, null, 13.0))?.Contains("conditions not correct") == true
+              && blocked.WrittenCode().Length == 0 && SameFrames(blocked.Broadcasts.TakeLast(awake.Length), awake),
+            "in-car entry: 10 02 refused (NRC 0x22) stops before the erase, and the car is still woken");
+        blockedSession.CloseAsync().GetAwaiter().GetResult();
+
+        var bench = new SimulatedEcu(() => stock) { EngineRpm = 0 };
+        var benchSession = new EcuSession(new SimulatedTransport(bench));
+        benchSession.ConnectAsync().GetAwaiter().GetResult();
+        EcuFlasher.FlashAsync(benchSession, stock, null, 13.0).GetAwaiter().GetResult();
+        Check(bench.Broadcasts.Count == 0 && bench.WrittenCode().AsSpan().SequenceEqual(expected),
+            "bench ECU: 10 43 / 10 42 taken, no broadcast frames sent to the car");
+        benchSession.CloseAsync().GetAwaiter().GetResult();
+
         // Flash preflight: engine must be off (RPM == 0).
         var running = new SimulatedEcu(() => stock); // default 3000 rpm
         var runSession = new EcuSession(new SimulatedTransport(running));

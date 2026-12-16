@@ -108,6 +108,13 @@ public sealed class SimulatedTransport : ICanTransport
     {
         if (!_isOpen) throw new IOException("Simulator is not open");
         TrafficListener?.Invoke($"TX  {frame}");
+        if (frame.Id != SimulatedEcu.RequestId && frame.Data.Length > 0 && (frame.Data.U(0) & 0xF0) == 0x00)
+        {
+            // A single frame to another module or the functional id (0x7DF): nobody here answers, but the ECU hears it.
+            int n = frame.Data.U(0) & 0x0F;
+            _ecu.Overheard(frame.Id, frame.Data[1..(1 + n)]);
+            return;
+        }
         if (frame.Id != SimulatedEcu.RequestId || frame.Data.Length == 0) return;
 
         int pci = frame.Data.U(0) & 0xF0;

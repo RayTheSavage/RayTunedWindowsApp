@@ -87,6 +87,7 @@ public static class SubaruFlasher
         // The image-size guard (data must be exactly the region size, so the kernel's single erase-the-whole-
         // window step can't leave flash half-written) is enforced by the length check above.
         var toSend = cipher.Encrypt(codeData);
+        bool carQuieted = false;
 
         try
         {
@@ -98,10 +99,15 @@ public static class SubaruFlasher
 
             if (!kernelAlive)
             {
-                await UdsFlash.SessionControlAsync(ecu, WriteSession, ct).ConfigureAwait(false);
-                onNote?.Invoke("Unlocking the ECU…");
-                await SecurityAccess.UnlockAsync(ecu, level, profile.Algorithm(level), ct).ConfigureAwait(false);
-                await UdsFlash.SessionControlAsync(ecu, KernelSession, ct).ConfigureAwait(false);
+                // Bench way first (10 43 / key / 10 42); if the ECU refuses it, the in-car way (quiet the car,
+                // 10 03 / key / 10 02). Marked before the first quiet frame so the finally below always wakes the car.
+                if (!await BenchEntryAsync(ecu, profile, level, onNote, ct).ConfigureAwait(false))
+                {
+                    carQuieted = true;
+                    if (!await InCarEntryAsync(ecu, profile, level, onNote, ct).ConfigureAwait(false))
+                        throw new FlashException("The ECU refused both ways into its programming session (10 43 and 10 02). Nothing was erased.");
+                    await Task.Delay(900, ct).ConfigureAwait(false); // the captured dealer tool's pause between 50 02 and the window request
+                }
             }
             else
             {
@@ -179,7 +185,99 @@ public static class SubaruFlasher
         {
             throw new FlashException($"Couldn't unlock the ECU: {e.Message}");
         }
+        finally
+        {
+            if (carQuieted)
+            {
+                // Always — on success, error or cancel — or the car's other modules stay silent after the flash.
+                onNote?.Invoke("Waking the car's other modules…");
+                await BroadcastAsync(ecu, wake: true, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
         return codeData.Length;
+    }
+
+    // In-car entry, exactly as FastECU's FlashEcuSubaruHitachiSH72543rCan::broadcast_frames(): CAN id, payload
+    // (sent as one ISO-TP single frame) and the wait after it.
+    public static readonly (int Id, byte[] Payload, int WaitMs)[] QuietFrames =
+    {
+        (0x7A2, new byte[] { 0x10, 0xC0 }, 500),
+        (0x7DF, new byte[] { 0x10, 0x03 }, 1000),       // functional 10 03 — also puts the ECU in session 03
+        (0x7E1, new byte[] { 0x04 }, 50),
+        (0x7B0, new byte[] { 0x10, 0x03 }, 50),
+        (0x7B0, new byte[] { 0x85, 0x02 }, 50),         // ControlDTCSetting off
+        (0x7DF, new byte[] { 0x85, 0x02 }, 200),
+        (0x7B0, new byte[] { 0x85, 0x02 }, 50),
+        (0x7DF, new byte[] { 0x85, 0x02 }, 200),
+        (0x7DF, new byte[] { 0x28, 0x03, 0x01 }, 200),  // CommunicationControl: disable normal Rx/Tx
+    };
+
+    public static readonly (int Id, byte[] Payload, int WaitMs)[] AwakeFrames =
+    {
+        (0x7DF, new byte[] { 0x28, 0x00, 0x01 }, 50),  // CommunicationControl: enable again
+        (0x7DF, new byte[] { 0x85, 0x01 }, 50),        // ControlDTCSetting on
+        (0x7DF, new byte[] { 0x10, 0x01 }, 50),        // everyone back to the default session
+    };
+
+    private static async Task BroadcastAsync(EcuClient ecu, bool wake, CancellationToken ct)
+    {
+        foreach (var (id, payload, wait) in wake ? AwakeFrames : QuietFrames)
+        {
+            try { await ecu.Link.SendUnacknowledgedAsync(id, id + 8, payload, ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (!wake) { throw; }
+            catch { /* best effort, like FastECU */ }
+            try { await Task.Delay(wait, ct).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (wake) { }
+        }
+    }
+
+    private static bool Positive(byte[] r, int sid, int sub) => r.Length >= 2 && r.U(0) == sid + 0x40 && r.U(1) == sub;
+    private static bool SessionRefused(byte[] r) => r.Length >= 3 && r.U(0) == 0x7F && r.U(1) == 0x10;
+
+    /// <summary>Bench way in: 10 43, key, 10 42. True = in; false = refused (try in-car); throws on anything else.</summary>
+    private static async Task<bool> BenchEntryAsync(EcuClient ecu, EngineProfile profile, int level, Action<string>? onNote, CancellationToken ct)
+    {
+        onNote?.Invoke("Entering programming mode (bench way: 10 43 / 10 42)…");
+        var r = await ecu.RequestAsync(new byte[] { 0x10, WriteSession }, 3000, ct: ct).ConfigureAwait(false);
+        if (SessionRefused(r)) return false;
+        if (!Positive(r, 0x10, WriteSession))
+            throw new FlashException($"Unexpected answer to the bench session request (10 43): {CanBytes.ToHex(r)}. Nothing was erased.");
+        onNote?.Invoke("Unlocking the ECU…");
+        await SecurityAccess.UnlockAsync(ecu, level, profile.Algorithm(level), ct).ConfigureAwait(false);
+        r = await ecu.RequestAsync(new byte[] { 0x10, KernelSession }, 3000, ct: ct).ConfigureAwait(false);
+        if (Positive(r, 0x10, KernelSession)) return true;
+        if (SessionRefused(r)) return false;
+        throw new FlashException($"Unexpected answer to the programming session request (10 42): {CanBytes.ToHex(r)}. Nothing was erased.");
+    }
+
+    /// <summary>
+    /// In-car way in (FastECU's enter_kernel_session in_car): quiet the other modules — their functional 10 03 also
+    /// moves the ECU to session 03 — key, then 10 02. If the seed request gets no answer the ECU didn't take the
+    /// broadcast 10 03, so 7E0 10 03 is sent directly. True = in; false = 10 02 refused for another reason.
+    /// </summary>
+    private static async Task<bool> InCarEntryAsync(EcuClient ecu, EngineProfile profile, int level, Action<string>? onNote, CancellationToken ct)
+    {
+        onNote?.Invoke("Bench way refused — using the in-car way. Quieting the car's other modules…");
+        await BroadcastAsync(ecu, wake: false, ct).ConfigureAwait(false);
+
+        onNote?.Invoke("Unlocking the ECU…");
+        try { await SecurityAccess.UnlockAsync(ecu, level, profile.Algorithm(level), ct).ConfigureAwait(false); }
+        catch (IsoTpException)
+        {
+            onNote?.Invoke("No answer to the seed request — asking for the extended session (10 03) directly…");
+            var s = await ecu.RequestAsync(new byte[] { 0x10, 0x03 }, 3000, ct: ct).ConfigureAwait(false);
+            if (!Positive(s, 0x10, 0x03))
+                throw new FlashException($"Unexpected answer to the extended session request (10 03): {CanBytes.ToHex(s)}. Nothing was erased.");
+            await SecurityAccess.UnlockAsync(ecu, level, profile.Algorithm(level), ct).ConfigureAwait(false);
+        }
+
+        onNote?.Invoke("Entering programming mode (in-car way: 10 02)…");
+        var r = await ecu.RequestAsync(new byte[] { 0x10, 0x02 }, 3000, ct: ct).ConfigureAwait(false);
+        if (Positive(r, 0x10, 0x02)) return true;
+        if (SessionRefused(r) && r.U(2) == 0x22)
+            throw new FlashException("The ECU refused the programming session (10 02, conditions not correct): the battery voltage is out of range, or the engine is running or the car is moving. Nothing was erased.");
+        if (SessionRefused(r)) return false;
+        throw new FlashException($"Unexpected answer to the programming session request (10 02): {CanBytes.ToHex(r)}. Nothing was erased.");
     }
 
     private static async Task<bool> RetryingAsync(int attempts, Func<Task> step, CancellationToken ct)

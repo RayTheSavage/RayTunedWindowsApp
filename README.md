@@ -89,6 +89,8 @@ stock fingerprint opens as **Unverified** and is edited in Expert Mode, like any
 ### Flashing / write
 - **WRX (2015–2021), done** and unlocked (no bench-test gate). Technique: Jengacat's FastECU SH72543/SH72544
   CAN bootloader — vendor session `0x43` → SecurityAccess (16-round Feistel seed/key) → kernel session `0x42`
+  (the bench way; if the ECU refuses it, FastECU's **in-car way**: quiet the car's other modules with the
+  dealer tool's broadcast frames, `10 03` → key → `10 02` → 900 ms, and always wake them again afterwards)
   → RequestDownload the code region → erase → per-256-byte SubaruTransferRequest (`0xB6`) of SSM4-encrypted
   blocks → transfer exit → checksum verify. Crypto verified against the bootloader's own test vectors.
   Gates enforced by `EcuFlasher`: wired cable only (never Bluetooth), valid factory checksums for a supported

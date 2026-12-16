@@ -210,8 +210,37 @@ public sealed class SimulatedEcu
     }
 
     /// <summary>SecurityAccess (0x27): odd sub = give a fixed seed; even sub = accept any key (the fake ECU doesn't check).</summary>
+    /// <summary>
+    /// In the car (as the dealer tool sees it): the bench session 10 43 is refused, the key is only answered in session
+    /// 03 (silence otherwise), and 10 02 — with the key — is the way into the kernel. Off = a bench ECU.
+    /// </summary>
+    public bool InCar { get; set; }
+
+    /// <summary>In-car ECU that ignores the functional (0x7DF) 10 03, so the flasher must send 7E0 10 03 itself.</summary>
+    public bool IgnoresFunctionalSession { get; set; }
+
+    /// <summary>Answer 10 02 with this NRC instead of entering the kernel (e.g. 0x22 = conditions not correct).</summary>
+    public int? RefuseProgrammingNrc { get; set; }
+
+    private int _session = 0x01;
+
+    /// <summary>Every single frame sent to another module or the functional id, in order (the quiet / wake broadcasts).</summary>
+    public List<(int Id, byte[] Payload)> Broadcasts { get; } = new();
+
+    /// <summary>A frame the ECU hears but doesn't answer (another module's id, or the functional 0x7DF).</summary>
+    public void Overheard(int id, byte[] payload)
+    {
+        lock (_lock)
+        {
+            Broadcasts.Add((id, payload));
+            if (id == 0x7DF && payload.Length >= 2 && payload.U(0) == 0x10 && !IgnoresFunctionalSession && !_inKernel)
+                _session = payload.U(1);
+        }
+    }
+
     private byte[] SecurityAccess(byte[] req)
     {
+        if (InCar && _session != 0x03) return Array.Empty<byte>(); // in the car, 27 is answered in session 03 only
         _securityAccessSeen++;
         if (req.Length < 2) return B(0x7F, 0x27, 0x13);
         int sub = req.U(1);
@@ -223,8 +252,17 @@ public sealed class SimulatedEcu
     /// <summary>DiagnosticSessionControl (0x10): 0x42 jumps to the onboard kernel, which is where RequestDownload is taken.</summary>
     private byte[] SessionControl(byte[] req)
     {
-        if (req.Length < 2 || req.U(1) is not (0x01 or 0x03 or 0x43 or 0x42)) return B(0x7F, 0x10, 0x12);
+        if (req.Length < 2 || req.U(1) is not (0x01 or 0x02 or 0x03 or 0x43 or 0x42)) return B(0x7F, 0x10, 0x12);
+        if (InCar && req.U(1) is 0x43 or 0x42) return B(0x7F, 0x10, 0x22);   // the bench way is refused in the car
+        if (req.U(1) == 0x02)
+        {
+            if (!InCar) return B(0x7F, 0x10, 0x12);
+            if (!_unlocked.Contains(1)) return B(0x7F, 0x10, 0x33);
+            if (RefuseProgrammingNrc is int nrc) return B(0x7F, 0x10, (byte)nrc);
+            _inKernel = true;
+        }
         if (req.U(1) == 0x42) _inKernel = true;
+        _session = req.U(1);
         if (req.U(1) == 0x01)
         {
             // Back to the default session: the ECU relocks, forgets dynamic identifiers and stops streaming.
