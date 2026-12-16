@@ -127,6 +127,38 @@ if (!File.Exists(frsRom)) frsRom = Directory.Exists(frsRoms) ? Directory.GetFile
 if (File.Exists(frsRom) && Directory.Exists(frsEf)) RoundTrip(frsRom, frsEf, "fuel");
 else Console.WriteLine("SKIP  FR-S round trip (files not found)");
 
+// ---- H4 NA (FR-S / BRZ / 86) definitions: the RomRaider platform file the in-app updater downloads splits
+// into per-cal defs that match a real BRZ ROM and open its tables. Exercises the whole def pipeline offline. ----
+{
+    string h4naRR = @"C:\Users\Raymond\Desktop\GitHub Source Files\subaru-h4na-defs-0.1.5-beta\definitions\romraider\H4NA_BRZ_SH72531_RomRaider.xml";
+    var brzBin = File.Exists(frsRom) ? frsRom : Path.Combine(frsRoms, "ZA1JD00C.bin");
+    if (File.Exists(h4naRR) && File.Exists(brzBin))
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), "raytuned-h4na-split");
+        try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch { }
+        using (var fs = File.OpenRead(h4naRR))
+        {
+            int n = DefinitionsDownloader.SplitStreamAsync(fs, tmp).GetAwaiter().GetResult();
+            Check(n > 1, $"H4 NA RomRaider file splits into per-cal defs ({n})");
+        }
+        var lib = new DefinitionLibrary();
+        lib.Folders.Add(tmp);
+        lib.Refresh();
+        var brzRom = File.ReadAllBytes(brzBin);
+        var match = lib.MatchesFor(brzRom).FirstOrDefault();
+        Check(match != null, $"downloaded H4 NA def matches a real BRZ ROM ({Path.GetFileName(brzBin)} -> {match?.SourceFile})");
+        if (match != null)
+        {
+            var def = lib.Resolve(match);
+            var doc = new TuneDocument(brzBin, brzRom, def);
+            int opened = def.Tables.Count(t => !doc.IsSwitch(t) && doc.Table(t.Name) != null);
+            Check(opened > 100, $"BRZ opens its tables from the split H4 NA def ({opened})");
+        }
+        try { Directory.Delete(tmp, true); } catch { }
+    }
+    else Console.WriteLine("SKIP  H4 NA RomRaider split test (source file or BRZ ROM not found)");
+}
+
 // ---- BitwiseSwitch (on/off calibration switches like "EGR Enable") ----
 {
     // Two switches sharing one byte, as the FA20DIT defs do (EGR Enable is bit 5 of a byte it shares).
@@ -359,6 +391,26 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
         Check(SubUdsDef.ForEcu(defs, "FFFFFFFFFF").Count == 0, "an unknown ECU id matches no SUBUDS params (no bad guess)");
     }
     else Console.WriteLine("SKIP  DIT_Logger_SUBUDS.xml not found");
+
+    // H4 NA (FR-S / BRZ / 86) SUBUDS logging: the H4NA logger is embedded and merged with the DIT one. Its
+    // params are 4-byte IEEE-754 floats keyed by ECU id, so a BRZ ECU resolves H4 NA addresses and a WRX ECU
+    // still resolves its own — no cross-contamination from the merge.
+    {
+        var embedded = SubUdsDef.LoadEmbedded();
+        Check(embedded.Count > 100, $"embedded SUBUDS defs merge DIT + H4 NA ({embedded.Count})");
+
+        var brz = SubUdsDef.ForEcu(embedded, "86E4307007"); // an FR-S/BRZ/86 ECU id listed in H4NA_Logger_SUBUDS.xml
+        Check(brz.Count > 10, $"H4 NA ECU resolves SUBUDS params ({brz.Count})");
+        var rpm = brz.FirstOrDefault(p => p.Id == "subuds_P8"); // Engine Speed, expr "x", storagetype float
+        Check(rpm != null && (rpm.Source as ParamSource.SubUds) is { Length: 4 }, "H4 NA Engine Speed is a 4-byte float param");
+        // 3000.0f big-endian in RAM = 45 3B 80 00; expr "x" → 3000 rpm. Proves float reassembly + endianness.
+        Check(rpm != null && Math.Abs(rpm.Decode(new byte[] { 0x45, 0x3B, 0x80, 0x00 }) - 3000) < 1e-3,
+            "H4 NA float RAM decodes big-endian IEEE-754 (3000 rpm)");
+
+        var wrx = SubUdsDef.ForEcu(embedded, "CD29B07207");
+        Check(wrx.Any(p => p.Name.Contains("Feedback Knock")), "merged set still resolves WRX DIT params for a WRX ECU id");
+        Check(SubUdsDef.ForEcu(embedded, "FFFFFFFFFF").Count == 0, "an unknown ECU id matches nothing in the merged set");
+    }
 
     // End to end: poll FBKC/FLKC/engine-speed over SUBUDS and a generic DID over Mode22, on the simulator.
     var sim = new EcuSession(new SimulatedTransport(new SimulatedEcu()));

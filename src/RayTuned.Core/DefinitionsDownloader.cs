@@ -7,22 +7,42 @@ using System.Xml.Linq;
 namespace RayTuned.Core;
 
 /// <summary>
-/// Fetches the current WRX RomRaider definitions straight from Jengacat's subaru-dit-defs project on GitHub,
-/// so an update needs nothing but the app. This is the only thing in RayTuned that goes online: it reads
-/// public files from this one repo and sends nothing about the car or the computer anywhere.
+/// Fetches the current RomRaider definitions straight from Jengacat's projects on GitHub, so an update needs
+/// nothing but the app: the turbo WRX from subaru-dit-defs, and the naturally-aspirated FR-S / BRZ / 86 from
+/// subaru-h4na-defs. This is the only thing in RayTuned that goes online: it reads public files from these two
+/// repos and sends nothing about the car or the computer anywhere.
 ///
 /// Unlike EcuFlash's one-file-per-calibration layout, each RomRaider platform file holds a whole platform's
-/// worth of calibrations in one &lt;roms&gt; document (50+ MB) — a shared "_BASE" entry plus every calibration,
-/// each naming its base with &lt;rom base="..."&gt;. <see cref="DownloadAndSplitAsync"/> streams that straight into
-/// one-&lt;rom&gt;-per-file pieces, never holding more than one calibration in memory. The desktop's
+/// worth of calibrations in one &lt;roms&gt; document (up to tens of MB) — a shared "_BASE" entry plus every
+/// calibration, each naming its base with &lt;rom base="..."&gt;. <see cref="DownloadAndSplitAsync"/> streams that
+/// straight into one-&lt;rom&gt;-per-file pieces, never holding more than one calibration in memory. The desktop's
 /// <see cref="DefinitionReader"/> already resolves a rom's base across the whole folder (the same include-merge
 /// EcuFlash uses), so the split files work together exactly like EcuFlash's shared-base layout.
 /// </summary>
 public static class DefinitionsDownloader
 {
-    private const string ApiUrl =
-        "https://api.github.com/repos/Jengacat/subaru-dit-defs/contents/definitions/romraider";
     private const string UserAgent = "RayTuned-desktop";
+
+    /// <summary>One upstream repo folder to pull RomRaider platform files from, and which of its files to keep.</summary>
+    private sealed record Source(string Label, string ApiUrl, Func<string, bool> Keep);
+
+    private static readonly Source[] Sources =
+    {
+        // Turbo WRX: FA20DIT (2015–2021), FA24DIT (2022+) and the FA20_Early/FA24_Early variant files. The non-WRX
+        // FB16DIT file and the separate Checksum files are skipped — the same WRX-only scope as the rest of RayTuned.
+        new("WRX", "https://api.github.com/repos/Jengacat/subaru-dit-defs/contents/definitions/romraider",
+            name => IsRomRaider(name) &&
+                    (name.StartsWith("FA20", StringComparison.OrdinalIgnoreCase) ||
+                     name.StartsWith("FA24", StringComparison.OrdinalIgnoreCase))),
+        // Naturally-aspirated FR-S / BRZ / 86: the BRZ/86-targeted files (H4NA_BRZ_SH72531 = the 1.25 MB Denso cars
+        // RayTuned supports, plus the newer GR86). The large all-market platform files are left out.
+        new("FR-S / BRZ / 86", "https://api.github.com/repos/Jengacat/subaru-h4na-defs/contents/definitions/romraider",
+            name => IsRomRaider(name) && name.StartsWith("H4NA_BRZ_", StringComparison.OrdinalIgnoreCase)),
+    };
+
+    private static bool IsRomRaider(string name) =>
+        name.EndsWith("RomRaider.xml", StringComparison.OrdinalIgnoreCase) &&
+        !name.Contains("Checksum", StringComparison.OrdinalIgnoreCase);
 
     public sealed record RemoteFile(string Name, string DownloadUrl);
 
@@ -39,14 +59,19 @@ public static class DefinitionsDownloader
         return c;
     }
 
-    /// <summary>
-    /// The current WRX platform definition files: FA20DIT (2015–2021), FA24DIT (2022+), and the FA20_Early /
-    /// FA24_Early variant files (early-MY WRX calibrations that live in their own platform file). WRX only —
-    /// the non-WRX FB16DIT file and the separate Checksum files are skipped. Throws on a network problem.
-    /// </summary>
+    /// <summary>The platform definition files to download across every source (WRX + FR-S/BRZ/86), already filtered
+    /// to RayTuned's scope. Throws on a network problem.</summary>
     public static async Task<IReadOnlyList<RemoteFile>> ListLatestAsync(HttpClient client, CancellationToken ct = default)
     {
-        using var resp = await client.GetAsync(ApiUrl, ct).ConfigureAwait(false);
+        var all = new List<RemoteFile>();
+        foreach (var src in Sources)
+            all.AddRange(await ListSourceAsync(client, src, ct).ConfigureAwait(false));
+        return all;
+    }
+
+    private static async Task<IReadOnlyList<RemoteFile>> ListSourceAsync(HttpClient client, Source src, CancellationToken ct)
+    {
+        using var resp = await client.GetAsync(src.ApiUrl, ct).ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
         await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
         using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: ct).ConfigureAwait(false);
@@ -57,13 +82,7 @@ public static class DefinitionsDownloader
             if (o.TryGetProperty("type", out var t) && t.GetString() != "file") continue;
             var name = o.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "";
             var url = o.TryGetProperty("download_url", out var d) ? d.GetString() : null;
-            if (string.IsNullOrEmpty(url)) continue;
-            if (!name.EndsWith("RomRaider.xml", StringComparison.OrdinalIgnoreCase)) continue;
-            if (name.Contains("Checksum", StringComparison.OrdinalIgnoreCase)) continue;
-            // FA20*/FA24* catches FA20DIT_, FA24DIT_ and the FA20_Early_/FA24_Early_ variant files; the non-WRX
-            // FB16DIT_ file (and anything else) is left out, same WRX-only scope as the rest of RayTuned.
-            if (!(name.StartsWith("FA20", StringComparison.OrdinalIgnoreCase) ||
-                  name.StartsWith("FA24", StringComparison.OrdinalIgnoreCase))) continue;
+            if (string.IsNullOrEmpty(url) || !src.Keep(name)) continue;
             files.Add(new RemoteFile(name, url));
         }
         return files;
@@ -83,7 +102,18 @@ public static class DefinitionsDownloader
             .ConfigureAwait(false);
         resp.EnsureSuccessStatusCode();
         await using var stream = await resp.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+        return await SplitStreamAsync(stream, targetDir, ct).ConfigureAwait(false);
+    }
 
+    /// <summary>
+    /// Splits one RomRaider platform &lt;roms&gt; document (from any stream — the network, or a file) into
+    /// one-&lt;rom&gt;-per-file pieces written into <paramref name="targetDir"/>, streaming so no more than one
+    /// calibration's XML is ever in memory. Returns how many files were written. Decoupled from the network so
+    /// the same split used for the WRX and H4 NA downloads can be exercised offline.
+    /// </summary>
+    public static async Task<int> SplitStreamAsync(Stream stream, string targetDir, CancellationToken ct = default)
+    {
+        System.IO.Directory.CreateDirectory(targetDir);
         var settings = new XmlReaderSettings
         {
             DtdProcessing = DtdProcessing.Prohibit,
@@ -131,10 +161,10 @@ public static class DefinitionsDownloader
         targetDir ??= DefaultTargetDir;
         using var client = NewClient();
 
-        onStep?.Invoke("Checking Jengacat's repo…");
+        onStep?.Invoke("Checking Jengacat's repos…");
         var files = await ListLatestAsync(client, ct).ConfigureAwait(false);
         if (files.Count == 0)
-            return new Result(0, 0, new[] { "No WRX RomRaider files were found in the repo." });
+            return new Result(0, 0, new[] { "No RomRaider definition files were found upstream." });
 
         System.IO.Directory.CreateDirectory(targetDir);
         int totalCals = 0, platforms = 0;

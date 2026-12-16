@@ -71,7 +71,7 @@
           <StackPanel>
             <TextBlock Text="Definitions" Style="{StaticResource H2}"/>
             <TextBlock TextWrapping="Wrap" Style="{StaticResource MutedText}" Margin="0,6,0,10"
-                       Text="A definition tells RayTuned where each table is in the ROM. Download the latest WRX definitions (2015–2026, FA20DIT + FA24DIT) straight from Jengacat's subaru-dit-defs, or add your own folders (EcuFlash or RomRaider .xml). RayTuned picks the right one when you open a ROM. None are built in."/>
+                       Text="A definition tells RayTuned where each table is in the ROM. Download the latest definitions straight from Jengacat — WRX (2015–2026, FA20DIT + FA24DIT) and FR-S / BRZ / 86 (FA20 H4 NA) — or add your own folders (EcuFlash or RomRaider .xml). RayTuned picks the right one when you open a ROM. None are built in."/>
             <ItemsControl x:Name="Folders">
               <ItemsControl.ItemTemplate>
                 <DataTemplate>

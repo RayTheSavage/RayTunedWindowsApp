@@ -11,6 +11,7 @@
   <ItemGroup>
     <EmbeddedResource Include="Data\stock_roms.csv" LogicalName="stock_roms.csv" />
     <EmbeddedResource Include="Resources\DIT_Logger_SUBUDS.xml" LogicalName="DIT_Logger_SUBUDS.xml" />
+    <EmbeddedResource Include="Resources\H4NA_Logger_SUBUDS.xml" LogicalName="H4NA_Logger_SUBUDS.xml" />
   </ItemGroup>
 
 </Project>
