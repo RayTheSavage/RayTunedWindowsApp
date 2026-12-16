@@ -18,6 +18,13 @@ public static class DensoSh72531Flasher
     /// <summary>The full FA20D Denso image: 1.25 MB.</summary>
     public const int RomSize = 0x140000;
 
+    /// <summary>
+    /// True for the 8-character Denso calibration id of an FR-S / BRZ / 86 FA20 (SH72531) — e.g. "ZA1JD00C";
+    /// WRX FA20DIT cals are "LF…"/"LV…". These read and flash over the on-board kernel, not over plain SSM.
+    /// </summary>
+    public static bool IsFa20Sh72531(string? calId) =>
+        calId is { Length: 8 } && calId.StartsWith("ZA1", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>First writable/readable address. The boot area 0x0000–0x8000 is never read or written.</summary>
     public const int CodeStart = 0x8000;
 
@@ -122,6 +129,18 @@ public static class DensoSh72531Flasher
         Array.Fill(rom, (byte)0xFF);
         Array.Copy(plain, 0, rom, CodeStart, Math.Min(plain.Length, WindowLength));
         return rom;
+    }
+
+    /// <summary>A backup over the on-board kernel: reads the ROM twice and only returns it if both reads match.</summary>
+    public static async Task<RomBackup> BackupAsync(
+        EcuClient ecu, Action<string>? onNote = null, Action<string, double>? onProgress = null, CancellationToken ct = default)
+    {
+        onNote?.Invoke("Reading the ROM over the on-board kernel…");
+        var first = await ReadRomAsync(ecu, onNote, p => onProgress?.Invoke("Reading ROM", p), ct).ConfigureAwait(false);
+        var second = await ReadRomAsync(ecu, onNote, p => onProgress?.Invoke("Reading again to check", p), ct).ConfigureAwait(false);
+        if (!first.AsSpan().SequenceEqual(second))
+            throw new RomReadException("The two reads don't match. Check the cable and try again.");
+        return new RomBackup(first, null);
     }
 
     /// <summary>

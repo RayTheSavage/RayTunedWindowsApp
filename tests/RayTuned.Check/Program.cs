@@ -1232,6 +1232,13 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
     Check(DensoSh72531.SeedKey(seed).AsSpan().SequenceEqual(key), "SH72531 seed→key is deterministic");
     Check(!key.AsSpan().SequenceEqual(seed), "SH72531 seed→key is not the identity");
     Check(!DensoSh72531.SeedKey(new byte[] { 0x12, 0x34, 0x56, 0x79 }).AsSpan().SequenceEqual(key), "SH72531 seed→key depends on every seed byte");
+
+    // Routing: a BRZ cal id is recognised as SH72531 and has no WRX engine profile, so a backup takes the
+    // on-board-kernel read, not the WRX UDS read or plain SSM.
+    Check(DensoSh72531Flasher.IsFa20Sh72531("ZA1JD00C"), "SH72531 detector recognises a BRZ/86 cal id");
+    Check(!DensoSh72531Flasher.IsFa20Sh72531("LF9G002T"), "SH72531 detector ignores a WRX cal id");
+    Check(!DensoSh72531Flasher.IsFa20Sh72531(null), "SH72531 detector handles a missing cal id");
+    Check(EngineProfile.ForCalId("ZA1JD00C") == null, "a BRZ cal id has no WRX engine profile, so a backup routes to the OBK read");
 }
 
 // ---- SH72531 write guardrails: every refusal here happens before any ECU command is sent ----
