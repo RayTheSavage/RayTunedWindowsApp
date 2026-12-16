@@ -172,7 +172,18 @@ public partial class FlashView : UserControl
 
     private void UpdateChecklist()
     {
-        BtnRestore.IsEnabled = _backup != null && !_flashing && _session != null;
+        // FR-S / BRZ / 86 (FA20 Denso SH72531): reading a backup is wired, but writing isn't — the flash path
+        // is still being verified on the bench. Keep the write controls off so nothing can start a write.
+        bool denso = DensoSh72531Flasher.IsFa20Sh72531(_info?.CalId);
+        BtnRestore.IsEnabled = _backup != null && !_flashing && _session != null && !denso;
+        if (denso)
+        {
+            BtnFlash.IsEnabled = false;
+            TxtChecklist.Text = _backup != null
+                ? "FR-S / BRZ / 86: stock backup read. Writing this ECU isn't enabled yet, so there's nothing to flash here."
+                : "FR-S / BRZ / 86: you can read a stock backup (step 1). Writing this ECU isn't enabled yet.";
+            return;
+        }
         if (_session is not { } session) { TxtChecklist.Text = "Not connected — connect your car from the top bar."; BtnFlash.IsEnabled = false; return; }
         if (_writeBytes == null) { TxtChecklist.Text = "Choose a tune to write (step 2)."; BtnFlash.IsEnabled = false; return; }
 

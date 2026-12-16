@@ -71,14 +71,17 @@ public sealed class EcuSession
 
     /// <summary>
     /// Reads and backs up the ROM (twice, compared). A 2015–2021 WRX is read over UDS after a SecurityAccess
-    /// unlock — Jengacat's FastECU technique, the one that works on this ECU; other cars (FR-S / BRZ / 86)
-    /// fall back to the plain SSM read.
+    /// unlock — Jengacat's FastECU technique, the one that works on this ECU. An FR-S / BRZ / 86 (FA20 Denso
+    /// SH72531) is read over its on-board kernel, the way FastECU reads it. Any other Subaru falls back to the
+    /// plain SSM read.
     /// </summary>
     public Task<RomBackup> BackupRomAsync(Action<string>? onNote = null, Action<string, double>? onProgress = null, CancellationToken ct = default)
     {
         var profile = EngineProfile.ForCalId(Info?.CalId);
         if (profile != null)
             return RomReader.BackupViaUdsAsync(Ecu, profile, WrxRomSize(), onNote: onNote, onProgress: onProgress, ct: ct);
+        if (DensoSh72531Flasher.IsFa20Sh72531(Info?.CalId))
+            return DensoSh72531Flasher.BackupAsync(Ecu, onNote, onProgress, ct);
         return RomReader.BackupAsync(Ecu, onNote, onProgress, ct);
     }
 

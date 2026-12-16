@@ -165,6 +165,23 @@ public static class DefinitionReader
     private static double? Dbl(string? s) =>
         s != null && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : null;
 
+    /// <summary>A RomRaider internalidstring is either the literal ASCII to find at the ID address (WRX DIT defs),
+    /// or a "0x…"-prefixed hex of the ID bytes (H4 NA FR-S/BRZ/86 defs, e.g. 0x5A41314A44303043 = "ZA1JD00C").
+    /// Decode the hex form into the byte-per-char string <see cref="RomId.MatchesRom"/> compares; leave anything
+    /// that isn't clean hex untouched.</summary>
+    private static string? NormalizeIdString(string? s)
+    {
+        if (string.IsNullOrEmpty(s)) return s;
+        var t = s.Trim();
+        if (!t.StartsWith("0x", StringComparison.OrdinalIgnoreCase)) return s;
+        var hex = t[2..];
+        if (hex.Length == 0 || hex.Length % 2 != 0 || !hex.All(Uri.IsHexDigit)) return s;
+        var sb = new StringBuilder(hex.Length / 2);
+        for (int i = 0; i < hex.Length; i += 2)
+            sb.Append((char)Convert.ToInt32(hex.Substring(i, 2), 16));
+        return sb.ToString();
+    }
+
     private static RomId ReadRomId(XElement romIdEl)
     {
         var xmlId = Child(romIdEl, "xmlid") ?? throw new FormatException("Missing <xmlid>");
@@ -172,7 +189,7 @@ public static class DefinitionReader
         {
             XmlId = xmlId,
             InternalIdAddress = HexInt(Child(romIdEl, "internalidaddress")),
-            InternalIdString = Child(romIdEl, "internalidstring"),
+            InternalIdString = NormalizeIdString(Child(romIdEl, "internalidstring")),
             Year = Child(romIdEl, "year"),
             Market = Child(romIdEl, "market"),
             Make = Child(romIdEl, "make"),

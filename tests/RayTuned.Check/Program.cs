@@ -127,6 +127,38 @@ if (!File.Exists(frsRom)) frsRom = Directory.Exists(frsRoms) ? Directory.GetFile
 if (File.Exists(frsRom) && Directory.Exists(frsEf)) RoundTrip(frsRom, frsEf, "fuel");
 else Console.WriteLine("SKIP  FR-S round trip (files not found)");
 
+// ---- H4 NA (FR-S / BRZ / 86) definitions: the RomRaider platform file the in-app updater downloads splits
+// into per-cal defs that match a real BRZ ROM and open its tables. Exercises the whole def pipeline offline. ----
+{
+    string h4naRR = @"C:\Users\Raymond\Desktop\GitHub Source Files\subaru-h4na-defs-0.1.5-beta\definitions\romraider\H4NA_BRZ_SH72531_RomRaider.xml";
+    var brzBin = File.Exists(frsRom) ? frsRom : Path.Combine(frsRoms, "ZA1JD00C.bin");
+    if (File.Exists(h4naRR) && File.Exists(brzBin))
+    {
+        var tmp = Path.Combine(Path.GetTempPath(), "raytuned-h4na-split");
+        try { if (Directory.Exists(tmp)) Directory.Delete(tmp, true); } catch { }
+        using (var fs = File.OpenRead(h4naRR))
+        {
+            int n = DefinitionsDownloader.SplitStreamAsync(fs, tmp).GetAwaiter().GetResult();
+            Check(n > 1, $"H4 NA RomRaider file splits into per-cal defs ({n})");
+        }
+        var lib = new DefinitionLibrary();
+        lib.Folders.Add(tmp);
+        lib.Refresh();
+        var brzRom = File.ReadAllBytes(brzBin);
+        var match = lib.MatchesFor(brzRom).FirstOrDefault();
+        Check(match != null, $"downloaded H4 NA def matches a real BRZ ROM ({Path.GetFileName(brzBin)} -> {match?.SourceFile})");
+        if (match != null)
+        {
+            var def = lib.Resolve(match);
+            var doc = new TuneDocument(brzBin, brzRom, def);
+            int opened = def.Tables.Count(t => !doc.IsSwitch(t) && doc.Table(t.Name) != null);
+            Check(opened > 100, $"BRZ opens its tables from the split H4 NA def ({opened})");
+        }
+        try { Directory.Delete(tmp, true); } catch { }
+    }
+    else Console.WriteLine("SKIP  H4 NA RomRaider split test (source file or BRZ ROM not found)");
+}
+
 // ---- BitwiseSwitch (on/off calibration switches like "EGR Enable") ----
 {
     // Two switches sharing one byte, as the FA20DIT defs do (EGR Enable is bit 5 of a byte it shares).
@@ -359,6 +391,26 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
         Check(SubUdsDef.ForEcu(defs, "FFFFFFFFFF").Count == 0, "an unknown ECU id matches no SUBUDS params (no bad guess)");
     }
     else Console.WriteLine("SKIP  DIT_Logger_SUBUDS.xml not found");
+
+    // H4 NA (FR-S / BRZ / 86) SUBUDS logging: the H4NA logger is embedded and merged with the DIT one. Its
+    // params are 4-byte IEEE-754 floats keyed by ECU id, so a BRZ ECU resolves H4 NA addresses and a WRX ECU
+    // still resolves its own — no cross-contamination from the merge.
+    {
+        var embedded = SubUdsDef.LoadEmbedded();
+        Check(embedded.Count > 100, $"embedded SUBUDS defs merge DIT + H4 NA ({embedded.Count})");
+
+        var brz = SubUdsDef.ForEcu(embedded, "86E4307007"); // an FR-S/BRZ/86 ECU id listed in H4NA_Logger_SUBUDS.xml
+        Check(brz.Count > 10, $"H4 NA ECU resolves SUBUDS params ({brz.Count})");
+        var rpm = brz.FirstOrDefault(p => p.Id == "subuds_P8"); // Engine Speed, expr "x", storagetype float
+        Check(rpm != null && (rpm.Source as ParamSource.SubUds) is { Length: 4 }, "H4 NA Engine Speed is a 4-byte float param");
+        // 3000.0f big-endian in RAM = 45 3B 80 00; expr "x" → 3000 rpm. Proves float reassembly + endianness.
+        Check(rpm != null && Math.Abs(rpm.Decode(new byte[] { 0x45, 0x3B, 0x80, 0x00 }) - 3000) < 1e-3,
+            "H4 NA float RAM decodes big-endian IEEE-754 (3000 rpm)");
+
+        var wrx = SubUdsDef.ForEcu(embedded, "CD29B07207");
+        Check(wrx.Any(p => p.Name.Contains("Feedback Knock")), "merged set still resolves WRX DIT params for a WRX ECU id");
+        Check(SubUdsDef.ForEcu(embedded, "FFFFFFFFFF").Count == 0, "an unknown ECU id matches nothing in the merged set");
+    }
 
     // End to end: poll FBKC/FLKC/engine-speed over SUBUDS and a generic DID over Mode22, on the simulator.
     var sim = new EcuSession(new SimulatedTransport(new SimulatedEcu()));
@@ -979,6 +1031,42 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
     var kClean = new List<string> { "Time (msec),Engine Speed (rpm),Engine Load (g/rev),Feedback Knock Correction (deg),Fine Knock Learning (deg)" };
     for (int i = 0; i < 4; i++) kClean.Add($"{i * 100},3000,1.0,0,0");
     Check(KnockTimingAdvisor.Suggest(table, rom, LoggedData.Parse(kClean), tCur).Count == 0, "knock timing: nothing to do when no timing was pulled");
+
+    // OverlayTuner: the single auto-tune entry point the on-table overlay uses. A fuel map routes to the
+    // cell-by-cell fuel tuner (same answer); a 1-D MAF-voltage curve routes to the MAF tuner.
+    Check(!OverlayTuner.IsMafVoltageTable(table), "overlay tuner: a fuel map is not treated as a MAF curve");
+    var routedFuel = OverlayTuner.Suggest(table, rom, fLog, current).FirstOrDefault(c => c.Row == 1 && c.Col == 1);
+    Check(routedFuel != null && Math.Abs(routedFuel.Suggested - 110) < 0.5, "overlay tuner: routes a fuel map through the fuel tuner");
+
+    var mafDef = new ResolvedDefinition
+    {
+        RomId = new RomId { XmlId = "M" },
+        Scalings = new()
+        {
+            ["gps"] = new Scaling { Name = "gps", ToExpr = "x", FromExpr = "x", StorageType = "uint8", Units = "g/s" },
+            ["volt"] = new Scaling { Name = "volt", ToExpr = "x*0.02", FromExpr = "x/0.02", StorageType = "uint8", Units = "V" },
+        },
+        Tables = new()
+        {
+            new TableDef
+            {
+                Name = "Mass Airflow Sensor Scaling", Type = "2D", Address = 8, Scaling = "gps", SizeY = 4,
+                Axes = new() { new TableDef { Name = "MAF Sensor Voltage", Type = "Y Axis", Address = 0, Elements = 4, Scaling = "volt" } },
+            },
+        },
+        MissingIncludes = new(),
+    };
+    var mrom = new byte[32];
+    mrom[0] = 50; mrom[1] = 100; mrom[2] = 150; mrom[3] = 200;   // voltage axis -> 1,2,3,4 V
+    for (int i = 8; i < 12; i++) mrom[i] = 100;                   // g/s values
+    var mtable = RomTable.Open(mafDef, "Mass Airflow Sensor Scaling");
+    Check(mtable.Rows == 4 && mtable.Cols == 1, "overlay tuner: MAF scaling opens as a 1-D curve");
+    Check(OverlayTuner.IsMafVoltageTable(mtable), "overlay tuner: a 1-D MAF voltage curve is detected");
+    var mafLog = new List<string> { "Time (msec),MAF Sensor Voltage (V),Air/Fuel Ratio (AFR),Commanded AFR (AFR)" };
+    for (int i = 0; i < 12; i++) mafLog.Add($"{i * 100},2.0,12.1,11.0");   // at 2 V, running +10% lean
+    var mafRouted = OverlayTuner.Suggest(mtable, mrom, LoggedData.Parse(mafLog), mtable.Codec.Read(mrom));
+    Check(mafRouted.Count == 4 && mafRouted.All(c => c.Col == 0), "overlay tuner: a MAF curve yields one suggestion per breakpoint");
+    Check(mafRouted.Any(c => c.Changed && c.Suggested > c.Current), "overlay tuner: the MAF breakpoint seeing lean data is raised");
 }
 
 // ---- Intelligent log analyzer: surface knock, lean, trims, boost; stay quiet on a clean log ----
@@ -1115,6 +1203,74 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
             "recorder: the meta marks the wideband column as an external source");
     }
     finally { try { Directory.Delete(dir, true); } catch { } }
+}
+
+// ---- FR-S / BRZ / 86 Denso SH72531 bootloader cryptography (ported from FastECU) ----
+{
+    // The payload cipher is a Feistel network; decrypt reverses the encrypt round keys, so a round trip
+    // over any whole number of 4-byte words returns the original bytes. This guards the port's inner loop.
+    var rnd = new Random(0x72531);
+    var plain = new byte[0x400];
+    rnd.NextBytes(plain);
+    var enc = DensoSh72531.EncryptPayload(plain);
+    var dec = DensoSh72531.DecryptPayload(enc);
+    Check(enc.Length == plain.Length && dec.AsSpan().SequenceEqual(plain), "SH72531 payload cipher round-trips (decrypt∘encrypt = identity)");
+    Check(!enc.AsSpan().SequenceEqual(plain), "SH72531 payload cipher actually scrambles the data");
+
+    // A word of zeroes is not left as zeroes, and the transform is deterministic.
+    var z = DensoSh72531.EncryptPayload(new byte[4]);
+    Check(z.Length == 4 && !(z[0] == 0 && z[1] == 0 && z[2] == 0 && z[3] == 0), "SH72531 cipher maps 0x00000000 to non-zero");
+    Check(DensoSh72531.EncryptPayload(new byte[4]).AsSpan().SequenceEqual(z), "SH72531 cipher is deterministic");
+
+    // Trailing bytes that don't fill a 4-byte word are dropped, exactly as FastECU's len &= ~3 does.
+    Check(DensoSh72531.EncryptPayload(new byte[6]).Length == 4, "SH72531 cipher drops a partial trailing word");
+
+    // SecurityAccess key: 4 bytes in, 4 bytes out, deterministic, and not a pass-through of the seed.
+    var seed = new byte[] { 0x12, 0x34, 0x56, 0x78 };
+    var key = DensoSh72531.SeedKey(seed);
+    Check(key.Length == 4, "SH72531 seed→key returns 4 bytes");
+    Check(DensoSh72531.SeedKey(seed).AsSpan().SequenceEqual(key), "SH72531 seed→key is deterministic");
+    Check(!key.AsSpan().SequenceEqual(seed), "SH72531 seed→key is not the identity");
+    Check(!DensoSh72531.SeedKey(new byte[] { 0x12, 0x34, 0x56, 0x79 }).AsSpan().SequenceEqual(key), "SH72531 seed→key depends on every seed byte");
+
+    // Routing: a BRZ cal id is recognised as SH72531 and has no WRX engine profile, so a backup takes the
+    // on-board-kernel read, not the WRX UDS read or plain SSM.
+    Check(DensoSh72531Flasher.IsFa20Sh72531("ZA1JD00C"), "SH72531 detector recognises a BRZ/86 cal id");
+    Check(!DensoSh72531Flasher.IsFa20Sh72531("LF9G002T"), "SH72531 detector ignores a WRX cal id");
+    Check(!DensoSh72531Flasher.IsFa20Sh72531(null), "SH72531 detector handles a missing cal id");
+    Check(EngineProfile.ForCalId("ZA1JD00C") == null, "a BRZ cal id has no WRX engine profile, so a backup routes to the OBK read");
+}
+
+// ---- SH72531 write guardrails: every refusal here happens before any ECU command is sent ----
+{
+    var ecu = new EcuClient(new CanLink(new SimulatedTransport(new SimulatedEcu())));
+
+    try { DensoSh72531Flasher.WriteRomAsync(ecu, new byte[0x100000]).GetAwaiter().GetResult(); Check(false, "SH72531 write refuses a wrong-size image"); }
+    catch (FlashException) { Check(true, "SH72531 write refuses a wrong-size image"); }
+
+    var brzBin = @"C:\Users\Raymond\Documents\GT86 Files\brz-frs-stock-roms\roms\ZA1JD00C.bin";
+    if (File.Exists(brzBin))
+    {
+        var stock = File.ReadAllBytes(brzBin);
+        if (stock.Length == DensoSh72531Flasher.RomSize)
+        {
+            var dbw = new SubaruDbwChecksum(0x13F500, 0x13F5E8);
+            Check(dbw.IsValid(stock), "stock BRZ ROM has a valid subarudbw checksum");
+
+            var bad = (byte[])stock.Clone();
+            bad[0x9000] ^= 0xFF;
+            if (!dbw.IsValid(bad))
+            {
+                try { DensoSh72531Flasher.WriteRomAsync(ecu, bad).GetAwaiter().GetResult(); Check(false, "SH72531 write refuses a bad-checksum image"); }
+                catch (FlashException e) { Check(e.Message.Contains("checksum", StringComparison.OrdinalIgnoreCase), "SH72531 write refuses an image whose checksum isn't valid"); }
+            }
+
+            var bt = new EcuClient(new CanLink(new SimulatedTransport(new SimulatedEcu(() => stock)), wired: false));
+            try { DensoSh72531Flasher.WriteRomAsync(bt, stock).GetAwaiter().GetResult(); Check(false, "SH72531 write refuses a non-cable link"); }
+            catch (FlashException e) { Check(e.Message.Contains("cable", StringComparison.OrdinalIgnoreCase), "SH72531 write refuses a non-cable (e.g. Bluetooth) link"); }
+        }
+    }
+    else Console.WriteLine("SKIP  SH72531 checksum/link guardrail test (BRZ ROM not found)");
 }
 
 Console.WriteLine($"\n{pass} passed, {fail} failed");

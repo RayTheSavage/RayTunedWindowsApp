@@ -1,97 +1,125 @@
 # RayTuned for Windows
 
-A desktop tuning program for Subarus, written fresh in C# (.NET 8, WPF). 
-## Stages
-1. **Tune editor**: done.
-   - Open a ROM, and the matching definition is picked from your folders (EcuFlash or RomRaider).
-   - Edit tables (grid, 3D graph, line chart) and switches.
-   - Tools: set / add / % / nudge / interpolate / smooth / copy-paste / back to stock, with undo and redo.
-   - Save a tune with checksums fixed — the factory ROM plus your changes, with no RayTuned marking of any kind
-     written into the file (so a saved tune, and the ROM flashed from it, stays fully open with nothing to identify
-     it). Keep your stock backup to return to factory; reopening a saved tune edits it in expert mode.
-   - Rebuild the factory ROM from an older signed RayTune (tunes made before signing was removed).
-   - ROMs: 2015–2018 WRX (2 MB), 2019–2021 WRX (2.5 MB) and FR-S / BRZ / 86 (1.25 MB). A ROM RayTuned
-     doesn't have a stock fingerprint for (all 2.5 MB ones, for now) opens as "Unverified" and is edited in
-     Expert Mode, like any unrecognised ROM.
-2. **Connect and ROM backup**: done (read-only).
-   - Adapters: Tactrix OpenPort 2.0 (J2534, auto-found in the Windows registry) and the OBDX Pro VX over its
-     USB cable, driven in native **DVI** binary mode for fast logging (~25 Hz vs ~16 in ELM; found by its
-     STM32 CDC port, VID 0x0483/PID 0x5740). Both hand over raw CAN; RayTuned does ISO-TP, SSM and OBD-II
-     itself. (A simulator lives in Core for the test suite only, not in the app.)
-   - Connect reads supported PIDs, VIN (→ 2015–2026 WRX detection), SSM ROM ID, cal ID and voltage.
-   - Back up the ROM, read twice and compared, saved as a .bin. Nothing is written. A 2015–2021 WRX is read
-     Jengacat's FastECU way — extended session, SecurityAccess unlock, UDS `0x23` ReadMemoryByAddress in
-     1024-byte blocks (the path that works on this ECU); FR-S / BRZ / 86 fall back to plain SSM block reads.
-3. **Live data and logging**: done.
-   - Over the Tactrix cable (read-only). Standard OBD-II values plus Subaru SSM values (knock DAM,
-     wastegate duty, target boost, cam timing…) read with the fast 0xA8 address command.
-   - Pick what to watch; live gauge tiles update as you drive. SSM values appear when RayTuned knows
-     the car's addresses (FA20DIT 2015–2021, standard set ROM-independent; boost block by cal ID).
-   - "Start logging" writes a RomRaider-style CSV (`%AppData%\RayTuned\logs`) with a `.meta.json`
-     (VIN, ROM ID, cal ID, columns), so Datazap / MegaLogViewer / Excel open it.
-   - UDS logging too (read-only): Subaru RAM values over SUBUDS (`10 03` → `2C` define-by-address →
-     `22` read), including **Feedback / Fine Knock Correction** that SSM can't reach. Addresses come from a
-     RomRaider SUBUDS definition (`DIT_Logger_SUBUDS.xml`) in a definition folder, matched to the ECU's ID.
-     Mode 22 (`ReadDataByIdentifier`) is also wired; the full 2022+ FA24 DID catalog is a later addition.
-     Not yet checked on a live ECU.
-4. **Log viewer and tuning help**: done (charts, map tracing, knock summary, MAF/fuel assistant), plus:
-   - **Logging on the tune tables** (not a separate screen): open any table and shade it by logged data — a
-     hit-count heatmap, or the per-cell average of a channel (AFR, timing, boost, knock…). Fill it live while
-     connected, or "Load log…" to read a saved drive straight onto the map it belongs to.
-   - **Review a log → intelligent analyzer** ("What RayTuned found"): one automatic pass over a log surfaces
-     knock events, lean/rich spots at WOT, fuel trims out of range and boost over/undershoot, each tied to the
-     table to change.
-   - **Review a log → analysis views**: per-channel min/max/average/spread, a channel histogram, a two-channel
-     scatter (with correlation r), and a whole-log correlation heatmap.
-   - **Auto-tune a table**: turn a log into cell-by-cell changes for a fuel table (measured-vs-commanded AFR,
-     or closed-loop trims) or a timing table (bake in the knock the ECU pulled). Changes are always shown
-     before/after and capped per pass; nothing is written until you save a tune and review it. (The MAF-scaling
-     auto-tune and virtual dyno are still there too.)
-   - **Wideband AFR**, two sources (picked in the Live dock):
-     - *ECU A/F sensor* — the default, logged over SUBUDS (or OBD-II PID 0x34), no extra hardware. The log
-       roles read Subaru's own "A/F Sensor Lambda" / "Closed Loop Lambda" channels straight into the fuel tuner.
-     - *External wideband controller* on a serial port, for dyno/bench work. A line-oriented ASCII decoder
-       (unit-tested) handles the plain serial-out of AEM, 14Point7 and Zeitronix gauges — pick the controller,
-       COM port and baud, and "Test" shows what it's sending. Innovate's binary MTS/ISP2 stream is listed but
-       its decoder is held back until it can be checked against a real unit.
-     - End-to-end: logging writes a RomRaider-style CSV (+ `.meta.json`) to `%AppData%\RayTuned\logs`, and the
-       external wideband is saved as its own `Wideband AFR` column alongside the SUBUDS data. The fuel tuner
-       prefers that wideband column over the ECU's own sensor wherever a log carries one.
-   - **Log ↔ ROM match**: when you load a ROM to auto-tune a log, RayTuned warns if the log's recorded
-     calibration ID (from its `.meta.json`) isn't this ROM's, so corrections never land on the wrong map.
-5. **Flashing / write**: done (unlocked per the owner's decision, 2026-12-01), 2 MB (2015–2018) and
-   2.5 MB (2019–2021) WRX. Technique: Jengacat's FastECU SH72543R/SH72544R CAN bootloader.
-   - The real SH72543/SH72544 bootloader sequence: vendor session 0x43 → SecurityAccess unlock (16-round
-     Feistel seed/key) → kernel session 0x42 → RequestDownload for the whole code region → erase →
-     per-256-byte SubaruTransferRequest (0xB6) of SSM4-encrypted blocks → transfer exit → checksum verify.
-   - Crypto verified against the bootloader's own vectors (SSM4 FF FF FF FF → 94 14 78 D7; Feistel
-     11223344 → 58CA0642/A01E91C4/9E8313AC). Written fresh in C#.
-   - Unlocked = no bench-test gate. Gates enforced by `EcuFlasher`: wired cable only (never Bluetooth),
-     the ROM must have valid factory checksums for a supported calibration (foreign/other-tool and corrupt
-     ROMs refused), SH72543/SH72544 signature confirmed at 0x6000, battery ≥ 12 V.
-   - A stock backup is **not read by this app** — tuners get the owner's backup file from the RayTuned
-     Android app, so step 1 loads that file (optional restore point) or can read from the car. When a backup
-     is supplied it's validated. **Restore**: one click writes that backup straight back to the ECU
-     (`EcuFlasher.RestoreAsync`) — the recovery after a bad or failed write.
-   - NOT yet confirmed on a running ECU. `--flashdemo` opens the screen offline.
+A free, open desktop tuning program for Subarus, written fresh in C# (.NET 8, WPF). No license key, no
+sign-in, no phone-home. You open a ROM, edit it against open definitions, log your car, and — on the
+supported ECUs — read and write it over a cable. Tunes it saves carry **no RayTuned marking of any kind**,
+so a saved ROM (and the ROM flashed from it) stays fully open, with nothing in it to identify the tool.
 
-## Folders
-- `src/RayTuned.Core`: everything that reads, checks and writes ROMs. No screens.
-- `src/RayTuned.App`: the Windows program.
-- `tests/RayTuned.Check`: checks the core against the real ROMs in `Documents\GT86 Files` (never bundled).
-- `dist/RayTuned.exe`: the built program. One file; nothing else to install.
+It stands on the open-source work of others — see **Credits** at the bottom.
+
+## Cars it knows
+
+| Car | ECU | ROM | Edit | Log | Back up | Flash |
+|-----|-----|-----|:---:|:---:|:---:|:---:|
+| 2015–2018 WRX (FA20DIT) | Hitachi SH72543 | 2 MB | ✓ | ✓ | ✓ | ✓ |
+| 2019–2021 WRX (FA20DIT) | Hitachi SH72544 | 2.5 MB | ✓ | ✓ | ✓ | ✓ (bench testing) |
+| FR-S / BRZ / 86 2017–2020 (FA20 H4 NA) | Denso SH72531 | 1.25 MB | ✓ | ✓ | ✓ | engine only, not yet enabled |
+| 2022+ WRX (FA24DIT) | — | — | ✓ | ✓ (OBD-II + SSM) | — | — |
+
+Any other car logs over standard OBD-II (plus Subaru SSM where RayTuned knows the addresses). A ROM with no
+stock fingerprint opens as **Unverified** and is edited in Expert Mode, like any unrecognised ROM.
+
+## What it does
+
+### Tune editor
+- Open a ROM; the matching definition is picked from your folders, **EcuFlash or RomRaider** format.
+- Edit tables (grid, 3D graph, line chart) and switches. Tools: set / add / % / nudge / interpolate / smooth /
+  copy-paste / back to stock, with undo and redo.
+- Save a tune with checksums fixed — the factory ROM plus your changes, nothing added to identify it. Keep
+  your stock backup to return to factory; reopening a saved tune edits it in Expert Mode.
+- **Definitions updater** (Start screen): downloads the latest open definitions straight from Jengacat's
+  repos — `subaru-dit-defs` for the WRX and `subaru-h4na-defs` for the FR-S / BRZ / 86 — and splits the
+  RomRaider platform files into per-calibration defs so your ROM is recognised.
+- Navigation is tuning-first: a category tree of the ROM's tables with a ROM-details panel, not a wall of
+  screens.
+
+### Connect and back up (read-only)
+- Adapters: **Tactrix OpenPort 2.0** (J2534, auto-found in the Windows registry) and the **OBDX Pro VX** over
+  USB, driven in native **DVI** binary mode for fast logging (~25 Hz). Both hand over raw CAN; RayTuned does
+  ISO-TP, SSM and OBD-II itself.
+- Connect reads supported PIDs, VIN (→ car detection), SSM ROM ID, cal ID and voltage.
+- Back up the ROM — read twice and compared, saved as a `.bin`; nothing is written. The read path matches the
+  ECU:
+  - **WRX** — Jengacat's FastECU way: extended session, SecurityAccess unlock, UDS `0x23` ReadMemoryByAddress
+    in 1 KB blocks (the path that works on this ECU).
+  - **FR-S / BRZ / 86** — over the Denso **on-board kernel** (connect → SecurityAccess → jump to the kernel →
+    `0xB7` page dump → decrypt), the way FastECU reads it. No external kernel binary is needed.
+
+### Live data and logging (read-only)
+- Standard OBD-II values plus Subaru **SSM** values (knock DAM, wastegate duty, target boost, cam timing…)
+  over the fast `0xA8` address command. Pick what to watch; gauge tiles update as you drive.
+- **Start logging** writes a RomRaider-style CSV to `%AppData%\RayTuned\logs` with a `.meta.json`
+  (VIN, ROM ID, cal ID, columns), so Datazap / MegaLogViewer / Excel open it.
+- **SUBUDS** logging too: Subaru RAM values (`10 03` → define-by-address → read), including Feedback / Fine
+  Knock Correction that SSM can't reach. Addresses come from a RomRaider SUBUDS definition matched to the
+  ECU's ID — the turbo WRX (`DIT`) and the NA FR-S / BRZ / 86 (`H4NA`, whose values are 4-byte floats) are
+  both built in. *Not yet checked on a live ECU.*
+
+### Log viewer and tuning help
+- **Logging on the tune tables** — open any table and shade it by logged data: a hit-count heatmap, or the
+  per-cell average of a channel (AFR, timing, boost, knock…). Fill it live while connected, or load a saved
+  drive straight onto the map it belongs to.
+- **Auto-tune, as an overlay on the table** (one path, not a separate screen): turn a log into cell-by-cell
+  suggestions — a fuel table from measured-vs-commanded AFR (confidence-weighted by how many samples hit each
+  cell) or closed-loop trims, a MAF curve from the same data, or a timing table that bakes in the knock the
+  ECU pulled. Every change is shown old→new and applied per-cell, per-selection, or for everything above a
+  confidence you set. Nothing is written until you save a tune and review it.
+- **"What RayTuned found"** — one automatic pass over a log surfaces knock events, lean/rich spots at WOT,
+  fuel trims out of range and boost over/undershoot, each tied to the table to change.
+- **Analysis views** — per-channel min/max/average/spread, a channel histogram, a two-channel scatter (with
+  correlation r), a whole-log correlation heatmap, and a virtual dyno.
+- **Wideband AFR**, two sources (picked in the Live dock): the ECU's own A/F sensor (default, over SUBUDS or
+  OBD-II PID `0x34`, no extra hardware), or an external controller on a serial port (a unit-tested ASCII
+  decoder for AEM, 14Point7 and Zeitronix). The fuel tuner prefers a logged wideband column over the ECU's
+  sensor wherever a log carries one.
+- **Log ↔ ROM match** — loading a ROM to auto-tune a log warns if the log's recorded calibration (from its
+  `.meta.json`) isn't this ROM's, so corrections never land on the wrong map.
+
+### Flashing / write
+- **WRX (2015–2021), done** and unlocked (no bench-test gate). Technique: Jengacat's FastECU SH72543/SH72544
+  CAN bootloader — vendor session `0x43` → SecurityAccess (16-round Feistel seed/key) → kernel session `0x42`
+  → RequestDownload the code region → erase → per-256-byte SubaruTransferRequest (`0xB6`) of SSM4-encrypted
+  blocks → transfer exit → checksum verify. Crypto verified against the bootloader's own test vectors.
+  Gates enforced by `EcuFlasher`: wired cable only (never Bluetooth), valid factory checksums for a supported
+  calibration (foreign / other-tool / corrupt ROMs refused), the SH72543/SH72544 signature confirmed, battery
+  ≥ 12 V. **Restore** writes a loaded backup straight back — the recovery after a bad write. *Not yet
+  confirmed on a running ECU; `--flashdemo` opens the screen offline.*
+- **FR-S / BRZ / 86 (Denso SH72531)** — the read + write **engine** is ported from FastECU (on-board kernel;
+  seed/key and payload cipher unit-tested). The **read (backup) is wired and usable today**; the **write is
+  not enabled** — the write code is complete and guardrailed (refuses anything but a 1.25 MB image with a
+  valid `subarudbw` checksum over a cable, never touches the boot area below `0x8000`) but is deliberately not
+  connected to any button until it's byte-compared against FastECU on a bench. The flash screen shows this
+  and keeps write/restore off for these cars.
 
 ## Build
 ```
 dotnet run --project tests/RayTuned.Check -c Release
 dotnet publish src/RayTuned.App -c Release -r win-x86 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o dist
 ```
-It's built as 32-bit (win-x86) on purpose: the Tactrix OpenPort 2.0 driver is a 32-bit DLL, and stage 2 needs to load it.
+It's built as 32-bit (**win-x86**) on purpose: the Tactrix OpenPort 2.0 driver is a 32-bit DLL and the app
+has to load it. The result is one self-contained `dist\RayTuned.exe` — nothing else to install.
 
-## Screens without clicking
-`RayTuned.exe rom.bin --defs <folder> --table "<name>" --select r1,c1,r2,c2 --shot out.png` opens a ROM, picks a table,
-saves a picture of the window and closes. `--defs` isn't saved to settings.
-`RayTuned.exe --livedemo` opens the live-data screen against the built-in simulator (no car or cable), so the
-gauges can be seen offline; add `--shot out.png` to render it and close.
+## Running without clicking
+- `RayTuned.exe rom.bin --defs <folder> --table "<name>" --select r1,c1,r2,c2 --shot out.png` — opens a ROM,
+  picks a table, saves a picture of the window and closes (`--defs` isn't saved to settings).
+- `RayTuned.exe --livedemo [--shot out.png]` — the live-data screen against the built-in simulator (no car).
+- `RayTuned.exe --flashdemo [--shot out.png]` — the flash screen offline.
 
-Settings (definition folders, recent files, starred tables) live in `%AppData%\RayTuned\settings.json`.
+## Folders
+- `src/RayTuned.Core` — everything that reads, checks, logs, backs up and writes ROMs. No screens.
+- `src/RayTuned.App` — the Windows program.
+- `tests/RayTuned.Check` — checks the core against the real ROMs in `Documents\GT86 Files` (never bundled).
+- `dist/RayTuned.exe` — the built program.
+
+Settings (definition folders, recent files, starred tables) and logs live under `%AppData%\RayTuned`.
+
+## Credits
+RayTuned is original C#, but it would not exist without:
+- **Jengacat / FastECU** — the read/flash techniques and bootloader sequences for both the Hitachi WRX and
+  the Denso SH72531, and the `subaru-dit-defs` / `subaru-h4na-defs` definitions and SUBUDS loggers.
+- **RomRaider** and the **EcuFlash** definition format — the open map definitions RayTuned reads.
+
+Licensed under the **GNU GPL v3** (see `LICENSE`), the same license as the projects above.
+
+> Tuning changes how your engine runs. Read, back up, and understand what you're changing before you write
+> anything. Use it at your own risk.

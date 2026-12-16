@@ -121,69 +121,16 @@
         </StackPanel>
       </Border>
 
-      <!-- MAF auto-tune -->
-      <Border x:Name="MafPanel" Background="{StaticResource Panel}" CornerRadius="8" Padding="18" Margin="0,16,0,24"
+      <!-- Auto-tune: now lives on the table itself (one path) — this card points you there -->
+      <Border x:Name="AutoTunePanel" Background="{StaticResource Panel}" CornerRadius="8" Padding="18" Margin="0,16,0,24"
               BorderBrush="{StaticResource Line}" BorderThickness="1" Visibility="Collapsed">
         <StackPanel>
-          <TextBlock Text="MAF scaling auto-tune" Style="{StaticResource H2}"/>
-          <TextBlock x:Name="TxtMafIntro" Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap"
-                     Text="Turns your fuel data into corrections for the MAF sensor scaling table. In closed loop it uses the fuel trims; at wide-open throttle it uses measured-vs-commanded AFR. Load the ROM this log came from to line the corrections up with the table."/>
-          <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-            <Button x:Name="BtnLoadRom" Content="Load ROM for MAF table…" Click="LoadRom_Click"/>
-            <Button x:Name="BtnCopyMaf" Content="Copy table" Margin="10,0,0,0" IsEnabled="False" Click="CopyMaf_Click"/>
-            <Button x:Name="BtnSaveMaf" Style="{StaticResource Primary}" Content="💾 Save corrected tune…" Margin="10,0,0,0" IsEnabled="False" Click="SaveMaf_Click"/>
-          </StackPanel>
-          <TextBlock x:Name="TxtMafStatus" Style="{StaticResource MutedText}" Margin="0,10,0,0" TextWrapping="Wrap"/>
-          <DataGrid x:Name="MafGrid" Margin="0,12,0,0" AutoGenerateColumns="False" IsReadOnly="True"
-                    HeadersVisibility="Column" GridLinesVisibility="Horizontal" CanUserAddRows="False"
-                    Background="Transparent" RowBackground="{StaticResource Panel2}" BorderBrush="{StaticResource Line}"
-                    Foreground="{StaticResource Text}" HorizontalGridLinesBrush="{StaticResource Line}"
-                    Visibility="Collapsed" MaxHeight="420">
-            <DataGrid.Columns>
-              <DataGridTextColumn Header="MAF voltage" Binding="{Binding Voltage, StringFormat=F3}" Width="110"/>
-              <DataGridTextColumn Header="Current" Binding="{Binding Current, StringFormat=F2}" Width="100"/>
-              <DataGridTextColumn Header="Suggested" Binding="{Binding Suggested, StringFormat=F2}" Width="100"/>
-              <DataGridTextColumn Header="Change" Binding="{Binding Delta}" Width="90"/>
-              <DataGridTextColumn Header="Samples" Binding="{Binding Samples}" Width="90"/>
-            </DataGrid.Columns>
-          </DataGrid>
-        </StackPanel>
-      </Border>
-
-      <!-- Auto-tune a table: fuel (AFR / trims) or timing (knock), cell by cell -->
-      <Border x:Name="AutoTunePanel" Background="{StaticResource Panel}" CornerRadius="8" Padding="18" Margin="0,16,0,0"
-              BorderBrush="{StaticResource Line}" BorderThickness="1" Visibility="Collapsed">
-        <StackPanel>
-          <TextBlock Text="Auto-tune a table" Style="{StaticResource H2}"/>
+          <TextBlock Text="Auto-tune from this log" Style="{StaticResource H2}"/>
           <TextBlock Style="{StaticResource MutedText}" Margin="0,6,0,0" TextWrapping="Wrap"
-                     Text="Turn this log into cell-by-cell changes for a fuel or timing table. Fuel uses measured-vs-commanded AFR (and trims in closed loop); timing bakes in the knock the ECU pulled. Every change is shown before/after — nothing is written until you save a tune and review it."/>
-          <WrapPanel Margin="0,12,0,0">
-            <Button x:Name="BtnAtLoadRom" Content="Load ROM…" Click="AtLoadRom_Click"/>
-            <TextBlock Text="Method" VerticalAlignment="Center" Margin="14,0,6,0" Style="{StaticResource MutedText}"/>
-            <ComboBox x:Name="CmbAtMethod" Width="200" VerticalContentAlignment="Center" SelectionChanged="AtMethod_Changed"/>
-            <TextBlock Text="Table" VerticalAlignment="Center" Margin="14,0,6,0" Style="{StaticResource MutedText}"/>
-            <ComboBox x:Name="CmbAtTable" Width="300" VerticalContentAlignment="Center"/>
-            <Button x:Name="BtnAtPreview" Content="Preview changes" Margin="12,0,0,0" Click="AtPreview_Click"/>
-          </WrapPanel>
-          <TextBlock x:Name="TxtAtStatus" Style="{StaticResource MutedText}" Margin="0,10,0,0" TextWrapping="Wrap"/>
-          <DataGrid x:Name="AtGrid" Margin="0,12,0,0" AutoGenerateColumns="False" IsReadOnly="True"
-                    HeadersVisibility="Column" GridLinesVisibility="Horizontal" CanUserAddRows="False"
-                    Background="Transparent" RowBackground="{StaticResource Panel2}" BorderBrush="{StaticResource Line}"
-                    Foreground="{StaticResource Text}" HorizontalGridLinesBrush="{StaticResource Line}"
-                    Visibility="Collapsed" MaxHeight="420">
-            <DataGrid.Columns>
-              <DataGridTextColumn Header="Where (RPM × load)" Binding="{Binding Where}" Width="2*"/>
-              <DataGridTextColumn Header="Current" Binding="{Binding Current}" Width="*"/>
-              <DataGridTextColumn Header="Suggested" Binding="{Binding Suggested}" Width="*"/>
-              <DataGridTextColumn Header="Change" Binding="{Binding Delta}" Width="*"/>
-              <DataGridTextColumn Header="Detail" Binding="{Binding Detail}" Width="1.4*"/>
-              <DataGridTextColumn Header="Samples" Binding="{Binding Samples}" Width="0.8*"/>
-            </DataGrid.Columns>
-          </DataGrid>
-          <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-            <Button x:Name="BtnAtCopy" Content="Copy table" IsEnabled="False" Click="AtCopy_Click"/>
-            <Button x:Name="BtnAtSave" Style="{StaticResource Primary}" Content="💾 Save corrected tune…" Margin="10,0,0,0" IsEnabled="False" Click="AtSave_Click"/>
-          </StackPanel>
+                     Text="Auto-tune now happens right on the table, so there's one place to do it — fuel maps, MAF scaling and timing all read the same way. Open the ROM this log came from, open the table you want, then set the overlay to Suggested and press “Load log…”. The new values are shaded onto the cells (green = more fuel, orange = less), stronger where more samples back them, and you apply per-cell, per-selection or all-above-confidence. It works live while you drive, too."/>
+          <TextBlock Style="{StaticResource MutedText}" Margin="0,10,0,0" TextWrapping="Wrap"
+                     Text="Fuel uses measured-vs-commanded AFR (and fuel trims in closed loop); timing reads the knock the ECU pulled. Nothing is written until you apply and save — review every number first."/>
+          <Button x:Name="BtnGoTune" Content="Open a ROM to tune →" Style="{StaticResource Primary}" HorizontalAlignment="Left" Margin="0,14,0,0" Click="GoTune_Click"/>
         </StackPanel>
       </Border>
 

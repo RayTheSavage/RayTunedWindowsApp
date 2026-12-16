@@ -23,12 +23,14 @@ public sealed class SubUdsParamDef
 }
 
 /// <summary>
-/// Reads a RomRaider SUBUDS logger definition (Jengacat's DIT_Logger_SUBUDS.xml, GPL-3.0) and turns the
-/// values an ECU lists into loggable <see cref="LogParam"/>s. Every value is read-only RAM; addresses differ
-/// per ROM, so each is listed by ECU ID. FA20DIT (2015–2021) addresses are written as 3 bytes (0xF8CD54 means
-/// 0xFFF8CD54) and read big-endian; RH850 (2022+) addresses are full (0xFExxxxxx) and marked endian="little".
-/// The first conversion listed is used. Nothing from the file is ever run as code — conversions go through
-/// <see cref="ScalingExpr"/>.
+/// Reads RomRaider SUBUDS logger definitions (Jengacat's DIT_Logger_SUBUDS.xml for the turbo WRX and
+/// H4NA_Logger_SUBUDS.xml for the naturally-aspirated FR-S / BRZ / 86, both GPL-3.0) and turns the values an
+/// ECU lists into loggable <see cref="LogParam"/>s. Both files share one format, so they are loaded and merged;
+/// every value is keyed by ECU ID, so a WRX ECU only resolves WRX addresses and a BRZ ECU only BRZ ones. Every
+/// value is read-only RAM; addresses differ per ROM. FA20DIT / H4 NA (SH725xx) addresses are written as 3 bytes
+/// (0xF8CD54 means 0xFFF8CD54) and read big-endian; RH850 / MPC574xR addresses are full (0xFExxxxxx) and marked
+/// endian="little". The first conversion listed is used. Nothing from the file is ever run as code — conversions
+/// go through <see cref="ScalingExpr"/>.
 /// </summary>
 public static class SubUdsDef
 {
@@ -72,31 +74,42 @@ public static class SubUdsDef
         return Parse(fs);
     }
 
-    /// <summary>Finds and parses DIT_Logger_SUBUDS.xml under any of <paramref name="folders"/>, falling back to the embedded copy.</summary>
+    /// <summary>Finds and parses every SUBUDS logger definition (DIT + H4NA) under any of <paramref name="folders"/>
+    /// and merges them, falling back to the embedded copies. Merging is safe because params resolve by ECU ID.</summary>
     public static List<SubUdsParamDef> LoadFromFolders(IEnumerable<string> folders)
     {
+        var merged = new List<SubUdsParamDef>();
+        var seenNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var folder in folders)
         {
             if (!Directory.Exists(folder)) continue;
-            var file = FindSubUdsFile(folder);
-            if (file == null) continue;
-            try { return ParseFile(file); }
-            catch { /* try the next folder */ }
+            foreach (var file in FindSubUdsFiles(folder))
+            {
+                // The same logger file placed in two folders is loaded once; a DIT file and an H4NA file both load.
+                if (!seenNames.Add(Path.GetFileName(file))) continue;
+                try { merged.AddRange(ParseFile(file)); }
+                catch { /* skip a bad file, keep the rest */ }
+            }
         }
-        return LoadEmbedded();
+        return merged.Count > 0 ? merged : LoadEmbedded();
     }
 
-    /// <summary>Loads the copy of DIT_Logger_SUBUDS.xml embedded in RayTuned.Core.</summary>
+    /// <summary>Loads and merges the DIT + H4NA SUBUDS logger definitions embedded in RayTuned.Core.</summary>
     public static List<SubUdsParamDef> LoadEmbedded()
     {
         var asm = typeof(SubUdsDef).Assembly;
-        var name = asm.GetManifestResourceNames()
-            .FirstOrDefault(n => n.EndsWith("DIT_Logger_SUBUDS.xml", StringComparison.OrdinalIgnoreCase));
-        if (name == null) return new List<SubUdsParamDef>();
-        using var stream = asm.GetManifestResourceStream(name);
-        if (stream == null) return new List<SubUdsParamDef>();
-        try { return Parse(stream); }
-        catch { return new List<SubUdsParamDef>(); }
+        var merged = new List<SubUdsParamDef>();
+        foreach (var res in new[] { "DIT_Logger_SUBUDS.xml", "H4NA_Logger_SUBUDS.xml" })
+        {
+            var name = asm.GetManifestResourceNames()
+                .FirstOrDefault(n => n.EndsWith(res, StringComparison.OrdinalIgnoreCase));
+            if (name == null) continue;
+            using var stream = asm.GetManifestResourceStream(name);
+            if (stream == null) continue;
+            try { merged.AddRange(Parse(stream)); }
+            catch { /* skip a bad resource, keep the other */ }
+        }
+        return merged;
     }
 
     /// <summary>
@@ -107,11 +120,22 @@ public static class SubUdsDef
     /// then falls back to scanning the folder's XML files by name with explicit options, so a Hidden/System
     /// attribute or a glob miss can't silently drop it. Returns null only when nothing SUBUDS-looking is present.
     /// </summary>
-    public static string? FindSubUdsFile(string folder)
-    {
-        var known = Path.Combine(folder, "DIT_Logger_SUBUDS.xml");
-        try { if (File.Exists(known)) return known; } catch { /* fall through to scanning */ }
+    public static string? FindSubUdsFile(string folder) => FindSubUdsFiles(folder).FirstOrDefault();
 
+    /// <summary>Every SUBUDS logger definition in <paramref name="folder"/> (DIT and/or H4NA), robustly: it stats the
+    /// known filenames directly first (no enumeration, the surest path), then scans the folder's XML by name with
+    /// explicit options so a Hidden/System attribute or a glob miss can't silently drop one. De-duplicated by path.</summary>
+    public static IReadOnlyList<string> FindSubUdsFiles(string folder)
+    {
+        var results = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Add(string p) { if (seen.Add(p)) results.Add(p); }
+
+        foreach (var known in new[] { "DIT_Logger_SUBUDS.xml", "H4NA_Logger_SUBUDS.xml" })
+        {
+            var p = Path.Combine(folder, known);
+            try { if (File.Exists(p)) Add(p); } catch { /* fall through to scanning */ }
+        }
         foreach (var recurse in new[] { false, true })
         {
             try
@@ -123,13 +147,12 @@ public static class SubUdsDef
                     AttributesToSkip = 0,
                     MatchCasing = MatchCasing.CaseInsensitive,
                 };
-                var hit = Directory.EnumerateFiles(folder, "*.xml", opts)
-                    .FirstOrDefault(p => Path.GetFileName(p).Contains("SUBUDS", StringComparison.OrdinalIgnoreCase));
-                if (hit != null) return hit;
+                foreach (var p in Directory.EnumerateFiles(folder, "*.xml", opts))
+                    if (Path.GetFileName(p).Contains("SUBUDS", StringComparison.OrdinalIgnoreCase)) Add(p);
             }
             catch { /* try the next strategy, then the next folder */ }
         }
-        return null;
+        return results;
     }
 
     private static SubUdsParamDef? ParseParam(XElement e)
@@ -141,7 +164,13 @@ public static class SubUdsDef
         var conv = e.Descendants("conversion").FirstOrDefault();
         if (conv == null) return null;
         var storage = ((string?)conv.Attribute("storagetype") ?? "").ToLowerInvariant();
-        int size = storage switch { "uint8" or "int8" => 1, "uint16" or "int16" => 2, "uint32" or "int32" => 4, _ => 0 };
+        int size = storage switch
+        {
+            "uint8" or "int8" => 1,
+            "uint16" or "int16" => 2,
+            "uint32" or "int32" or "float" => 4, // H4 NA (FR-S/BRZ/86) logs 4-byte IEEE-754 floats
+            _ => 0,
+        };
         if (size == 0) return null;
         var expr = (string?)conv.Attribute("expr");
         if (string.IsNullOrEmpty(expr) || !IsSafeExpr(expr)) return null;
@@ -187,13 +216,14 @@ public static class SubUdsDef
         if (keys.Count == 0) return new List<LogParam>();
 
         var result = new List<LogParam>();
+        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // merged DIT+H4NA defs: never list a param twice
         foreach (var d in defs)
         {
             foreach (var key in keys)
             {
                 if (ResolveAddress(d.Addresses, key, out var ad))
                 {
-                    result.Add(ToParam(d, ad.Address, ad.Length));
+                    if (seenIds.Add(d.Id)) result.Add(ToParam(d, ad.Address, ad.Length));
                     break;
                 }
             }
@@ -236,6 +266,7 @@ public static class SubUdsDef
     {
         var expr = new ScalingExpr(d.Expr);
         bool little = d.LittleEndian, signed = d.Signed;
+        bool isFloat = d.StorageType.Equals("float", StringComparison.OrdinalIgnoreCase);
         int decimals = d.Format?.Contains('.') == true ? d.Format.Length - d.Format.IndexOf('.') - 1 : 1;
         return new LogParam(
             id: "subuds_" + d.Id,
@@ -247,6 +278,15 @@ public static class SubUdsDef
             defaultOn: IsDefaultOn(d.Name),
             decode: b =>
             {
+                if (isFloat)
+                {
+                    // 4-byte IEEE-754 (H4 NA). RAM bytes are MSB-first unless the conversion is marked little;
+                    // reorder into the little-endian layout BitConverter expects, then reinterpret.
+                    Span<byte> le = stackalloc byte[4];
+                    for (int i = 0; i < 4; i++) le[i] = b[little ? i : 3 - i];
+                    float f = BitConverter.ToSingle(le);
+                    return float.IsFinite(f) ? expr.Eval(f) : double.NaN;
+                }
                 long v = 0;
                 for (int i = 0; i < length; i++) v = (v << 8) | b[little ? length - 1 - i : i];
                 if (signed && v >= 1L << (8 * length - 1)) v -= 1L << (8 * length);

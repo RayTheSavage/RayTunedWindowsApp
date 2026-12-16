@@ -23,13 +23,16 @@ public sealed class TableGrid : Canvas
     private (int r, int c) _anchor, _cursor;
     private bool _dragging;
 
-    /// <summary>What the logged-data overlay shows in each visited cell.</summary>
-    public enum CellOverlay { Hits, Average }
+    /// <summary>What the logged-data overlay shows in each visited cell. Heatmap = sample density (confidence),
+    /// Measured = the average of a logged channel per cell, Suggested = the auto-tune new value (old→new).</summary>
+    public enum CellOverlay { Hits, Average, Suggested }
 
     // Cell tracking / log overlay: the cell the engine is in now, and a per-cell accumulator (hit counts and,
     // when a channel is overlaid, the average of its logged value in each cell). Fed live or from a saved log.
     private (int r, int c)? _track;
     private CellGrid? _trace;
+    private CellChange?[,]? _suggest;   // per-cell auto-tune suggestions, in Suggested mode
+    private int _suggestConf = 6;       // log samples for full-strength suggestion shading
     private CellOverlay _overlayMode = CellOverlay.Hits;
     private Func<double, string>? _overlayFmt;
     private bool _showHits;
@@ -40,6 +43,7 @@ public sealed class TableGrid : Canvas
     public void SetOverlayMode(CellOverlay mode, Func<double, string>? format)
     {
         _overlayMode = mode; _overlayFmt = format;
+        if (mode != CellOverlay.Suggested) _suggest = null;
         InvalidateVisual();
     }
 
@@ -50,6 +54,26 @@ public sealed class TableGrid : Canvas
         _track = null;
         InvalidateVisual();
     }
+
+    /// <summary>Overlay per-cell auto-tune suggestions (old→new) onto the table: cells shade green where the
+    /// value would rise and orange where it would fall, stronger where more log samples back the cell. The base
+    /// cell keeps showing its current value; the suggested value is drawn in the corner.</summary>
+    public void SetSuggestionOverlay(IReadOnlyList<CellChange> changes, Func<double, string>? format, int confidenceSamples)
+    {
+        if (_t == null) { _suggest = null; InvalidateVisual(); return; }
+        var g = new CellChange?[_t.Rows, _t.Cols];
+        foreach (var c in changes)
+            if (c.Row >= 0 && c.Col >= 0 && c.Row < _t.Rows && c.Col < _t.Cols) g[c.Row, c.Col] = c;
+        _suggest = g;
+        _overlayMode = CellOverlay.Suggested;
+        _overlayFmt = format;
+        _suggestConf = Math.Max(1, confidenceSamples);
+        _trace = null;
+        InvalidateVisual();
+    }
+
+    /// <summary>Remove any suggestion overlay.</summary>
+    public void ClearSuggestionOverlay() { if (_suggest != null) { _suggest = null; InvalidateVisual(); } }
     private static readonly Brush TrackFill = Freeze(new SolidColorBrush(Color.FromArgb(0x70, 0x22, 0xC5, 0x5E)));
     private static readonly Pen TrackPen = Freeze(new Pen(new SolidColorBrush(Color.FromRgb(0x22, 0xC5, 0x5E)), 3));
     private readonly TextBox _edit;
@@ -111,6 +135,7 @@ public sealed class TableGrid : Canvas
             EndEdit(false);
             _track = null;
             _trace = null;
+            _suggest = null;
         }
         InvalidateMeasure();
         InvalidateVisual();
@@ -305,6 +330,31 @@ public sealed class TableGrid : Canvas
                     }
                 }
         }
+        // Auto-tune suggestions: shade each cell by how far (and which way) its value would move, stronger where
+        // more log samples back it. The base cell still shows the current value; the suggested value is drawn in
+        // the corner so you read old→new at a glance.
+        if (_overlayMode == CellOverlay.Suggested && _suggest is { } sug)
+        {
+            for (int row = 0; row < t.Rows; row++)
+                for (int c = 0; c < t.Cols; c++)
+                {
+                    if (sug[row, c] is not { Samples: > 0 } ch) continue;
+                    var cr = CellRect(row, c);
+                    double conf = Math.Min(1.0, (double)ch.Samples / _suggestConf);
+                    byte a = (byte)(30 + 150 * conf);
+                    var col = Math.Abs(ch.Delta) < 1e-9
+                        ? Color.FromRgb(0x8A, 0x90, 0x9A)
+                        : ch.Delta > 0 ? Color.FromRgb(0x22, 0xC5, 0x5E) : Color.FromRgb(0xF0, 0x6A, 0x3C);
+                    dc.DrawRectangle(Freeze(new SolidColorBrush(Color.FromArgb(a, col.R, col.G, col.B))), null, cr);
+                    if (ch.Changed)
+                    {
+                        var ft = Text("→" + (_overlayFmt?.Invoke(ch.Suggested) ?? ch.Suggested.ToString("0.0", CultureInfo.InvariantCulture)), HitCountText, false, 9.5);
+                        ft.MaxLineCount = 1;
+                        dc.DrawText(ft, new Point(cr.Right - ft.Width - 3, cr.Bottom - ft.Height - 1));
+                    }
+                }
+        }
+
         if (_track is { } tc)
         {
             var r = CellRect(tc.r, tc.c);
