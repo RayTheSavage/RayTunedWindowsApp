@@ -49,6 +49,10 @@ public sealed class J2534Transport : ICanTransport
     private uint _deviceId;
     private uint _channelId;
     private readonly Channel<CanFrame> _frames = Channel.CreateUnbounded<CanFrame>();
+    // UDS 0x2A periodic frames (0x770–0x77F) kept apart from the diagnostic replies — see ICanTransport.SupportsPeriodic.
+    private readonly Channel<CanFrame> _periodic = Channel.CreateBounded<CanFrame>(
+        new BoundedChannelOptions(4096) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
+    private readonly object _writeLock = new();
     private Thread? _reader;
     private volatile bool _running;
 
@@ -89,16 +93,30 @@ public sealed class J2534Transport : ICanTransport
         }
         _api = null;
         ClearReceive();
+        ClearPeriodic();
         return Task.CompletedTask;
     }
 
     public Task SendAsync(CanFrame frame, CancellationToken ct = default)
     {
         var api = _api ?? throw new IOException("J2534 device is not open");
-        api.WriteFrame(_channelId, frame.Id, frame.Data);
+        lock (_writeLock) api.WriteFrame(_channelId, frame.Id, frame.Data);
         TrafficListener?.Invoke($"TX  {frame}");
         return Task.CompletedTask;
     }
+
+    public bool SupportsPeriodic => true;
+
+    public async Task<CanFrame?> ReceivePeriodicAsync(long timeoutMs, CancellationToken ct = default)
+    {
+        if (_periodic.Reader.TryRead(out var ready)) return ready;
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter((int)Math.Max(0, timeoutMs));
+        try { return await _periodic.Reader.ReadAsync(cts.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
+    }
+
+    public void ClearPeriodic() { while (_periodic.Reader.TryRead(out _)) { } }
 
     public async Task<CanFrame?> ReceiveAsync(long timeoutMs, CancellationToken ct = default)
     {
@@ -125,6 +143,7 @@ public sealed class J2534Transport : ICanTransport
                     if (f != null)
                     {
                         var frame = new CanFrame(f.Value.Id, f.Value.Data);
+                        if (CanIds.IsPeriodic(frame.Id)) { _periodic.Writer.TryWrite(frame); continue; } // not logged: 100 Hz
                         TrafficListener?.Invoke($"RX  {frame}");
                         _frames.Writer.TryWrite(frame);
                     }

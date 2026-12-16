@@ -53,7 +53,7 @@ public partial class KnockView : UserControl
         TxtStatus.Text = "Starting…";
         try
         {
-            var udsId = await SubUds.IdentifyWithRetryAsync(session.Ecu) ?? info.RomId;
+            var udsId = info.UdsEcuId ?? await SubUds.IdentifyWithRetryAsync(session.Ecu) ?? info.RomId;
             var subuds = udsId == "53494D3031"
                 ? SubUdsDef.SimulatorParams()
                 : SubUdsDef.ForEcu(SubUdsDef.LoadFromFolders(Settings.Current.DefinitionFolders), udsId);

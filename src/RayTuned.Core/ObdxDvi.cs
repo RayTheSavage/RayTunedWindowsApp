@@ -55,16 +55,22 @@ public static class ObdxDvi
     }
 
     /// <summary>A CAN acceptance-filter config frame for <paramref name="id"/> in filter <paramref name="slot"/> (11-bit, pass, mask 0x7FF).</summary>
-    public static byte[] FilterFrame(int slot, int id) => Encode(CmdConfig, new byte[]
+    public static byte[] FilterFrame(int slot, int id) => FilterFrame(slot, id, 0x7FF);
+
+    /// <summary>A CAN acceptance-filter config frame passing ids where (id &amp; <paramref name="mask"/>) matches.</summary>
+    public static byte[] FilterFrame(int slot, int id, int mask) => Encode(CmdConfig, new byte[]
     {
         0x00, (byte)slot,
         0x00,                   // 11-bit frame
         0x00,                   // filter type = pass
         0x01,                   // enabled
         (byte)(id >> 24), (byte)(id >> 16), (byte)(id >> 8), (byte)id,
-        0x00, 0x00, 0x07, 0xFF, // mask 0x000007FF
+        (byte)(mask >> 24), (byte)(mask >> 16), (byte)(mask >> 8), (byte)mask,
         0x00, 0x00, 0x00, 0x00,
     });
+
+    /// <summary>One masked filter for every UDS 0x2A periodic id 0x770–0x77F (PDIDs F200–F204 arrive on 0x771–0x775).</summary>
+    public static byte[] PeriodicFilterFrame(int slot) => FilterFrame(slot, 0x770, 0x7F0);
 
     /// <summary>Decode a received 0x08 frame's data into a CAN frame, or null if it isn't one.</summary>
     public static CanFrame? RecvCan(int command, byte[] data)

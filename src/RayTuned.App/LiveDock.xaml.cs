@@ -203,7 +203,7 @@ public partial class LiveDock : UserControl
         {
             // SUBUDS is keyed by the UDS ECU id (22 F182), read straight from the ECU — present even when the
             // SSM init reports no ROM id. A Cobb/flashed ID shift is handled by ForEcu's prefix + CAL ID match.
-            var udsId = await SubUds.IdentifyWithRetryAsync(session.Ecu) ?? info.RomId;
+            var udsId = info.UdsEcuId ?? await SubUds.IdentifyWithRetryAsync(session.Ecu) ?? info.RomId;
             var subuds = udsId == "53494D3031"
                 ? SubUdsDef.SimulatorParams()
                 : SubUdsDef.ForEcu(SubUdsDef.LoadFromFolders(Settings.Current.DefinitionFolders), udsId, info.CalId);
@@ -428,19 +428,36 @@ public partial class LiveDock : UserControl
         _ = Dispatcher.BeginInvoke(() =>
         {
             if (runId != _runId) return;
-            foreach (var (id, block) in _valueBlocks)
+            // Gauge text at ~30 fps at most: the fast stream can deliver rows faster than anyone can read them,
+            // and redrawing every one would only load the UI thread. Every row still reaches the log and overlays.
+            if ((DateTime.UtcNow - _lastGauges).TotalMilliseconds >= 33)
             {
-                var p = LoggedParams.FirstOrDefault(x => x.Id == id);
-                block.Text = p != null && sample.Values.TryGetValue(id, out var v) ? p.Format(v) : "—";
+                _lastGauges = DateTime.UtcNow;
+                foreach (var (id, block) in _valueBlocks)
+                {
+                    var p = LoggedParams.FirstOrDefault(x => x.Id == id);
+                    block.Text = p != null && sample.Values.TryGetValue(id, out var v) ? p.Format(v) : "—";
+                }
             }
             if ((DateTime.UtcNow - _lastUi).TotalMilliseconds > 250)
             {
                 _lastUi = DateTime.UtcNow;
-                TxtSpeed.Text = $"{engine.RecentHz:F1} Hz · {engine.LastReadMs:F0} ms/read";
+                TxtSpeed.Text = SpeedText(engine);
                 _conn?.ReportRate(engine.RecentHz, engine.LastReadMs);
             }
             Sample?.Invoke(sample);
         });
+    }
+
+    private DateTime _lastGauges = DateTime.MinValue;
+
+    /// <summary>"25.0 Hz · fast 100 Hz stream (0x2A 5 slots …)", or the plain rate — with why, if fast logging gave up.</summary>
+    private static string SpeedText(LogEngine engine)
+    {
+        if (engine.FastActive)
+            return $"{engine.RecentHz:F1} Hz · fast stream {engine.StreamHz:F0} Hz · {engine.FastNote}";
+        var basic = $"{engine.RecentHz:F1} Hz · {engine.LastReadMs:F0} ms/read";
+        return engine.FastFallbackReason is { } why ? $"{basic} · standard logging ({why})" : basic;
     }
 
     private void StopLogging()

@@ -53,7 +53,16 @@ stock fingerprint opens as **Unverified** and is edited in Expert Mode, like any
 - **SUBUDS** logging too: Subaru RAM values (`10 03` → define-by-address → read), including Feedback / Fine
   Knock Correction that SSM can't reach. Addresses come from a RomRaider SUBUDS definition matched to the
   ECU's ID — the turbo WRX (`DIT`) and the NA FR-S / BRZ / 86 (`H4NA`, whose values are 4-byte floats) are
-  both built in. *Not yet checked on a live ECU.*
+  both built in.
+- **Fast logging (2015–2021 WRX)**: instead of one `0x22` request per sample (~25 Hz), the ECU is told to
+  *push* the five most important RAM windows by itself every 10 ms with UDS `0x2A` (after the read-only
+  SecurityAccess level 5 — never the programming session, never flash). Everything else (temperatures, trims,
+  OBD-II, SSM) refreshes in the background over `0x22` at ~20 Hz. Rows are written when a value changes (the
+  stock ECU only refreshes its RAM ~25 Hz), with 10 ms timestamps and a 500 ms heartbeat. Works over the OBDX
+  Pro VX (DVI) and the Tactrix; if the ECU refuses, logging falls back to plain `0x22` on its own, and a brief
+  interruption retries after 3 s. Connect asks UDS `22 F182` before SSM, so a 2019+ ECU no longer waits out
+  SSM timeouts. *Built from the measurements on a real 2020 WRX; the desktop port is checked against a
+  simulated ECU, not yet in the car.*
 
 ### Log viewer and tuning help
 - **Logging on the tune tables** — open any table and shade it by logged data: a hit-count heatmap, or the

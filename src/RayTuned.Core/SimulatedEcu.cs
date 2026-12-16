@@ -78,7 +78,76 @@ public sealed class SimulatedEcu
         return ms.ToArray();
     }
 
+    // ---- UDS 0x2A periodic streaming, modelled on the real Hitachi SH7254x (see FAST_LOGGING notes) ----
+
+    private readonly object _lock = new();
+    private readonly HashSet<int> _unlocked = new();
+    /// <summary>Active periodic PDIDs (low byte of F2xx), in the order they were started.</summary>
+    private readonly List<int> _periodicActive = new();
+    private readonly Dictionary<long, byte> _ramOverlay = new();
+    public const int MaxPeriodicSlots = 5;
+
+    /// <summary>How many 0x2A periodic identifiers are streaming right now.</summary>
+    public int ActivePeriodic { get { lock (_lock) return _periodicActive.Count; } }
+
+    /// <summary>When true the fake ECU refuses 0x2A outright (like an ECU without the periodic service).</summary>
+    public bool RefusePeriodic { get; set; }
+
+    /// <summary>Change one byte of the fake ECU's RAM, so a test can see a logged value move.</summary>
+    public void PokeRam(long address, byte value) { lock (_lock) _ramOverlay[address] = value; }
+
+    private byte RamByte(long address) =>
+        _ramOverlay.TryGetValue(address, out var o) ? o
+        : SubUdsDef.SimulatorRam.TryGetValue(address, out var v) ? v : (byte)0;
+
+    /// <summary>
+    /// The raw CAN frames one 10 ms periodic tick puts on the bus: PDID F2xx on 0x771+xx, byte 0 the PDID index,
+    /// then the RAM bytes. Like the real ECU, only ONE contiguous block from the first defined range is sent
+    /// (length = all the ranges' lengths added, max 7) — any later ranges are ignored, which is the quirk that
+    /// forces one window per PDID.
+    /// </summary>
+    public List<CanFrame> PeriodicFrames()
+    {
+        lock (_lock)
+        {
+            var frames = new List<CanFrame>();
+            foreach (var idx in _periodicActive)
+            {
+                if (!_dynIds.TryGetValue(0xF200 | idx, out var ranges) || ranges.Count == 0) continue;
+                int len = Math.Min(7, ranges.Sum(r => r.Len));
+                var data = new byte[8];
+                data[0] = (byte)idx;
+                for (int k = 0; k < len; k++) data[1 + k] = RamByte(ranges[0].Addr + k);
+                frames.Add(new CanFrame(0x771 + idx, data));
+            }
+            return frames;
+        }
+    }
+
+    /// <summary>ReadDataByPeriodicIdentifier (0x2A): 03 xx starts ONE PDID (F2xx), 04 stops every one.</summary>
+    private byte[] Periodic(byte[] req)
+    {
+        if (RefusePeriodic) return B(0x7F, 0x2A, 0x11);
+        if (req.Length >= 2 && req.U(1) == 0x04) { _periodicActive.Clear(); return B(0x6A); }
+        if (req.Length < 3 || req.U(1) != 0x03) return B(0x7F, 0x2A, 0x12);
+        if (!_unlocked.Contains(5)) return B(0x7F, 0x2A, 0x33);            // securityAccessDenied
+        if (req.Length != 3) return B(0x7F, 0x2A, 0x31);                    // one PDID per request only
+        int idx = req.U(2);
+        if (!_dynIds.ContainsKey(0xF200 | idx)) return B(0x7F, 0x2A, 0x31); // not defined
+        if (!_periodicActive.Contains(idx))
+        {
+            if (_periodicActive.Count >= MaxPeriodicSlots) return B(0x7F, 0x2A, 0x22); // 6th slot
+            _periodicActive.Add(idx);
+        }
+        return B(0x6A);
+    }
+
     public byte[] Handle(byte[] req)
+    {
+        lock (_lock) return HandleCore(req);
+    }
+
+    private byte[] HandleCore(byte[] req)
     {
         if (req.Length == 0) return B(0x7F, 0x00, 0x13);
         return req.U(0) switch
@@ -99,6 +168,7 @@ public sealed class SimulatedEcu
             0xA8 => AddressRead(req),
             0x10 => SessionControl(req),
             0x2C => DefineOrClear(req),
+            0x2A => Periodic(req),
             0x22 => ReadDataByIdentifier(req),
             0x23 => ReadMemoryByAddress(req),
             0x27 => SecurityAccess(req),
@@ -130,6 +200,7 @@ public sealed class SimulatedEcu
         if (req.Length < 2) return B(0x7F, 0x27, 0x13);
         int sub = req.U(1);
         if (sub % 2 == 1) return B(0x67, sub, 0x11, 0x22, 0x33, 0x44); // seed 11223344
+        _unlocked.Add(sub - 1);
         return B(0x67, sub); // key accepted
     }
 
@@ -138,6 +209,13 @@ public sealed class SimulatedEcu
     {
         if (req.Length < 2 || req.U(1) is not (0x01 or 0x03 or 0x43 or 0x42)) return B(0x7F, 0x10, 0x12);
         if (req.U(1) == 0x42) _inKernel = true;
+        if (req.U(1) == 0x01)
+        {
+            // Back to the default session: the ECU relocks, forgets dynamic identifiers and stops streaming.
+            _unlocked.Clear();
+            _dynIds.Clear();
+            _periodicActive.Clear();
+        }
         return B(0x50, req.U(1));
     }
 
@@ -178,7 +256,7 @@ public sealed class SimulatedEcu
     /// <summary>SUBUDS DynamicallyDefineDataIdentifier (0x2C): 03 = clear all, 02 = define a did by RAM address.</summary>
     private byte[] DefineOrClear(byte[] req)
     {
-        if (req.Length >= 2 && req.U(1) == 0x03) { _dynIds.Clear(); return B(0x6C, 0x03); }
+        if (req.Length >= 2 && req.U(1) == 0x03) { _dynIds.Clear(); _periodicActive.Clear(); return B(0x6C, 0x03); }
         if (req.Length >= 10 && req.U(1) == 0x02 && req.U(4) == 0x14)
         {
             int did = (req.U(2) << 8) | req.U(3);
@@ -212,7 +290,7 @@ public sealed class SimulatedEcu
                 ms.WriteByte((byte)(did >> 8)); ms.WriteByte((byte)did);
                 foreach (var (addr, len) in ranges)
                     for (int k = 0; k < len; k++)
-                        ms.WriteByte(SubUdsDef.SimulatorRam.TryGetValue(addr + k, out var v) ? v : (byte)0);
+                        ms.WriteByte(RamByte(addr + k));
             }
             else if (GenericDids.TryGetValue(did, out var data))
             {

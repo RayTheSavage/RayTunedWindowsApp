@@ -19,6 +19,13 @@ public sealed class ObdxDviTransport : ICanTransport
 
     private SerialPort? _port;
     private readonly Channel<CanFrame> _rx = Channel.CreateUnbounded<CanFrame>();
+    // UDS 0x2A periodic frames (0x770–0x77F) on their own bounded queue: kept away from the diagnostic queue so
+    // ISO-TP's ClearReceive never eats them, and bounded so a stalled consumer can't grow it without limit.
+    private readonly Channel<CanFrame> _periodic = Channel.CreateBounded<CanFrame>(
+        new BoundedChannelOptions(4096) { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = true });
+    // A background 0x22 refresh, the 3E 80 keep-alive and the main thread can all write at once: one lock keeps
+    // their bytes from interleaving on the wire.
+    private readonly object _writeLock = new();
     private readonly ObdxDvi.Parser _parser = new();
     private Thread? _reader;
     private volatile bool _running;
@@ -72,6 +79,8 @@ public sealed class ObdxDviTransport : ICanTransport
                 SendDvi(ObdxDvi.CmdOpt, 0x01, 0x00); Thread.Sleep(20);    // no network write-response status
                 // The VX passes no frames without an acceptance filter, so install one per response id we listen on.
                 for (int i = 0; i < _acceptIds.Length; i++) { Write(ObdxDvi.FilterFrame(i, _acceptIds[i])); Thread.Sleep(20); }
+                // Plus one masked filter for the whole 0x770–0x77F block, so UDS 0x2A periodic frames get through.
+                Write(ObdxDvi.PeriodicFilterFrame(_acceptIds.Length)); Thread.Sleep(20);
                 SendDvi(ObdxDvi.CmdProto, 0x02, 0x01); Thread.Sleep(20);  // enable networking (ON)
                 ClearReceive();
             }
@@ -105,6 +114,7 @@ public sealed class ObdxDviTransport : ICanTransport
             _port?.Dispose();
             _port = null;
             ClearReceive();
+            ClearPeriodic();
         });
     }
 
@@ -128,12 +138,31 @@ public sealed class ObdxDviTransport : ICanTransport
         while (_rx.Reader.TryRead(out _)) { /* drain */ }
     }
 
+    public bool SupportsPeriodic => true;
+
+    public async Task<CanFrame?> ReceivePeriodicAsync(long timeoutMs, CancellationToken ct = default)
+    {
+        if (_periodic.Reader.TryRead(out var ready)) return ready;
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        cts.CancelAfter((int)Math.Max(0, timeoutMs));
+        try { return await _periodic.Reader.ReadAsync(cts.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
+    }
+
+    public void ClearPeriodic()
+    {
+        while (_periodic.Reader.TryRead(out _)) { /* drain */ }
+    }
+
     // ---- internals -------------------------------------------------------------------
 
     private void Write(byte[] bytes)
     {
-        var p = _port ?? throw new IOException("DVI adapter is not open");
-        p.Write(bytes, 0, bytes.Length);
+        lock (_writeLock)
+        {
+            var p = _port ?? throw new IOException("DVI adapter is not open");
+            p.Write(bytes, 0, bytes.Length);
+        }
     }
 
     private void WriteAscii(string text)
@@ -191,6 +220,12 @@ public sealed class ObdxDviTransport : ICanTransport
     {
         _sawFrame = true;
         var can = ObdxDvi.RecvCan(command, data);
+        if (can != null && CanIds.IsPeriodic(can.Id))
+        {
+            // 100 Hz × up to 5 ids: never logged frame-by-frame (it would flood the debug console).
+            _periodic.Writer.TryWrite(can);
+            return;
+        }
         if (can != null)
         {
             bool accepted = Array.IndexOf(_acceptIds, can.Id) >= 0;
