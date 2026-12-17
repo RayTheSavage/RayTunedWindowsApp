@@ -178,8 +178,7 @@ public static class SubaruFlasher
 
             await Task.Delay(100, ct).ConfigureAwait(false); // FastECU waits here before asking for the checksum
             onNote?.Invoke("Verifying the ECU's checksum…");
-            if (!await RetryingAsync(20, () => UdsFlash.RoutineControlAsync(ecu, UdsFlash.RoutineStart, ChecksumRoutine, ChecksumParams, ct: ct), ct).ConfigureAwait(false))
-                throw new FlashException("The ECU's checksum never verified after the write.");
+            await VerifyChecksumAsync(ecu, ct).ConfigureAwait(false);
         }
         catch (SecurityAccessException e)
         {
@@ -279,6 +278,38 @@ public static class SubaruFlasher
         if (SessionRefused(r)) return false;
         throw new FlashException($"Unexpected answer to the programming session request (10 02): {CanBytes.ToHex(r)}. Nothing was erased.");
     }
+
+    /// <summary>
+    /// The kernel's own check of what landed (31 01 02 02 01 → 71 01 02 02), retried up to 20 times for a flaky
+    /// link — except NRC 0x22: that is the kernel saying the written flash doesn't add up, and asking again
+    /// can't change it, so it stops at once instead of spending 20 tries (as the Android flasher does).
+    /// </summary>
+    private static async Task VerifyChecksumAsync(EcuClient ecu, CancellationToken ct)
+    {
+        Exception? last = null;
+        for (int attempt = 0; attempt < 20; attempt++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (attempt > 0) await Task.Delay(150, ct).ConfigureAwait(false);
+            try
+            {
+                await UdsFlash.RoutineControlAsync(ecu, UdsFlash.RoutineStart, ChecksumRoutine, ChecksumParams, ct: ct).ConfigureAwait(false);
+                return;
+            }
+            catch (FlashException e) when (e.Nrc == ChecksumMismatchNrc)
+            {
+                throw new FlashException(
+                    "ROM checksum error: the ECU reports the written flash does not add up (NRC 0x22). " +
+                    "Keep the ignition on and write your backup back with Restore; if the car won't connect, use Recover a stuck ECU.",
+                    ChecksumMismatchNrc);
+            }
+            catch (FlashException e) { last = e; }
+            catch (IsoTpException e) { last = e; }
+        }
+        throw new FlashException($"The ECU's checksum never verified after the write: {last?.Message}");
+    }
+
+    private const int ChecksumMismatchNrc = 0x22;
 
     private static async Task<bool> RetryingAsync(int attempts, Func<Task> step, CancellationToken ct)
     {

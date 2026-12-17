@@ -3,7 +3,10 @@ namespace RayTuned.Core;
 /// <summary>Thrown when a flashing step (session, download, transfer, exit, routine) is refused.</summary>
 public sealed class FlashException : Exception
 {
-    public FlashException(string message) : base(message) { }
+    public FlashException(string message, int? nrc = null) : base(message) { Nrc = nrc; }
+
+    /// <summary>The UDS negative response code when the ECU refused (7F xx nrc); null for anything else.</summary>
+    public int? Nrc { get; }
 }
 
 /// <summary>
@@ -160,7 +163,7 @@ public static class UdsFlash
         if (resp.Length > 0 && resp.U(0) == NegativeResponse)
         {
             int nrc = resp.Length >= 3 ? resp.U(2) : -1;
-            throw new FlashException($"ECU refused while {doing}: NRC 0x{nrc:X2} ({CanBytes.ToHex(resp)})");
+            throw new FlashException($"ECU refused while {doing}: NRC 0x{nrc:X2} ({CanBytes.ToHex(resp)})", nrc >= 0 ? nrc : null);
         }
         if (resp.Length == 0 || resp.U(0) != requestSid + 0x40)
             throw new FlashException($"Unexpected answer while {doing}: {CanBytes.ToHex(resp)}");

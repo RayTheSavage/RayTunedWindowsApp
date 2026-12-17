@@ -295,8 +295,23 @@ public sealed class SimulatedEcu
         if (req.Length < 4) return B(0x7F, 0x31, 0x13);
         int routine = (req.U(2) << 8) | req.U(3);
         if (routine == 0x0201) { _erased = true; _flashWrites.Clear(); }
+        if (routine == 0x0202)
+        {
+            ChecksumRequests++;
+            if (ChecksumNrc is int nrc && (ChecksumFailures is not int n || ChecksumRequests <= n))
+                return B(0x7F, 0x31, nrc);
+        }
         return B(0x71, req.U(1), req.U(2), req.U(3));
     }
+
+    /// <summary>How many post-write checksum routines (31 01 02 02) were asked for.</summary>
+    public int ChecksumRequests { get; private set; }
+
+    /// <summary>When set, the checksum routine answers 7F 31 with this NRC (0x22 = flash doesn't add up).</summary>
+    public int? ChecksumNrc { get; set; }
+
+    /// <summary>With <see cref="ChecksumNrc"/>: refuse only the first this-many requests, then pass. Null = always.</summary>
+    public int? ChecksumFailures { get; set; }
 
     /// <summary>SubaruTransferRequest (0xB6 addr3 data…): store the block; the real bootloader needs an erase first.</summary>
     private byte[] FlashBlock(byte[] req)
