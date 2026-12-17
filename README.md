@@ -92,7 +92,8 @@ stock fingerprint opens as **Unverified** and is edited in Expert Mode, like any
   (the bench way; if the ECU refuses it, FastECU's **in-car way**: quiet the car's other modules with the
   dealer tool's broadcast frames, `10 03` → key → `10 02` → 900 ms, and always wake them again afterwards)
   → RequestDownload the code region → erase → per-256-byte SubaruTransferRequest (`0xB6`) of SSM4-encrypted
-  blocks → transfer exit → checksum verify. Crypto verified against the bootloader's own test vectors.
+  blocks → transfer exit → the kernel's own checksum verify (`31 01 02 02 01`, retried for a flaky link, but
+  stopping at once on NRC `0x22` — the written flash doesn't add up, which no retry can change). Crypto verified against the bootloader's own test vectors.
   Gates enforced by `EcuFlasher`: wired cable only (never Bluetooth), valid factory checksums for a supported
   calibration (foreign / other-tool / corrupt ROMs refused), the SH72543/SH72544 signature confirmed, battery
   ≥ 12 V, **engine off** (OBD-II RPM must read 0). **Restore** writes a loaded backup straight back — the

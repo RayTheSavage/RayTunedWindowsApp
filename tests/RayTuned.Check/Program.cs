@@ -657,6 +657,24 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
             "bench ECU: 10 43 / 10 42 taken, no broadcast frames sent to the car");
         benchSession.CloseAsync().GetAwaiter().GetResult();
 
+        // Hardware checksum verify (31 01 02 02 01): NRC 0x22 fails fast; anything else is retried (up to 20).
+        string? VerifyReason(SimulatedEcu e2)
+        {
+            var s2 = new EcuSession(new SimulatedTransport(e2));
+            s2.ConnectAsync().GetAwaiter().GetResult();
+            try { return Reason(() => EcuFlasher.FlashAsync(s2, stock, null, 13.0)); }
+            finally { s2.CloseAsync().GetAwaiter().GetResult(); }
+        }
+        var mismatch = new SimulatedEcu(() => stock) { EngineRpm = 0, ChecksumNrc = 0x22 };
+        Check(VerifyReason(mismatch)?.Contains("does not add up (NRC 0x22)") == true && mismatch.ChecksumRequests == 1,
+            "checksum verify: NRC 0x22 (flash doesn't add up) stops after one request, no 20 retries");
+        var flaky = new SimulatedEcu(() => stock) { EngineRpm = 0, ChecksumNrc = 0x24, ChecksumFailures = 3 };
+        Check(VerifyReason(flaky) == null && flaky.ChecksumRequests == 4 && flaky.WrittenCode().AsSpan().SequenceEqual(expected),
+            "checksum verify: another refusal is retried, and passes on the 4th try");
+        var stubborn = new SimulatedEcu(() => stock) { EngineRpm = 0, ChecksumNrc = 0x24 };
+        Check(VerifyReason(stubborn)?.Contains("never verified") == true && stubborn.ChecksumRequests == 20,
+            "checksum verify: a refusal that never clears gives up after 20 tries");
+
         // Flash preflight: engine must be off (RPM == 0).
         var running = new SimulatedEcu(() => stock); // default 3000 rpm
         var runSession = new EcuSession(new SimulatedTransport(running));
