@@ -147,9 +147,17 @@ public sealed class SimulatedEcu
         lock (_lock) return HandleCore(req);
     }
 
+    /// <summary>Engine speed reported on OBD-II PID 0x0C. Set 0 for "ignition on, engine off" (the flash preflight).</summary>
+    public int EngineRpm { get; set; } = 3000;
+
+    /// <summary>The only services an ECU stuck in its onboard kernel still answers; everything else gets silence.</summary>
+    private static readonly HashSet<int> KernelServices = new() { 0x10, 0x11, 0x27, 0x31, 0x34, 0x37, 0x3E, 0xB6 };
+
     private byte[] HandleCore(byte[] req)
     {
         if (req.Length == 0) return B(0x7F, 0x00, 0x13);
+        // Boot-looped: the kernel doesn't run the normal diagnostic stack — no OBD-II, SSM or UDS identity answers.
+        if (_inKernel && !KernelServices.Contains(req.U(0))) return Array.Empty<byte>();
         return req.U(0) switch
         {
             0x01 => Mode01(req),
@@ -181,21 +189,58 @@ public sealed class SimulatedEcu
         };
     }
 
+    /// <summary>How many 0x23 ReadMemoryByAddress requests were answered (successfully or not).</summary>
+    public int ReadMemoryRequests { get; private set; }
+
+    /// <summary>When set, a 0x23 read longer than this is refused (7F 23 31) — like a link that can't carry the burst.</summary>
+    public int? MaxReadLength { get; set; }
+
     /// <summary>ReadMemoryByAddress (0x23 0x24 00 a2 a1 a0 l1 l0): the FastECU read path, served from the flash ROM.</summary>
     private byte[] ReadMemoryByAddress(byte[] req)
     {
+        ReadMemoryRequests++;
         if (req.Length != 8 || req.U(1) != 0x24) return B(0x7F, 0x23, 0x13);
         var flash = _rom?.Invoke();
         if (flash == null) return B(0x7F, 0x23, 0x22);
         int addr = (req.U(3) << 16) | (req.U(4) << 8) | req.U(5);
         int len = (req.U(6) << 8) | req.U(7);
+        if (MaxReadLength is int max && len > max) return B(0x7F, 0x23, 0x31);
         if (addr < 0 || len < 1 || addr + len > flash.Length) return B(0x7F, 0x23, 0x31);
         return Concat(B(0x63), flash[addr..(addr + len)]);
     }
 
     /// <summary>SecurityAccess (0x27): odd sub = give a fixed seed; even sub = accept any key (the fake ECU doesn't check).</summary>
+    /// <summary>
+    /// In the car (as the dealer tool sees it): the bench session 10 43 is refused, the key is only answered in session
+    /// 03 (silence otherwise), and 10 02 — with the key — is the way into the kernel. Off = a bench ECU.
+    /// </summary>
+    public bool InCar { get; set; }
+
+    /// <summary>In-car ECU that ignores the functional (0x7DF) 10 03, so the flasher must send 7E0 10 03 itself.</summary>
+    public bool IgnoresFunctionalSession { get; set; }
+
+    /// <summary>Answer 10 02 with this NRC instead of entering the kernel (e.g. 0x22 = conditions not correct).</summary>
+    public int? RefuseProgrammingNrc { get; set; }
+
+    private int _session = 0x01;
+
+    /// <summary>Every single frame sent to another module or the functional id, in order (the quiet / wake broadcasts).</summary>
+    public List<(int Id, byte[] Payload)> Broadcasts { get; } = new();
+
+    /// <summary>A frame the ECU hears but doesn't answer (another module's id, or the functional 0x7DF).</summary>
+    public void Overheard(int id, byte[] payload)
+    {
+        lock (_lock)
+        {
+            Broadcasts.Add((id, payload));
+            if (id == 0x7DF && payload.Length >= 2 && payload.U(0) == 0x10 && !IgnoresFunctionalSession && !_inKernel)
+                _session = payload.U(1);
+        }
+    }
+
     private byte[] SecurityAccess(byte[] req)
     {
+        if (InCar && _session != 0x03) return Array.Empty<byte>(); // in the car, 27 is answered in session 03 only
         _securityAccessSeen++;
         if (req.Length < 2) return B(0x7F, 0x27, 0x13);
         int sub = req.U(1);
@@ -207,8 +252,17 @@ public sealed class SimulatedEcu
     /// <summary>DiagnosticSessionControl (0x10): 0x42 jumps to the onboard kernel, which is where RequestDownload is taken.</summary>
     private byte[] SessionControl(byte[] req)
     {
-        if (req.Length < 2 || req.U(1) is not (0x01 or 0x03 or 0x43 or 0x42)) return B(0x7F, 0x10, 0x12);
+        if (req.Length < 2 || req.U(1) is not (0x01 or 0x02 or 0x03 or 0x43 or 0x42)) return B(0x7F, 0x10, 0x12);
+        if (InCar && req.U(1) is 0x43 or 0x42) return B(0x7F, 0x10, 0x22);   // the bench way is refused in the car
+        if (req.U(1) == 0x02)
+        {
+            if (!InCar) return B(0x7F, 0x10, 0x12);
+            if (!_unlocked.Contains(1)) return B(0x7F, 0x10, 0x33);
+            if (RefuseProgrammingNrc is int nrc) return B(0x7F, 0x10, (byte)nrc);
+            _inKernel = true;
+        }
         if (req.U(1) == 0x42) _inKernel = true;
+        _session = req.U(1);
         if (req.U(1) == 0x01)
         {
             // Back to the default session: the ECU relocks, forgets dynamic identifiers and stops streaming.
@@ -346,7 +400,7 @@ public sealed class SimulatedEcu
         for (int i = 1; i < req.Length; i++)
         {
             int pid = req.U(i);
-            byte[]? data = pid % 0x20 == 0 ? SupportMask(pid) : Encode(pid);
+            byte[]? data = pid % 0x20 == 0 ? SupportMask(pid) : pid == 0x0C ? B2(EngineRpm * 4) : Encode(pid);
             if (data != null)
             {
                 ms.WriteByte((byte)pid);

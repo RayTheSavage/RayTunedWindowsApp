@@ -46,6 +46,14 @@ public partial class ConnectionBar : UserControl
         var list = Adapters.Discover();
         Cmb.ItemsSource = list;
         if (Cmb.SelectedIndex < 0 && list.Count > 0) Cmb.SelectedIndex = 0;
+        _conn.Selected = Cmb.SelectedItem as AdapterChoice;
+        Cmb.SelectionChanged -= Cmb_SelectionChanged;
+        Cmb.SelectionChanged += Cmb_SelectionChanged;
+    }
+
+    private void Cmb_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        _conn.Selected = Cmb.SelectedItem as AdapterChoice;
     }
 
     private void Rescan_Click(object sender, RoutedEventArgs e) => RefreshAdapters();

@@ -18,6 +18,8 @@ public sealed class AppConnection
     public EcuSession? Session { get; private set; }
     public EcuInfo? Info { get; private set; }
     public AdapterChoice? Adapter { get; private set; }
+    /// <summary>The cable picked in the top bar, connected or not — boot-loop recovery opens it without connecting.</summary>
+    public AdapterChoice? Selected { get; set; }
     /// <summary>The transport's own name, e.g. "OBDX Pro VX (COM7, DVI)" — shows which path connected.</summary>
     public string? Mode { get; private set; }
     public double? Volts { get; private set; }
@@ -109,6 +111,22 @@ public sealed class AppConnection
         {
             Changed?.Invoke();
         }
+    }
+
+    /// <summary>
+    /// Opens the selected cable for boot-loop recovery: no identify, and not registered as the app's connection
+    /// (a stuck ECU can't be "connected"). The caller closes the returned session.
+    /// </summary>
+    public async Task<EcuSession> OpenForRecoveryAsync()
+    {
+        var choice = Selected ?? Adapter ?? throw new InvalidOperationException("Pick your cable in the top bar first (plug it in and press ↻).");
+        await DisconnectAsync();
+        var transport = choice.Create();
+        transport.TrafficListener = _captureTraffic ? OnTraffic : null;
+        var session = new EcuSession(new CanLink(transport, wired: choice.Wired));
+        try { await session.OpenForRecoveryAsync(); }
+        catch { try { await session.CloseAsync(); } catch { } throw; }
+        return session;
     }
 
     /// <summary>Connect to the built-in simulator — for the offline demos / screenshots.</summary>

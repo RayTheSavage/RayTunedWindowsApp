@@ -38,10 +38,12 @@ stock fingerprint opens as **Unverified** and is edited in Expert Mode, like any
   USB, driven in native **DVI** binary mode for fast logging (~25 Hz). Both hand over raw CAN; RayTuned does
   ISO-TP, SSM and OBD-II itself.
 - Connect reads supported PIDs, VIN (→ car detection), SSM ROM ID, cal ID and voltage.
-- Back up the ROM — read twice and compared, saved as a `.bin`; nothing is written. The read path matches the
-  ECU:
+- Back up the ROM, saved as a `.bin`; nothing is written. The read path matches the ECU:
   - **WRX** — Jengacat's FastECU way: extended session, SecurityAccess unlock, UDS `0x23` ReadMemoryByAddress
-    in 1 KB blocks (the path that works on this ECU).
+    in **4,080-byte blocks** (the most one ISO-TP answer carries — 4× fewer requests than 1 KB), stepping down
+    to 1 KB and 128 B by itself if a cable drops the long bursts. One pass, then the image's own factory
+    checksum and markers vouch for it; only a ROM whose checksum doesn't add up is read a second time and
+    compared.
   - **FR-S / BRZ / 86** — over the Denso **on-board kernel** (connect → SecurityAccess → jump to the kernel →
     `0xB7` page dump → decrypt), the way FastECU reads it. No external kernel binary is needed.
 
@@ -87,12 +89,18 @@ stock fingerprint opens as **Unverified** and is edited in Expert Mode, like any
 ### Flashing / write
 - **WRX (2015–2021), done** and unlocked (no bench-test gate). Technique: Jengacat's FastECU SH72543/SH72544
   CAN bootloader — vendor session `0x43` → SecurityAccess (16-round Feistel seed/key) → kernel session `0x42`
+  (the bench way; if the ECU refuses it, FastECU's **in-car way**: quiet the car's other modules with the
+  dealer tool's broadcast frames, `10 03` → key → `10 02` → 900 ms, and always wake them again afterwards)
   → RequestDownload the code region → erase → per-256-byte SubaruTransferRequest (`0xB6`) of SSM4-encrypted
   blocks → transfer exit → checksum verify. Crypto verified against the bootloader's own test vectors.
   Gates enforced by `EcuFlasher`: wired cable only (never Bluetooth), valid factory checksums for a supported
   calibration (foreign / other-tool / corrupt ROMs refused), the SH72543/SH72544 signature confirmed, battery
-  ≥ 12 V. **Restore** writes a loaded backup straight back — the recovery after a bad write. *Not yet
-  confirmed on a running ECU; `--flashdemo` opens the screen offline.*
+  ≥ 12 V, **engine off** (OBD-II RPM must read 0). **Restore** writes a loaded backup straight back — the
+  recovery after a bad write. **Boot-loop recovery**: an ECU an interrupted write left in its flash kernel
+  answers no normal connect, so *Recover a stuck ECU* opens the cable without identifying the car, probes a
+  bare RequestDownload (`74 20` = kernel alive; a healthy ECU refuses it and is left alone) and writes the
+  saved stock backup back (complete, valid factory checksums). *Not yet confirmed on a running ECU;
+  `--flashdemo` opens the screen offline.*
 - **FR-S / BRZ / 86 (Denso SH72531)** — the read + write **engine** is ported from FastECU (on-board kernel;
   seed/key and payload cipher unit-tested). The **read (backup) is wired and usable today**; the **write is
   not enabled** — the write code is complete and guardrailed (refuses anything but a 1.25 MB image with a

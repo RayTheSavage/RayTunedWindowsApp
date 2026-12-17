@@ -51,6 +51,12 @@ public sealed class EcuSession
         return await IdentifyAsync(ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Opens the cable WITHOUT asking the car who it is — for boot-loop recovery, where the ECU is stuck in its
+    /// onboard kernel and answers none of the identity requests a normal connect makes. <see cref="Info"/> stays null.
+    /// </summary>
+    public Task OpenForRecoveryAsync(CancellationToken ct = default) => Link.OpenAsync(ct);
+
     /// <summary>Asks the car who it is. Throws <see cref="NoEcuAnswerException"/> if nothing answers.</summary>
     public async Task<EcuInfo> IdentifyAsync(CancellationToken ct = default)
     {

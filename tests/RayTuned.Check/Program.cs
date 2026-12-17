@@ -495,7 +495,7 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
             "WRX stock ROM has the SH72543 signature (55 55 FF FF) at 0x6000");
 
         // End to end: flash the stock ROM back onto a matching ECU, check the exact encrypted bytes landed.
-        var ecu = new SimulatedEcu(() => stock);
+        var ecu = new SimulatedEcu(() => stock) { EngineRpm = 0 };
         var session = new EcuSession(new SimulatedTransport(ecu));
         session.ConnectAsync().GetAwaiter().GetResult();
         var backup = new RomBackup(stock, null);
@@ -508,7 +508,7 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
         string? Reason(Func<Task> act) { try { act().GetAwaiter().GetResult(); return null; } catch (FlashException e) { return e.Message; } }
 
         // The app no longer makes a backup — a tuner supplies the user's file — so a flash with NO backup works.
-        var nb = new SimulatedEcu(() => stock);
+        var nb = new SimulatedEcu(() => stock) { EngineRpm = 0 };
         var nbSession = new EcuSession(new SimulatedTransport(nb));
         nbSession.ConnectAsync().GetAwaiter().GetResult();
         Check(Reason(() => EcuFlasher.FlashAsync(nbSession, stock, null, 13.0)) == null && nb.WrittenCode().Length == FlashRegion.RomCode2Mb.Size,
@@ -516,7 +516,7 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
         nbSession.CloseAsync().GetAwaiter().GetResult();
 
         // Restore: writing a saved backup back to the ECU (recovery) sends that backup's code region.
-        var rEcu = new SimulatedEcu(() => stock);
+        var rEcu = new SimulatedEcu(() => stock) { EngineRpm = 0 };
         var rSession = new EcuSession(new SimulatedTransport(rEcu));
         rSession.ConnectAsync().GetAwaiter().GetResult();
         int restored = EcuFlasher.RestoreAsync(rSession, new RomBackup(stock, null), 13.0).GetAwaiter().GetResult();
@@ -525,26 +525,145 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
         rSession.CloseAsync().GetAwaiter().GetResult();
 
         // FastECU read path: extended session + SecurityAccess unlock + UDS 0x23 reads the whole 2 MB ROM.
-        var rdEcu = new SimulatedEcu(() => stock);
+        var rdEcu = new SimulatedEcu(() => stock) { EngineRpm = 0 };
         var rdSession = new EcuSession(new SimulatedTransport(rdEcu));
         rdSession.ConnectAsync().GetAwaiter().GetResult();
         var oneBlock = UdsFlash.ReadMemoryByAddressAsync(rdSession.Ecu, 0x6000, 0x400).GetAwaiter().GetResult();
         Check(oneBlock.Length == 0x400 && oneBlock.AsSpan().SequenceEqual(stock.AsSpan(0x6000, 0x400)), "UDS 0x23 reads a 1024-byte block at the right address");
         var udsRom = RomReader.ReadViaUdsAsync(rdSession.Ecu, EngineProfile.WrxFa20_2015_2021, 0x200000).GetAwaiter().GetResult();
         Check(udsRom.AsSpan().SequenceEqual(stock), "FastECU UDS read (10 03 + unlock + 0x23) returns the full 2 MB ROM");
+        int reqBefore = rdEcu.ReadMemoryRequests;
         var udsBackup = RomReader.BackupViaUdsAsync(rdSession.Ecu, EngineProfile.WrxFa20_2015_2021, 0x200000).GetAwaiter().GetResult();
-        Check(udsBackup.Rom.AsSpan().SequenceEqual(stock) && udsBackup.StoppedAt == null, "FastECU UDS backup reads twice and matches");
+        int onePass = (0x200000 + 0x0FF0 - 1) / 0x0FF0;
+        int reqs = rdEcu.ReadMemoryRequests - reqBefore;
+        Check(udsBackup.Rom.AsSpan().SequenceEqual(stock) && udsBackup.StoppedAt == null && reqs == onePass,
+            $"fast ROM read: one pass of 4,080-byte blocks ({reqs} requests, not 2 × 2,048), vouched for by the ROM's own checksum");
+        Check(RomReader.SelfVerifies(stock), "fast ROM read: a stock 2 MB WRX image self-verifies (Sum16 + markers)");
+
+        // A link that can't carry a 4 KB burst: the read steps down and still returns the whole ROM.
+        rdEcu.MaxReadLength = 0x400;
+        var notes = new List<string>();
+        var stepped = RomReader.ReadViaUdsAsync(rdSession.Ecu, EngineProfile.WrxFa20_2015_2021, 0x200000, onNote: notes.Add).GetAwaiter().GetResult();
+        Check(stepped.AsSpan().SequenceEqual(stock) && notes.Any(n => n.Contains("1024-byte")),
+            "fast ROM read: steps down 4,080 → 1,024 when the big block is refused, and still reads it all");
+        rdEcu.MaxReadLength = 0x80;
+        notes.Clear();
+        var stepped2 = RomReader.ReadViaUdsAsync(rdSession.Ecu, EngineProfile.WrxFa20_2015_2021, 0x10000, onNote: notes.Add).GetAwaiter().GetResult();
+        Check(stepped2.AsSpan().SequenceEqual(stock.AsSpan(0, 0x10000)) && notes.Any(n => n.Contains("128-byte")),
+            "fast ROM read: steps all the way down to 128-byte blocks if it has to");
+        rdEcu.MaxReadLength = null;
         rdSession.CloseAsync().GetAwaiter().GetResult();
 
+        // A ROM whose checksum doesn't add up can't vouch for itself: read a second time and compared.
+        var unfixed = (byte[])stock.Clone();
+        unfixed[0x100000] ^= 0x5A;
+        var ufEcu = new SimulatedEcu(() => unfixed);
+        var ufSession = new EcuSession(new SimulatedTransport(ufEcu));
+        ufSession.ConnectAsync().GetAwaiter().GetResult();
+        var ufBackup = RomReader.BackupViaUdsAsync(ufSession.Ecu, EngineProfile.WrxFa20_2015_2021, 0x200000).GetAwaiter().GetResult();
+        Check(!RomReader.SelfVerifies(unfixed) && ufBackup.Rom.AsSpan().SequenceEqual(unfixed) && ufEcu.ReadMemoryRequests == 2 * onePass,
+            "fast ROM read: an image with a bad checksum is read twice and compared");
+        ufSession.CloseAsync().GetAwaiter().GetResult();
+
+        // Cancelling mid-read still leaves the session (10 01) so the bus is clean for whatever comes next.
+        var cxEcu = new SimulatedEcu(() => stock) { EngineRpm = 0 };
+        var cxSession = new EcuSession(new SimulatedTransport(cxEcu));
+        cxSession.ConnectAsync().GetAwaiter().GetResult();
+        using (var cx = new CancellationTokenSource())
+        {
+            bool cancelled = false;
+            try { RomReader.ReadViaUdsAsync(cxSession.Ecu, EngineProfile.WrxFa20_2015_2021, 0x200000, onProgress: p => { if (p > 0.1) cx.Cancel(); }, ct: cx.Token).GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { cancelled = true; }
+            var afterCancel = UdsFlash.ReadMemoryByAddressAsync(cxSession.Ecu, 0, 4).GetAwaiter().GetResult();
+            Check(cancelled && afterCancel.Length == 4, "fast ROM read: a cancel stops cleanly and the ECU still answers right after");
+        }
+        cxSession.CloseAsync().GetAwaiter().GetResult();
+
         // fd801dc boot-loop recovery: an ECU stuck in its onboard kernel is rewritten with NO session/key traffic.
-        var blEcu = new SimulatedEcu(() => stock);
+        var blEcu = new SimulatedEcu(() => stock) { EngineRpm = 0 };
         blEcu.SetInKernel(true);
         var blSession = new EcuSession(new SimulatedTransport(blEcu));
-        blSession.ConnectAsync().GetAwaiter().GetResult();
-        int blWritten = EcuFlasher.FlashAsync(blSession, stock, null, 13.0).GetAwaiter().GetResult();
-        Check(blWritten == FlashRegion.RomCode2Mb.Size && blEcu.SecurityAccessSeen == 0 && blEcu.WrittenCode().AsSpan().SequenceEqual(expected),
-            "boot-loop recovery: a kernel-stuck ECU is rewritten with no session/key traffic");
+        bool normalConnectFails = false;
+        try { blSession.ConnectAsync().GetAwaiter().GetResult(); } catch (NoEcuAnswerException) { normalConnectFails = true; }
+        Check(normalConnectFails, "boot-loop recovery: a kernel-stuck ECU doesn't answer a normal connect (why recovery needs its own way in)");
         blSession.CloseAsync().GetAwaiter().GetResult();
+        blSession = new EcuSession(new SimulatedTransport(blEcu));
+        blSession.OpenForRecoveryAsync().GetAwaiter().GetResult();
+        var blNotes = new List<string>();
+        int blWritten = EcuFlasher.RecoverAsync(blSession, new RomBackup(stock, null), blNotes.Add).GetAwaiter().GetResult();
+        Check(blWritten == FlashRegion.RomCode2Mb.Size && blEcu.SecurityAccessSeen == 0 && blEcu.WrittenCode().AsSpan().SequenceEqual(expected)
+              && blNotes.Any(n => n.Contains("Kernel found")),
+            "boot-loop recovery: opened without identify, kernel found by a bare 0x34, backup written back with no session/key traffic");
+        blSession.CloseAsync().GetAwaiter().GetResult();
+
+        string? RecoverReason(SimulatedEcu e2, RomBackup b)
+        {
+            var s2 = new EcuSession(new SimulatedTransport(e2));
+            s2.OpenForRecoveryAsync().GetAwaiter().GetResult();
+            try { return Reason(() => EcuFlasher.RecoverAsync(s2, b)); }
+            finally { s2.CloseAsync().GetAwaiter().GetResult(); }
+        }
+        var healthy = new SimulatedEcu(() => stock) { EngineRpm = 0 };
+        Check(RecoverReason(healthy, new RomBackup(stock, null))?.Contains("isn't stuck in its kernel") == true && healthy.WrittenCode().Length == 0,
+            "boot-loop recovery: refused on a healthy ECU (bare 0x34 refused), nothing written");
+        var badBackup = (byte[])stock.Clone();
+        badBackup[0x100000] ^= 0x5A;
+        var stuck2 = new SimulatedEcu(() => stock) { EngineRpm = 0 };
+        stuck2.SetInKernel(true);
+        Check(RecoverReason(stuck2, new RomBackup(badBackup, null))?.Contains("valid factory checksums") == true && stuck2.WrittenCode().Length == 0,
+            "boot-loop recovery: refused for a backup whose checksums don't add up, nothing written");
+        Check(RecoverReason(stuck2, new RomBackup(stock[..0x100000], 0x100000))?.Contains("incomplete") == true && stuck2.WrittenCode().Length == 0,
+            "boot-loop recovery: refused for an incomplete backup, nothing written");
+
+        // In-car kernel entry (FastECU's in_car): bench 10 43 refused → quiet the car → key in session 03 → 10 02 → write → wake.
+        bool SameFrames(IEnumerable<(int Id, byte[] Payload)> got, IEnumerable<(int Id, byte[] Payload, int WaitMs)> want) =>
+            got.Select(f => (f.Id, CanBytes.ToHex(f.Payload))).SequenceEqual(want.Select(f => (f.Id, CanBytes.ToHex(f.Payload))));
+        var quiet = SubaruFlasher.QuietFrames;
+        var awake = SubaruFlasher.AwakeFrames;
+
+        var car = new SimulatedEcu(() => stock) { EngineRpm = 0, InCar = true };
+        var carSession = new EcuSession(new SimulatedTransport(car));
+        carSession.ConnectAsync().GetAwaiter().GetResult();
+        var carNotes = new List<string>();
+        int carWritten = EcuFlasher.FlashAsync(carSession, stock, null, 13.0, carNotes.Add).GetAwaiter().GetResult();
+        Check(carWritten == FlashRegion.RomCode2Mb.Size && car.WrittenCode().AsSpan().SequenceEqual(expected) && carNotes.Any(n => n.Contains("in-car way")),
+            "in-car entry: bench 10 43 refused → quiet → key → 10 02 → the whole code region written");
+        Check(SameFrames(car.Broadcasts, quiet.Concat(awake)),
+            "in-car entry: FastECU's exact 9 quiet frames before, and 3 wake frames after the write");
+        carSession.CloseAsync().GetAwaiter().GetResult();
+
+        var deaf = new SimulatedEcu(() => stock) { EngineRpm = 0, InCar = true, IgnoresFunctionalSession = true };
+        var deafSession = new EcuSession(new SimulatedTransport(deaf));
+        deafSession.ConnectAsync().GetAwaiter().GetResult();
+        var deafNotes = new List<string>();
+        int deafWritten = EcuFlasher.FlashAsync(deafSession, stock, null, 13.0, deafNotes.Add).GetAwaiter().GetResult();
+        Check(deafWritten == FlashRegion.RomCode2Mb.Size && deaf.WrittenCode().AsSpan().SequenceEqual(expected) && deafNotes.Any(n => n.Contains("(10 03) directly")),
+            "in-car entry: an ECU that ignored the broadcast 10 03 gets 7E0 10 03 directly, then writes");
+        deafSession.CloseAsync().GetAwaiter().GetResult();
+
+        var blocked = new SimulatedEcu(() => stock) { EngineRpm = 0, InCar = true, RefuseProgrammingNrc = 0x22 };
+        var blockedSession = new EcuSession(new SimulatedTransport(blocked));
+        blockedSession.ConnectAsync().GetAwaiter().GetResult();
+        Check(Reason(() => EcuFlasher.FlashAsync(blockedSession, stock, null, 13.0))?.Contains("conditions not correct") == true
+              && blocked.WrittenCode().Length == 0 && SameFrames(blocked.Broadcasts.TakeLast(awake.Length), awake),
+            "in-car entry: 10 02 refused (NRC 0x22) stops before the erase, and the car is still woken");
+        blockedSession.CloseAsync().GetAwaiter().GetResult();
+
+        var bench = new SimulatedEcu(() => stock) { EngineRpm = 0 };
+        var benchSession = new EcuSession(new SimulatedTransport(bench));
+        benchSession.ConnectAsync().GetAwaiter().GetResult();
+        EcuFlasher.FlashAsync(benchSession, stock, null, 13.0).GetAwaiter().GetResult();
+        Check(bench.Broadcasts.Count == 0 && bench.WrittenCode().AsSpan().SequenceEqual(expected),
+            "bench ECU: 10 43 / 10 42 taken, no broadcast frames sent to the car");
+        benchSession.CloseAsync().GetAwaiter().GetResult();
+
+        // Flash preflight: engine must be off (RPM == 0).
+        var running = new SimulatedEcu(() => stock); // default 3000 rpm
+        var runSession = new EcuSession(new SimulatedTransport(running));
+        runSession.ConnectAsync().GetAwaiter().GetResult();
+        Check(Reason(() => EcuFlasher.FlashAsync(runSession, stock, null, 13.0))?.Contains("engine is running (3000 rpm)") == true && running.WrittenCode().Length == 0,
+            "flash preflight: refused while the engine is running, nothing written");
+        runSession.CloseAsync().GetAwaiter().GetResult();
 
         // fd801dc wrong-model guard: a 2 MB ROM on a 2.5 MB ECU is refused before the erase, nothing written.
         var rom25 = new byte[0x280000];
@@ -553,7 +672,7 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
         Bytes.Put16(rom25, 0x27FFF2, 0xAAAA); Bytes.Put16(rom25, 0x27FFE0, 0x5AA5); Bytes.Put16(rom25, 0x27FFE2, 0x5AA5);
         System.Text.Encoding.ASCII.GetBytes("LF9G002T").CopyTo(rom25, 0x30000);
         RomLayout.Wrx2_5Mb.Checksum.Fix(rom25);
-        var wmEcu = new SimulatedEcu(() => rom25);
+        var wmEcu = new SimulatedEcu(() => rom25) { EngineRpm = 0 };
         var wmSession = new EcuSession(new SimulatedTransport(wmEcu));
         wmSession.ConnectAsync().GetAwaiter().GetResult();
         Check(Reason(() => EcuFlasher.FlashAsync(wmSession, stock, null, 13.0))?.Contains("wrong ROM") == true && wmEcu.WrittenCode().Length == 0,
@@ -561,11 +680,11 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
         wmSession.CloseAsync().GetAwaiter().GetResult();
 
         // Gate: a wired cable is required (never Bluetooth).
-        var btSession = new EcuSession(new CanLink(new SimulatedTransport(new SimulatedEcu(() => stock)), wired: false));
+        var btSession = new EcuSession(new CanLink(new SimulatedTransport(new SimulatedEcu(() => stock) { EngineRpm = 0 }), wired: false));
         btSession.ConnectAsync().GetAwaiter().GetResult();
         Check(Reason(() => EcuFlasher.FlashAsync(btSession, stock, backup, 13.0))?.Contains("Bluetooth") == true, "flash refused over a non-wired link");
 
-        var ok = new EcuSession(new SimulatedTransport(new SimulatedEcu(() => stock)));
+        var ok = new EcuSession(new SimulatedTransport(new SimulatedEcu(() => stock) { EngineRpm = 0 }));
         ok.ConnectAsync().GetAwaiter().GetResult();
 
         // Gate: a structurally broken ROM (markers gone) can't be made valid — refused. (A valid tune for a
@@ -603,7 +722,7 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
         var image = WritePreflight.PrepareImage(rom);
         Check(image != null && image.Region == FlashRegion.RomCode2_5Mb && image.CalId == "LF9G002T", "PrepareImage recognises a 2.5 MB ROM and its cal ID");
 
-        var ecu = new SimulatedEcu(() => rom);
+        var ecu = new SimulatedEcu(() => rom) { EngineRpm = 0 };
         var session = new EcuSession(new SimulatedTransport(ecu));
         session.ConnectAsync().GetAwaiter().GetResult();
         int written = EcuFlasher.FlashAsync(session, rom, null, 13.0).GetAwaiter().GetResult();
@@ -1265,7 +1384,7 @@ Check(VehicleDetector.Detect("JF1VA1C60G9812345").TuningSupported && !VehicleDet
                 catch (FlashException e) { Check(e.Message.Contains("checksum", StringComparison.OrdinalIgnoreCase), "SH72531 write refuses an image whose checksum isn't valid"); }
             }
 
-            var bt = new EcuClient(new CanLink(new SimulatedTransport(new SimulatedEcu(() => stock)), wired: false));
+            var bt = new EcuClient(new CanLink(new SimulatedTransport(new SimulatedEcu(() => stock) { EngineRpm = 0 }), wired: false));
             try { DensoSh72531Flasher.WriteRomAsync(bt, stock).GetAwaiter().GetResult(); Check(false, "SH72531 write refuses a non-cable link"); }
             catch (FlashException e) { Check(e.Message.Contains("cable", StringComparison.OrdinalIgnoreCase), "SH72531 write refuses a non-cable (e.g. Bluetooth) link"); }
         }

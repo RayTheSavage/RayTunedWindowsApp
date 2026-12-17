@@ -108,6 +108,13 @@ public sealed class SimulatedTransport : ICanTransport
     {
         if (!_isOpen) throw new IOException("Simulator is not open");
         TrafficListener?.Invoke($"TX  {frame}");
+        if (frame.Id != SimulatedEcu.RequestId && frame.Data.Length > 0 && (frame.Data.U(0) & 0xF0) == 0x00)
+        {
+            // A single frame to another module or the functional id (0x7DF): nobody here answers, but the ECU hears it.
+            int n = frame.Data.U(0) & 0x0F;
+            _ecu.Overheard(frame.Id, frame.Data[1..(1 + n)]);
+            return;
+        }
         if (frame.Id != SimulatedEcu.RequestId || frame.Data.Length == 0) return;
 
         int pci = frame.Data.U(0) & 0xF0;
@@ -153,7 +160,9 @@ public sealed class SimulatedTransport : ICanTransport
 
     private async Task AnswerAsync(byte[] request)
     {
-        var frames = IsoTp.Segment(SimulatedEcu.ResponseId, _ecu.Handle(request));
+        var answer = _ecu.Handle(request);
+        if (answer.Length == 0) return; // no answer (e.g. an ECU stuck in its kernel ignoring OBD-II)
+        var frames = IsoTp.Segment(SimulatedEcu.ResponseId, answer);
         await _rx.Writer.WriteAsync(frames[0]).ConfigureAwait(false);
         _queuedConsecutive = frames.Skip(1).ToList();
     }
