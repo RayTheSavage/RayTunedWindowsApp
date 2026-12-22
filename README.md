@@ -1,0 +1,143 @@
+<div align="center">
+
+<img src="docs/images/logo.png" width="64" alt="">
+
+# RayTuned for Windows
+
+**Professional tuning software for Subarus. Free and open source.**
+
+Edit the ROM, log the car, see the log on your tables, and write the tune back, all in one program.
+
+[Getting started](docs/getting-started.md) · [OBDX Pro VX guide](docs/obdx-pro-vx.md) · [Supported cars](docs/supported-cars.md) · [Documentation](docs/README.md)
+
+</div>
+
+![Editing ignition timing with live data on the table](docs/screenshots/live-on-table.png)
+
+- **No license to buy.** Not for the program, not for each car.
+- **Nothing is locked.** Your tunes are plain files that you can open anywhere, and nothing is added to them.
+- **No account.** Everything stays on your PC.
+- **Open source.** You can read every line that talks to your car.
+
+> **Version 0.1.0. Reading and writing haven't been confirmed on a real car yet.** They pass every check against simulated
+> ECUs. See [exactly what's been proven](docs/supported-cars.md#whats-been-proven) before you write to a car.
+
+## What it does
+
+### Edit with the log right on the table
+
+Live or recorded values sit in the cells they belong to, and the cell the engine is in moves as you drive. **Auto-tune** suggests
+new values for the two things a log can really answer: MAF scaling from fuel trims, and ignition timing from knock. You choose what
+to apply.
+
+![MAF scaling suggestions from a log](docs/screenshots/autotune-maf.png)
+
+[Editing a tune](docs/tuning.md) · [Logs on your tables and auto-tune](docs/auto-tune.md)
+
+### Watch the engine live
+
+The ECU's own values, including knock correction and DAM. Graphs, a knock panel, and **alarms** for knock, lean fuel, high boost
+and heat that work on every page. Add an AEM, 14Point7 or Zeitronix wideband over a serial port.
+
+![Live values and a knock alarm](docs/screenshots/live.png)
+
+[Live data and logging](docs/logging.md)
+
+### Let the log tell you what's wrong
+
+Nine automatic checks read the whole log. Each finding says when it happened and opens the table to look at.
+
+![What the checks found](docs/screenshots/logs-checks.png)
+
+Then dig in: charts with markers, estimated power for every pull, 0 to 60 and quarter-mile times, scatter plots, math channels, and
+two pulls laid over each other. It opens logs from RayTunes for Android, RomRaider and the COBB Accessport too.
+
+| | |
+|---|---|
+| ![Two pulls over each other](docs/screenshots/logs-compare.png) | ![An estimated power curve](docs/screenshots/logs-pulls.png) |
+
+[Reviewing a log](docs/log-review.md)
+
+### Flash with a safety net
+
+Four steps: back up, choose, check, write. RayTuned checks the file, the ECU, the cable, the battery and the engine before the
+button works. **Test write** goes through a real write up to the erase and stops. If a write is ever cut off, there's a way to
+**recover**.
+
+![The flash page, on the simulator](docs/screenshots/flash-ready.png)
+
+[Reading and writing the ECU](docs/flashing.md)
+
+### Never lose a version
+
+Every tune you save, read or write is kept, car by car, with what changed and your notes.
+
+![The history of a car](docs/screenshots/history.png)
+
+[Tune history](docs/history.md)
+
+### And the rest
+
+- Compare two ROMs and copy tables between them.
+- A look through your changes before every save: lean fuel, a lot of timing, boost past the sensor's range, and other common slips.
+- Read and clear [trouble codes](docs/codes.md).
+- A built-in **simulator**, so you can learn all of it, flashing included, without a car.
+- A [portable copy](docs/getting-started.md#1-get-raytuned) that runs from a thumb drive.
+
+## Supported cars
+
+| | Edit | Log | Read | Write |
+|---|:---:|:---:|:---:|:---:|
+| **2014–2021 WRX**, WRX S4, Levorg, 2014–2018 Forester XT | ✓ | ✓ | ✓ | ✓ |
+| **2013–2020 BRZ, FR-S and 86** | ✓ | ✓ | ✓ | ✓ |
+| 2013–2015 Forester XT | ✓ | ✓ | ✓ | ✓ |
+| Turbo Legacy and Outback, to 2021 | ✓ | ✓ | ✓ | ✓ |
+| 2019–2021 Ascent | ✓ | ✓ | ✓ | ✓ |
+| 2013–2021 non-turbo Impreza, Crosstrek, XV, Forester, Legacy and Outback | ✓ | ✓ | ✓ | ✓ |
+| 2011–2016 non-turbo cars with an SH7058 | ✓ | OBD-II | ✓ | own ROM only |
+| 2022+ BRZ and GR86, 2022 Ascent, Legacy XT and Outback XT | ✓ | ✓ | ✓ | not yet |
+| 2022+ WRX, 2023+ Ascent, Legacy XT and Outback XT | ✓ | OBD-II | – | – |
+
+The years are a guide. What counts is the calibration ID, and editing needs a definition for it. The
+[full list](docs/supported-cars.md) has the ECUs, the calibration IDs and what's been tested.
+
+## Supported cables
+
+| Cable | How |
+|---|---|
+| **OBDX Pro VX** | USB, no driver on Windows 10 and 11. [Step-by-step guide](docs/obdx-pro-vx.md) |
+| **Tactrix OpenPort 2.0** | USB, with the Tactrix driver. [Setup](docs/other-cables.md) |
+| Other J2534 cables | With a 32-bit driver. Not tested. [What it needs](docs/other-cables.md#other-j2534-cables) |
+
+## Get started
+
+1. Get `RayTuned.exe` from [Releases](https://github.com/RayTheSavage/RayTunedWindowsApp/releases), or
+   [build it](docs/building.md) with one command if there's no release yet. There's nothing to install.
+2. Select the gear, then **Download definitions**.
+3. Choose **Simulator** in the cable list and select **Connect** to look around.
+
+Then follow [Getting started](docs/getting-started.md).
+
+## Use at your own risk
+
+Changing an engine's calibration can damage the engine, and a write that's interrupted can leave the car unable to start. Keep a
+stock backup, put a charger on the battery, and follow the emissions laws where you live. RayTuned comes with no warranty.
+
+## Thanks
+
+RayTuned stands on other people's open work:
+
+- **Jengacat**: the [subaru-dit-defs](https://github.com/Jengacat/subaru-dit-defs) and
+  [subaru-h4na-defs](https://github.com/Jengacat/subaru-h4na-defs) definitions, and the FastECU fork whose read and write methods
+  RayTuned follows.
+- **miikasyvanen**: [FastECU](https://github.com/miikasyvanen/FastECU).
+- **fenugrec**, **rimwall** and **miikasyvanen**: npkern, the program that reads and writes the SH7058 from inside the ECU. The one in
+  RayTuned is built from
+  [this version of FastECU-kernels](https://github.com/miikasyvanen/FastECU-kernels/tree/40cb8a297646c337290dc756ad5fc1b73a0b5ab6).
+- **RomRaider** and **EcuFlash**: the open definition formats.
+
+[THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) lists each project with its license and source. Problems and results from real cars
+are welcome: see [Contributing](CONTRIBUTING.md).
+
+RayTuned is under the [GNU General Public License, version 3](LICENSE). It isn't made by or connected with Subaru, Toyota, OBDX Pro,
+Tactrix, COBB, EcuTek or RomRaider; their names belong to their owners.

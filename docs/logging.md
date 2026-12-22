@@ -1,0 +1,82 @@
+# Live data and logging
+
+![Live values during a pull](screenshots/live.png)
+
+Connect to the car and open **Live**. Each value shows its lowest and highest reading under it. **Reset peaks** clears them.
+
+Select a value to add it to the graph or take it off. The list at the top right sets how much time the graph shows.
+
+## Where the values come from
+
+RayTuned reads the ECU's own values (SUBUDS) when it has a logger definition for the ECU. That's how you get knock correction,
+DAM, target boost and commanded fuel. If no logger definition matches, it reads the standard OBD-II values instead, and says so:
+those don't include knock.
+
+The [supported cars](supported-cars.md) page says which cars have the ECU's own values.
+
+## Choose the channels
+
+Select **Channels…**
+
+![Choosing channels](screenshots/live-channels.png)
+
+- **Use automatic** picks a good everyday set for the car.
+- Twelve to sixteen channels is a good number. More channels make each reading slower.
+- **Save as set…** keeps a set under a name, such as *Full throttle* or *MAF scaling*.
+
+To see logs on your tables, and for [auto-tune](auto-tune.md), include engine speed, load or airflow, boost and the knock
+channels.
+
+## Watch for knock
+
+The **Knock** panel shows what the ECU is doing about knock, now and at its worst:
+
+| Value | What it means |
+|---|---|
+| **Feedback knock** | Timing the ECU is pulling right now, in degrees |
+| **Fine knock** | Timing it has learned to pull at this engine speed and load |
+| **DAM** | How much of its timing advance the ECU trusts. 1.00 is full. An FR-S, BRZ or 86 calls it IAM, and it starts at 0.70 after a reset or a write |
+
+Each knock event is listed with its time, engine speed and load.
+
+## Alarms
+
+![Alarms](screenshots/live-alarms.png)
+
+Alarms work on every page while the car is connected. An alarm plays a sound, shows a banner, and puts a marker in the log
+being recorded. Select **Alarms…** to change the limits or turn one off. These are the starting limits:
+
+| Alarm | Goes off when |
+|---|---|
+| **Knock** | Timing is pulled by 2.1° or more |
+| **Lean fuel** | Leaner than 12.5 AFR under load, or 13.5 on a car without a turbo |
+| **High boost** | Over 22 psi, or 4 psi over target |
+| **Heat** | Coolant 225 °F, oil 265 °F, or intake air 140 °F under load |
+
+**Hear it** plays each sound, so you know them before you drive. An alarm needs its channel to be in the set you're logging.
+Alarms are a help, not protection: they can't stop the engine, and they don't replace watching the log.
+
+## Record a log
+
+1. Select **Record** at the top right, or press `Ctrl+D`.
+2. Drive.
+3. Press `Ctrl+M`, or **Add marker**, to mark a moment you want to find later.
+4. Press `Ctrl+D` again to stop.
+
+The bar at the bottom shows the time, the number of samples and the file name. The PC is kept awake while a car is connected.
+
+Logs are CSV files in the RomRaider layout, so other programs can open them. **File**, **Open the data folder** shows where
+they are. Before you send a log to somebody, read [Files and privacy](files-and-privacy.md#sharing-a-log).
+
+> Never look at the laptop while you drive. Have somebody else watch it, and do pulls only where it's legal and safe.
+
+## Use a wideband
+
+RayTuned can take its air/fuel readings from a wideband controller on a serial port instead of the ECU's sensor.
+
+1. Turn on the controller's serial output. Its manual says how.
+2. Under **Options**, **Air/fuel readings come from**, choose **A wideband controller on a serial port**.
+3. Choose the controller (AEM X-Series, 14Point7 Spartan or SLC, or Zeitronix Zt-2 or Zt-3) and its port, then test it.
+
+The test shows the reading it gets. If the wideband stops sending while you log, its column is left empty, so old numbers are
+never written as if they were new.

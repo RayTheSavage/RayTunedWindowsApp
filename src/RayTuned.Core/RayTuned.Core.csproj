@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Everything that reads, checks and writes ROMs. No screens here, so it can be tested on its own. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>RayTuned.Core</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Data\stock_roms.csv" LogicalName="stock_roms.csv" />
+    <EmbeddedResource Include="Resources\DIT_Logger_SUBUDS.xml" LogicalName="DIT_Logger_SUBUDS.xml" />
+    <EmbeddedResource Include="Resources\H4NA_Logger_SUBUDS.xml" LogicalName="H4NA_Logger_SUBUDS.xml" />
+    <!-- GPL-3 program for the Denso SH7058, npkern by fenugrec, changed for Subaru by rimwall and miikasyvanen. Built from github.com/miikasyvanen/FastECU-kernels at commit 40cb8a2 (THIRD-PARTY-NOTICES.txt has the link; change both together). Sent to the ECU's RAM by DensoSh7058Flasher. -->
+    <EmbeddedResource Include="Resources\ssmk_can_tp_sh7058.bin" LogicalName="ssmk_can_tp_sh7058.bin" />
+  </ItemGroup>
+
+</Project>

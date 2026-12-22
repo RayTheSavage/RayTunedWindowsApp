@@ -1,0 +1,6 @@
+* text=auto
+*.png binary
+*.ico binary
+*.bin binary
+# Jengacat's logger definitions are included byte for byte.
+src/RayTuned.Core/Resources/*.xml -text

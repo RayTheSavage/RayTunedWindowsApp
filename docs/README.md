@@ -1,0 +1,37 @@
+# RayTuned documentation
+
+New here? Read [Getting started](getting-started.md), then the page for your cable.
+
+## Set up
+
+| Guide | What's in it |
+|---|---|
+| [Getting started](getting-started.md) | Install RayTuned, download the definitions, try the simulator, open your first ROM |
+| [OBDX Pro VX](obdx-pro-vx.md) | From the box to live data, step by step |
+| [Tactrix OpenPort and other J2534 cables](other-cables.md) | Drivers and setup |
+| [Supported cars](supported-cars.md) | What works on each car, and what's been proven |
+
+## Use
+
+| Guide | What's in it |
+|---|---|
+| [Editing a tune](tuning.md) | Tables, editing tools, comparing ROMs, saving, the checks before a save |
+| [Live data and logging](logging.md) | Channels, graphs, the knock panel, alarms, recording, wideband |
+| [Reviewing a log](log-review.md) | Automatic checks, charts, power, acceleration times, comparing pulls, math channels |
+| [Logs on your tables and auto-tune](auto-tune.md) | See a log in the cells, and get suggestions for MAF scaling and timing |
+| [Reading and writing the ECU](flashing.md) | Back up, check, test write, write, restore, recover |
+| [Trouble codes](codes.md) | Read and clear codes |
+| [Tune history](history.md) | Every version of every tune, car by car |
+
+## Look up
+
+| Page | What's in it |
+|---|---|
+| [Troubleshooting](troubleshooting.md) | What each message means and what to do |
+| [Keyboard shortcuts](shortcuts.md) | Every key |
+| [Files and privacy](files-and-privacy.md) | Where things are saved, and what goes online |
+| [Building from source](building.md) | Build it, test it, retake these pictures |
+| [Changelog](../CHANGELOG.md) | What changed in each version |
+
+The pictures were taken from the real program, using its simulator and a made-up drive. The numbers in them aren't tuning
+advice.

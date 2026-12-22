@@ -1,0 +1,44 @@
+name: It worked (or didn't) on my car
+description: Tell us how RayTuned did on a real car
+body:
+  - type: markdown
+    attributes:
+      value: "**Please don't post a ROM or a VIN.**"
+  - type: input
+    id: car
+    attributes:
+      label: Car
+      placeholder: 2017 BRZ, US, manual
+    validations:
+      required: true
+  - type: input
+    id: cal
+    attributes:
+      label: Calibration ID
+      placeholder: Shown at the bottom of the window when connected
+    validations:
+      required: true
+  - type: input
+    id: cable
+    attributes:
+      label: Cable
+      placeholder: OBDX Pro VX over USB
+    validations:
+      required: true
+  - type: checkboxes
+    id: worked
+    attributes:
+      label: What worked?
+      options:
+        - label: Connecting
+        - label: Live data, with knock and DAM
+        - label: Trouble codes
+        - label: Reading the ROM
+        - label: Test write
+        - label: Writing a tune
+        - label: Writing the backup back
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: What didn't work, and the exact messages

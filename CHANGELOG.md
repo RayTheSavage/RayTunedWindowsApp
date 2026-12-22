@@ -1,0 +1,21 @@
+# Changelog
+
+## 0.1.0
+
+The first version of the rebuilt RayTuned for Windows.
+
+**Not yet confirmed on a real car.** Reading and writing pass every check against simulated ECUs. See
+[what's been proven](docs/supported-cars.md#whats-been-proven).
+
+- **Editor:** tables by category and level, search, favorites, tabs and separate windows, 2D and 3D graphs, stock and difference
+  views, compare and copy between ROMs, undo and redo, checksums fixed on save, and checks before a save.
+- **Cars:** turbo and non-turbo Subarus from about 2011 on, and the FR-S, BRZ, 86 and GR86. 2022 and newer cars aren't written.
+- **Live data:** the ECU's own values with knock correction and DAM, standard OBD-II as a fallback, graphs, channel sets, a knock
+  panel, alarms and serial widebands.
+- **Logs:** nine automatic checks, charts, markers, estimated power, acceleration times, compare, scatter, statistics and math
+  channels. Opens logs from RayTunes for Android, RomRaider and COBB.
+- **Logs on tables, and auto-tune** for MAF scaling and ignition timing.
+- **Flash:** back up, check, test write, write, restore and recover.
+- **Trouble codes:** read and clear stored, pending and permanent codes.
+- **History:** every version of every tune, car by car.
+- **Cables:** OBDX Pro VX over USB, Tactrix OpenPort 2.0 and other 32-bit J2534 cables, and a simulator.

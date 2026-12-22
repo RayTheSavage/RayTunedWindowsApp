@@ -1,0 +1,38 @@
+name: Something doesn't work
+description: A problem with RayTuned
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Please don't post a ROM or a VIN.** A log's `.meta.json` file has the VIN in it, so attach only the `.csv`.
+        If the car won't start after a write, leave the ignition on and see [Recover a stuck ECU](https://github.com/RayTheSavage/RayTunedWindowsApp/blob/main/docs/flashing.md#recover-a-stuck-ecu) first.
+  - type: input
+    id: version
+    attributes:
+      label: RayTuned version
+      description: At the bottom right of the window
+      placeholder: 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: car
+    attributes:
+      label: Car and calibration ID
+      placeholder: 2020 WRX, US, LF9G002T
+  - type: input
+    id: cable
+    attributes:
+      label: Cable
+      placeholder: OBDX Pro VX over USB
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and the exact message
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Anything else
+      description: For a write, the matching part of flash-log.txt
