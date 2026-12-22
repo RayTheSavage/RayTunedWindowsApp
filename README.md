@@ -19,9 +19,6 @@ Edit the ROM, log the car, see the log on your tables, and write the tune back, 
 - **No account.** Everything stays on your PC.
 - **Open source.** You can read every line that talks to your car.
 
-> **Version 0.1.0. Reading and writing haven't been confirmed on a real car yet.** They pass every check against simulated
-> ECUs. See [exactly what's been proven](docs/supported-cars.md#whats-been-proven) before you write to a car.
-
 ## What it does
 
 ### Edit with the log right on the table
