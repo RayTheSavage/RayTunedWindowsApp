@@ -105,9 +105,9 @@ public sealed class ObdxDviTransport : ICanTransport
         {
             try { SendDvi(ObdxDvi.CmdProto, 0x02, 0x00); } catch { /* disable networking */ }
             Thread.Sleep(20);
-            // Switch back to ELM (31 02 06 00) rather than a 0x25 reset — on the VX a reset re-enumerates the
+            // Switch back to ELM (31 02 06 00, where the 02 is the length) rather than a 0x25 reset — on the VX a reset re-enumerates the
             // USB CDC port and the next connection's writes fail.
-            try { SendDvi(ObdxDvi.CmdProto, 0x02, 0x06, 0x00); } catch { /* best effort */ }
+            try { SendDvi(ObdxDvi.CmdProto, 0x06, 0x00); } catch { /* best effort */ }
             _running = false;
             _reader?.Join(300);
             _reader = null;

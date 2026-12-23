@@ -688,6 +688,18 @@ if (Part("flash") || Part("flash2"))
             Check(why?.Contains("Stopping rather than risk") == true && why.Contains("cable stopped responding"), $"flash with the cable pulled out stops and says so ({why})");
         }
 
+        // An erase takes a while, and the ECU says "busy" (7F 31 78) until it's done. FastECU waits through any number of
+        // those and through silence between them; so does the Android app. Giving up here would leave the ECU erased.
+        foreach (var (busy, gapMs, what) in new[] { (60, 0, "60 busy answers"), (3, 5_200, "5.2 quiet seconds after a busy answer"), (1, 12_000, "12 quiet seconds after a busy answer") })
+        {
+            var bEcu = new SimulatedEcu(() => stock) { EngineRpm = 0 };
+            var bs = new EcuSession(new BusyRoutines(new SimulatedTransport(bEcu), busy, gapMs));
+            bs.ConnectAsync().GetAwaiter().GetResult();
+            string? why; try { why = Reason(() => EcuFlasher.FlashAsync(bs, stock, null, 13.0)); } catch (IsoTpException e) { why = "(not a write error) " + e.Message; }
+            Check(why == null && bEcu.WrittenCode().AsSpan().SequenceEqual(expected), $"slow erase: {what}, then the whole write {why}");
+            bs.CloseAsync().GetAwaiter().GetResult();
+        }
+
         // The app no longer makes a backup — a tuner supplies the user's file — so a flash with NO backup works.
         var nb = new SimulatedEcu(() => stock) { EngineRpm = 0 };
         var nbSession = new EcuSession(new SimulatedTransport(nb));
@@ -2210,6 +2222,42 @@ sealed class BadCable : ICanTransport
     public void ClearReceive() => _inner.ClearReceive();
     public Task<CanFrame?> ReceiveAsync(long timeoutMs, CancellationToken ct = default) { Maybe(); return _inner.ReceiveAsync(timeoutMs, ct); }
     public Task SendAsync(CanFrame frame, CancellationToken ct = default) { Maybe(); return _inner.SendAsync(frame, ct); }
+}
+
+// An ECU that takes its time over a routine (31 …): it says "busy" a number of times before the real answer, with a quiet gap
+// before each message after the first. The gap isn't slept through: a wait that's too short for it simply gets nothing.
+sealed class BusyRoutines : ICanTransport
+{
+    private readonly ICanTransport _inner;
+    private readonly int _busy, _gapMs;
+    private bool _asked;
+    private int _said;
+    private CanFrame? _answer;
+    public BusyRoutines(ICanTransport inner, int busy, int gapMs) { _inner = inner; _busy = busy; _gapMs = gapMs; }
+    public string DisplayName => _inner.DisplayName;
+    public Action<string>? TrafficListener { get => _inner.TrafficListener; set => _inner.TrafficListener = value; }
+    public Task OpenAsync(int bitrate = 500_000, CancellationToken ct = default) => _inner.OpenAsync(bitrate, ct);
+    public Task CloseAsync() => _inner.CloseAsync();
+    public void ClearReceive() => _inner.ClearReceive();
+    public Task SendAsync(CanFrame frame, CancellationToken ct = default)
+    {
+        // A routine request, whole (0n 31 …) or the first part of a longer one (10 nn 31 …).
+        if (frame.Id == 0x7E0 && (frame.Data[0] < 0x10 && frame.Data[1] == 0x31 || frame.Data[0] == 0x10 && frame.Data[2] == 0x31)) { _asked = true; _answer = null; }
+        return _inner.SendAsync(frame, ct);
+    }
+    public async Task<CanFrame?> ReceiveAsync(long timeoutMs, CancellationToken ct = default)
+    {
+        if (_answer == null)
+        {
+            var f = await _inner.ReceiveAsync(timeoutMs, ct);
+            if (!_asked || f == null || (f.Data[0] & 0xF0) == 0x30) return f; // not a routine, or the go-ahead for the rest of it
+            _asked = false; _said = 0; _answer = f;
+        }
+        if (_said > 0 && timeoutMs < _gapMs) return null;
+        if (_said++ < _busy) return new CanFrame(0x7E8, new byte[] { 3, 0x7F, 0x31, 0x78, 0, 0, 0, 0 });
+        var real = _answer; _answer = null;
+        return real;
+    }
 }
 
 // A bus with one frame on it.

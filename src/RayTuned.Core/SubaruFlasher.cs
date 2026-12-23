@@ -356,6 +356,7 @@ public static class SubaruFlasher
         for (int i = 0; i < attempts; i++)
         {
             ct.ThrowIfCancellationRequested();
+            if (i > 0) await Task.Delay(150, ct).ConfigureAwait(false); // or 20 quick refusals use up every try at once
             try { await step().ConfigureAwait(false); return true; }
             catch (OperationCanceledException) { throw; }
             catch (FlashException) { /* try again */ }

@@ -69,15 +69,25 @@ public sealed class EcuClient
     private async Task<byte[]> ExchangeAsync(byte[] payload, long timeoutMs, CancellationToken ct)
     {
         var response = await _link.RequestAsync(RequestId, ResponseId, payload, timeoutMs, ct).ConfigureAwait(false);
-        int waits = 0;
-        // 7F xx 78 = "busy, answer coming" (common during flashing)
-        while (IsResponsePending(response) && waits < 20)
+        // 7F <service> 78 = "busy, answer coming" (common during flashing). An erase must not be given up on: the ECU would be
+        // left empty. So it doesn't matter how often the ECU says it, and a request that was allowed to take long may stay
+        // quiet that long after it too. FastECU waits through both; the Android app has the same 60 seconds in all.
+        long deadline = Environment.TickCount64 + BusyLimitMs;
+        while (IsResponsePending(response, payload))
         {
-            response = await _link.ReceiveAsync(RequestId, ResponseId, 5000, ct).ConfigureAwait(false);
-            waits++;
+            long left = deadline - Environment.TickCount64;
+            if (left <= 0) throw new IsoTpException("The ECU stayed busy too long");
+            response = await _link.ReceiveAsync(RequestId, ResponseId, Math.Min(Math.Max(timeoutMs, BusyGapMs), left), ct).ConfigureAwait(false);
         }
         return response;
     }
 
-    private static bool IsResponsePending(byte[] r) => r.Length >= 3 && r.U(0) == 0x7F && r.U(2) == 0x78;
+    /// <summary>The longest an ECU may stay busy with one request.</summary>
+    private const int BusyLimitMs = 60_000;
+
+    /// <summary>The least time to wait after a busy answer. The standard gives the ECU 5 seconds; this is a little more.</summary>
+    private const int BusyGapMs = 5_500;
+
+    private static bool IsResponsePending(byte[] r, byte[] request) =>
+        request.Length > 0 && r.Length >= 3 && r.U(0) == 0x7F && r.U(1) == request.U(0) && r.U(2) == 0x78;
 }
