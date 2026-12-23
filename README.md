@@ -12,7 +12,7 @@ Edit the ROM, log the car, see the log on your tables, and write the tune back, 
 
 </div>
 
-![Editing ignition timing with live data on the table](docs/screenshots/live-on-table.png)
+![Editing a WRX's ignition timing table](docs/screenshots/tune-table.png)
 
 - **No license to buy.** Not for the program, not for each car.
 - **Nothing is locked.** Your tunes are plain files that you can open anywhere, and nothing is added to them.

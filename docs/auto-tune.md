@@ -1,7 +1,7 @@
 # Logs on your tables and auto-tune
 
-RayTuned puts logged values into the table cells they belong to. You see what the engine did in each cell, right beside the
-number that was used.
+RayTuned puts logged values into the table cells they belong to. The small number in a cell is what the engine did there, right under
+the number that was used. If there's a suggestion for the cell, that shows instead, with an arrow.
 
 ![Live data on an ignition table](screenshots/live-on-table.png)
 

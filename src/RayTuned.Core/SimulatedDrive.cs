@@ -42,9 +42,17 @@ public sealed class SimulatedDrive : IDisposable
         return new(6300 - 3200 * down, 0.2, 0, -10, 0, 1.5, 0, 0, 20, 0);
     }
 
-    /// <summary>Where the ECU wants the cams: straight up at idle, moved for economy when cruising and to spool the turbo in a pull.</summary>
-    private static (double In, double Ex) Cams(State s) => s.Rpm < 1200 ? (0, 0)
-        : (Math.Clamp(6 + 14 * s.Load - Math.Max(0, s.Rpm - 4000) / 110, 0, 30), Math.Clamp(26 - 8 * s.Load, 0, 30));
+    /// <summary>
+    /// Where the ECU wants the cams: straight up at idle, then close to a 2020 WRX's own targets. The intake cam is well advanced at
+    /// low revs, less so at high load, and back to nothing by 4500 rpm.
+    /// </summary>
+    private static (double In, double Ex) Cams(State s)
+    {
+        if (s.Rpm < 1200) return (0, 0);
+        static double Part(double v, double from, double to) => Math.Clamp((v - from) / (to - from), 0, 1);
+        return (Math.Clamp((4500 - s.Rpm) / 65, 0, 20 + 5 * Part(s.Load, 0.6, 0.9) - 12 * Part(s.Load, 1.8, 2.2)),
+            10 + 5 * Part(s.Load, 0.8, 1.0) * Part(s.Rpm, 3600, 3200));
+    }
 
     private void Apply(double seconds)
     {

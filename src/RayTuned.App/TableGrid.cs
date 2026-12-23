@@ -35,7 +35,7 @@ public sealed class TableGrid : Canvas
     private ScrollViewer? _scroll;
     private double _rowH = 24, _headerW = 70, _cellW = 60;
 
-    private const double NameH = 20, ColH = 24, HeaderH = NameH + ColH, ExtraW = 84;
+    private const double NameH = 20, ColH = 24, HeaderH = NameH + ColH, ExtraW = 84, UnderY = 13.5;
     private static readonly Typeface Face = new("Cascadia Mono, Consolas"), Bold = new(new FontFamily("Cascadia Mono, Consolas"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), Sans = new("Segoe UI");
     private static readonly Brush HeaderBg = Ui.Rgb(0x15, 0x1A, 0x23), HeaderOn = Ui.Rgb(0x25, 0x2D, 0x3B), HeaderText = Ui.Rgb(0x94, 0xA3, 0xB8), Extra = Ui.Rgb(0x0E, 0x12, 0x18);
     private static readonly Brush Ink = Ui.Rgb(0xFF, 0xFF, 0xFF), LogInk = Ui.Rgb(0xD5, 0xE3, 0xF2), Dim = Ui.Rgb(0x64, 0x74, 0x8B), Up = Ui.Rgb(0x7D, 0xF0, 0xA8), Down = Ui.Rgb(0xFF, 0xC4, 0x5C);
@@ -95,7 +95,7 @@ public sealed class TableGrid : Canvas
         if (!same) SelectionChanged?.Invoke();
     }
 
-    /// <summary>Puts logged values and suggestions under the cells. Null clears either.</summary>
+    /// <summary>Puts logged values and suggestions in the cells. Null clears either.</summary>
     public void SetOverlay(CellGrid? log, Func<double, string>? format, bool worst, IReadOnlyList<CellChange>? suggestions)
     {
         if (_t == null) return;
@@ -117,6 +117,9 @@ public sealed class TableGrid : Canvas
     public double LoggedAt(int r, int c) => _log == null || _log.Count(r, c) == 0 ? double.NaN : _logWorst ? _log.Min(r, c) : _log.Mean(r, c);
     public CellChange? SuggestedAt(int r, int c) => _sug?[r, c];
 
+    private string LoggedText(int r, int c) =>
+        _log == null || _log.Count(r, c) == 0 ? "" : _logFmt == null ? _log.Count(r, c).ToString() : double.IsFinite(LoggedAt(r, c)) ? _logFmt(LoggedAt(r, c)) : "";
+
     /// <summary>Marks the cell the engine is in now.</summary>
     public void SetTrack((int r, int c)? cell) { if (cell == _track) return; _track = cell; PlaceMarker(); }
 
@@ -127,10 +130,9 @@ public sealed class TableGrid : Canvas
         int len = _m.Values.Concat(_m.Reference).Select(v => F(v).Length).DefaultIfEmpty(3).Max();
         if (_m.View == GridView.Difference) len++;
         len = Math.Max(len, _m.X.Select(s => s.Length).DefaultIfEmpty(3).Max());
-        if (_anySug && !OneColumn) len += 2;
         _cellW = Math.Clamp(len * 7.4 + 14, OneColumn ? 96 : 46, 130);
         _headerW = Math.Clamp(Math.Max(_m.Y.Select(s => s.Length).DefaultIfEmpty(3).Max() * 7.4 + 18, 76), 76, 150);
-        _rowH = OneColumn ? 23 : 24 + (_log != null ? 13 : 0) + (_anySug ? 13 : 0);
+        _rowH = OneColumn ? 23 : 24;
         InvalidateMeasure();
         InvalidateVisual();
         PlaceMarker();
@@ -205,25 +207,16 @@ public sealed class TableGrid : Canvas
                     g.Freeze();
                     dc.DrawGeometry(ChangedMark, null, g);
                 }
-                bool stacked = _log?.Count(r, c) > 0 || _anySug && _sug![r, c] is { Changed: true };
+                // A cell can hold a second, smaller number: what's suggested, or else what was logged. It shares the cell with the
+                // first, so the table is the same size with a log on it as without.
+                var sc = !OneColumn && _sug?[r, c] is { Changed: true } g1 ? g1 : null;
+                string under = OneColumn ? "" : sc != null ? "→" + t.Codec.Format(sc.Suggested) : LoggedText(r, c);
+                if (under.Length > 0) dc.DrawRectangle(Lane, null, new Rect(rect.X + 0.5, rect.Y + UnderY, rect.Width - 1, _rowH - UnderY - 0.5));
                 string s = m.View switch { GridView.Reference => t.Codec.Format(rf), GridView.Difference => Math.Abs(d) < 1e-9 ? "·" : Signed(d), _ => t.Codec.Format(v) };
-                var line = new Rect(rect.X, rect.Y, rect.Width, OneColumn || !stacked ? _rowH : 23);
-                Center(dc, s, line, m.View == GridView.Difference && Math.Abs(d) < 1e-9 ? Dim : Ink, ch ? Bold : Face, 12.5, ppd);
-                if (OneColumn) continue;
-                double y = rect.Y + 23;
-                if (_log != null)
+                Center(dc, s, under.Length > 0 ? new Rect(rect.X, rect.Y, rect.Width, UnderY + 0.5) : rect, m.View == GridView.Difference && Math.Abs(d) < 1e-9 ? Dim : Ink, ch ? Bold : Face, under.Length > 0 ? 12 : 12.5, ppd);
+                if (under.Length > 0) Center(dc, under, new Rect(rect.X, rect.Y + UnderY, rect.Width, _rowH - UnderY - 0.5), sc == null ? LogInk : sc.Delta > 0 ? Up : Down, sc == null ? Face : Bold, 9, ppd);
+                if (sc != null)
                 {
-                    if (_log.Count(r, c) > 0)
-                    {
-                        dc.DrawRectangle(Lane, null, new Rect(rect.X + 1, y - 1, rect.Width - 1.5, _rowH - 22.5));
-                        double lv = LoggedAt(r, c);
-                        Center(dc, _logFmt == null ? _log.Count(r, c).ToString() : double.IsFinite(lv) ? _logFmt(lv) : "", new Rect(rect.X, y - 1, rect.Width, 14), LogInk, Face, 10.5, ppd);
-                    }
-                    y += 13;
-                }
-                if (_anySug && _sug![r, c] is { Changed: true } sc)
-                {
-                    Center(dc, "→" + t.Codec.Format(sc.Suggested), new Rect(rect.X, y - 1, rect.Width, 14), sc.Delta > 0 ? Up : Down, Bold, 10.5, ppd);
                     var o = rect; o.Inflate(-1.5, -1.5);
                     dc.DrawRectangle(null, SugPen, o);
                 }

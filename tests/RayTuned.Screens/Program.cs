@@ -87,7 +87,9 @@ public static class Program
         var v = (FrameworkElement)w.Content;
         var bmp = new RenderTargetBitmap((int)Math.Ceiling(v.ActualWidth * _scale), (int)Math.Ceiling(v.ActualHeight * _scale), 96 * _scale, 96 * _scale, PixelFormats.Pbgra32);
         var back = new DrawingVisual();
-        using (var dc = back.RenderOpen()) { dc.DrawRectangle(w.Background, null, new Rect(v.RenderSize)); dc.DrawRectangle(new VisualBrush(v) { Stretch = Stretch.None }, null, new Rect(v.RenderSize)); }
+        // The viewbox is set by hand: left alone, anything that sticks out past the window's edge shifts the whole picture.
+        var all = new Rect(v.RenderSize);
+        using (var dc = back.RenderOpen()) { dc.DrawRectangle(w.Background, null, all); dc.DrawRectangle(new VisualBrush(v) { Stretch = Stretch.None, ViewboxUnits = BrushMappingMode.Absolute, Viewbox = all }, null, all); }
         bmp.Render(back);
         var enc = new PngBitmapEncoder();
         enc.Frames.Add(BitmapFrame.Create(part is { } p ? new CroppedBitmap(bmp, new Int32Rect((int)(p.X * _scale), (int)(p.Y * _scale), (int)(p.Width * _scale), (int)(p.Height * _scale))) : bmp));

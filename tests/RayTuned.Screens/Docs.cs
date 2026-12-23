@@ -1,8 +1,10 @@
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Threading;
 using RayTuned.App;
 using RayTuned.App.Hardware;
@@ -58,8 +60,9 @@ internal static class Docs
         var ed = main.Tune.OpenTable(ignition)!;
         ed.Select(7, 9, 11, 12);
         await Task.Delay(900);
-        await Shot(main, "tune");
-        View(ed, "Difference"); await Task.Delay(300); await Shot(main, "tune-difference"); View(ed, "Tune");
+        await ShotTable(main, ed, "tune");
+        await ShotTable(main, ed, "tune-table", details: false);
+        View(ed, "Difference"); await Task.Delay(300); await ShotTable(main, ed, "tune-difference"); View(ed, "Tune");
         var fuelTable = doc.Table(fuel)!;
         Add(fuelTable, new CellRange(8, fuelTable.Cols - 4, 12, fuelTable.Cols - 2), fuelTable.Codec.Units.Contains("AFR") ? -0.2 : -0.015);
         var maf = doc.Table(Maf)!;
@@ -103,7 +106,7 @@ internal static class Docs
 
         // ---- the drive on the tables
         main.UseLogOnTables(drive);
-        ed = main.Tune.OpenTable(ignition)!; ed.Select(13, 15, 13, 15); await Task.Delay(300); ed.Select(10, 13, 10, 13); await Task.Delay(700); await Shot(main, "autotune-timing");
+        ed = main.Tune.OpenTable(ignition)!; ed.Select(10, 13, 10, 13); await Task.Delay(700); await ShotTable(main, ed, "autotune-timing");
         ed = main.Tune.OpenTable(Maf)!; ed.Select(29, 0, 29, 0); await Task.Delay(300); ed.Select(24, 0, 24, 0); await Task.Delay(700); await Shot(main, "autotune-maf");
         main.Tune.Session!.UseLog(null);
 
@@ -141,10 +144,17 @@ internal static class Docs
         await Shot(main, "live");
         await ShotDialog(new AlarmsWindow(Settings.Current.Alarms), "live-alarms");
         await ShotDialog(new ChannelPickerWindow(main.Log.Catalog, LogSession.Selected(main.Log.Catalog).Select(p => p.Id), LogSession.Automatic(main.Log.Catalog).Select(p => p.Id).ToList()), "live-channels");
-        main.Go("tune"); await Task.Delay(2500); await Shot(main, "live-on-table");
+        main.Go("tune");
+        ed = main.Tune.OpenTable(ignition)!; ed.Select(10, 12, 10, 12); ed.ShowSuggestions(false);
+        var rows = main.Log.Buffer!;
+        // Not under the alarm's banner, which covers the table's name.
+        bool Clear() => !main.Alarms.Banner.IsVisible;
+        bool Pulling() => Clear() && rows.Get("rpm", rows.RowCount - 1) is > 5000 and < 6450 && rows.Get("load", rows.RowCount - 1) > 1.8;
+        await ShotTable(main, ed, "live-on-table", details: false, when: Pulling);
+        ed.ShowSuggestions(true);
         var cam = main.Tune.OpenTable(doc.Definition.Tables.First(x => x.Name.StartsWith("Intake Cam Target 2B")).Name)!;
         await Until(() => cam.SamplesInTable > 50, "live samples land in the cam table");
-        await Shot(main, "live-on-cams");
+        await ShotTable(main, cam, "live-on-cams", details: false, when: Clear);
         main.Log.StopRecording();
         main.Go("codes"); await main.Codes.ReadAsync(); await Task.Delay(1500); await Shot(main, "codes");
 
@@ -189,6 +199,45 @@ internal static class Docs
         Tidy(main); await Shot(main, "options");
         doc.MarkSaved();
         main.Close();
+    }
+
+    /// <summary>
+    /// Sizes the window to the table, so no row or column in the picture is cut off, and puts it back afterwards.
+    /// </summary>
+    /// <param name="details">With the panel on the right.</param>
+    /// <param name="graph">The graph's height for each unit of the table's. 0 is no graph.</param>
+    /// <param name="rows">The rows to show. All of them if it's left out, and the same for the columns.</param>
+    /// <param name="when">Waits for this just before the picture.</param>
+    private static async Task ShotTable(MainWindow main, TableEditor ed, string name, bool details = true, double graph = 0.32, Range? rows = null, Range? cols = null, Func<bool>? when = null)
+    {
+        var was = (main.Width, main.Height); bool graphWas = Settings.Current.ShowGraph;
+        main.Tune.ShowInspector(details);
+        var toggle = (ToggleButton)ed.FindName("TglGraph");
+        void Graph(bool on) { toggle.IsChecked = on; toggle.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent)); main.UpdateLayout(); }
+        Graph(graph > 0);
+        var graphRow = (RowDefinition)ed.FindName("GraphRow");
+        if (graph > 0) graphRow.Height = new GridLength(2 * graph, GridUnitType.Star);   // the table's own row is two units
+        var grid = Find<TableGrid>(ed).First();
+        var scroll = Find<ScrollViewer>(ed).First(v => Find<TableGrid>(v).Any());
+        double Of(string field) => (double)typeof(TableGrid).GetField(field, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(grid)!;
+        for (int i = 0; i < 4; i++)
+        {
+            main.UpdateLayout();
+            var (r0, rn) = (rows ?? Range.All).GetOffsetAndLength(ed.Table!.Rows); var (c0, cn) = (cols ?? Range.All).GetOffsetAndLength(ed.Table.Cols);
+            main.Width = Math.Max(1275, main.Width + Of("_headerW") + cn * Of("_cellW") + (cols == null ? 2 : 0) - scroll.ViewportWidth);   // any narrower and the cable's name is cut
+            main.Height += (44 + rn * Of("_rowH") + (rows == null ? 2 : 0) - scroll.ViewportHeight) * (1 + graph);
+            main.UpdateLayout();
+            scroll.ScrollToHorizontalOffset(c0 * Of("_cellW")); scroll.ScrollToVerticalOffset(r0 * Of("_rowH"));
+        }
+        await Task.Delay(300);
+        if (when != null) await Until(when, name + ": the right moment comes", 90);
+        var (nr, nc) = ((rows ?? Range.All).GetOffsetAndLength(ed.Table!.Rows).Length, (cols ?? Range.All).GetOffsetAndLength(ed.Table.Cols).Length);
+        Check(scroll.ViewportWidth >= Of("_headerW") + nc * Of("_cellW") && scroll.ViewportHeight >= 44 + nr * Of("_rowH"),
+            $"{name}: the table fits, {nr} rows and {nc} columns ({main.ActualWidth:0} x {main.ActualHeight:0})");
+        await Shot(main, name);
+        if (graph > 0) graphRow.Height = new GridLength(1, GridUnitType.Star);
+        (main.Width, main.Height) = was;
+        main.Tune.ShowInspector(true); Graph(graphWas);
     }
 
     private static void View(TableEditor ed, string name) => Find<RadioButton>(ed).First(b => (b.Content as string) == name).IsChecked = true;
