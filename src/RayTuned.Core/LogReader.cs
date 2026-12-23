@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.IO;
+using System.IO.Compression;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -21,6 +23,45 @@ public sealed record LogSource(string Tool = "", string Car = "", string Map = "
 public static partial class LogReader
 {
     public sealed record Table(IReadOnlyList<string> Headers, double[] TimeS, double[][] Columns, LogSource Source);
+
+    /// <summary>The most a compressed log may unpack to: hours of driving. A bad file could otherwise fill the memory.</summary>
+    public const int MaxUnpacked = 100_000_000;
+
+    /// <summary>
+    /// Unpacks a gzip file, which is how newer Accessports keep their logs (.csv.gz). Anything else comes back as it was. It goes by
+    /// the first bytes, not the name, because a compressed log is sometimes saved as plain .csv.
+    /// </summary>
+    /// <param name="cutShort">The file ends too early, so this is only the first part of the log.</param>
+    public static byte[] Unpack(byte[] file, out bool cutShort, int max = MaxUnpacked)
+    {
+        cutShort = false;
+        if (file.Length < 2 || file[0] != 0x1F || file[1] != 0x8B) return file;
+
+        // GZipStream doesn't say when a file stops too early. So a known ending goes on after it, as a second gzip part: if that
+        // comes out at the end, everything before it was whole.
+        var end = "end of the log"u8.ToArray();
+        using var packed = new MemoryStream();
+        packed.Write(file);
+        using (var z = new GZipStream(packed, CompressionLevel.Fastest, true)) z.Write(end);
+        if (Inflate(packed.ToArray(), max + end.Length) is { } all && all.AsSpan().EndsWith(end)) return all[..^end.Length];
+
+        cutShort = true;
+        return Inflate(file, max) is { Length: > 0 } part ? part : throw new InvalidDataException("This compressed log is damaged. Try copying it again.");
+    }
+
+    /// <summary>Null if the file is damaged.</summary>
+    private static byte[]? Inflate(byte[] file, int max)
+    {
+        using var to = new MemoryStream();
+        try
+        {
+            using var z = new GZipStream(new MemoryStream(file), CompressionMode.Decompress);
+            var part = new byte[81920];
+            for (int n; to.Length <= max && (n = z.Read(part, 0, part.Length)) > 0;) to.Write(part, 0, n);
+        }
+        catch (InvalidDataException) { return null; }
+        return to.Length <= max ? to.ToArray() : throw new InvalidDataException("That file is too big to be a log.");
+    }
 
     /// <summary>File bytes to lines. An Accessport writes its degree signs in Latin-1, most others in UTF-8.</summary>
     public static List<string> Lines(byte[] file)

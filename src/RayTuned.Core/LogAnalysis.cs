@@ -18,6 +18,8 @@ public sealed class LoggedData : IChannelRows
     public ChannelMap Channels { get; }
     /// <summary>The tool, car and map the file names, if it does.</summary>
     public LogSource Source { get; }
+    /// <summary>The file was compressed and ends too early, so this is only the first part of the drive.</summary>
+    public bool CutShort { get; private set; }
     /// <summary>Columns up to here are from the file. The rest are math channels, which never stand in for a real reading.</summary>
     public int FileColumns { get; }
 
@@ -37,7 +39,11 @@ public sealed class LoggedData : IChannelRows
         if (f.Length > 600_000_000) throw new InvalidDataException("That file is too big to be a log.");
         using var m = new MemoryStream();
         f.CopyTo(m);
-        return Parse(LogReader.Lines(m.ToArray()));
+        var lines = LogReader.Lines(LogReader.Unpack(m.ToArray(), out bool cutShort));
+        if (cutShort) lines.RemoveAt(lines.Count - 1);   // the last row may stop in the middle of a number
+        var log = Parse(lines);
+        log.CutShort = cutShort;
+        return log;
     }
 
     public static LoggedData Parse(IReadOnlyList<string> lines)
@@ -60,7 +66,7 @@ public sealed class LoggedData : IChannelRows
             headers.Add(m.Unit.Length > 0 ? $"{m.Name} ({m.Unit})" : m.Name);
             cols.Add(v);
         }
-        return new(headers, TimeS, cols.ToArray(), Source, FileColumns);
+        return new(headers, TimeS, cols.ToArray(), Source, FileColumns) { CutShort = CutShort };
     }
 
     /// <summary>The value in a column at a row, or NaN. Column -1/null gives NaN.</summary>

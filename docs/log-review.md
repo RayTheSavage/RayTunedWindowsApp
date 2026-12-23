@@ -6,10 +6,12 @@ Accessport, RomRaider or EcuTek.
 | Log from | Status |
 |---|---|
 | RayTuned, RayTunes (Android), RomRaider | Supported |
-| COBB Accessport | Supported |
+| COBB Accessport | Supported, both `.csv` and the compressed `.csv.gz` that newer ones save |
 | EcuTek | Should open, but hasn't been tested with a real file. [Tell us](https://github.com/RayTheSavage/RayTunedWindowsApp/issues) if yours doesn't |
 
 A log needs a time column. Metric units are fine.
+
+You don't have to unpack a `.csv.gz` log first. If it was cut short, RayTuned opens the part that's there and says so under the name.
 
 ## Checks
 

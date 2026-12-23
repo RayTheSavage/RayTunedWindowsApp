@@ -25,7 +25,7 @@ public sealed partial class LogsView : Grid, IWorkspace
     private readonly TextBox _weight = new() { Width = 72, Text = "3500" }, _tyre = new() { Width = 60, Text = "26" }, _ratio = new() { Width = 60 };
     private readonly TextBlock _dynoNote = Ui.Text("", "Muted", 12, wrap: true);
     private readonly DataGrid _stats = new();
-    private const string LogFilter = "Logs (*.csv;*.txt;*.log)|*.csv;*.txt;*.log|All files (*.*)|*.*";
+    internal const string LogFilter = "Logs (*.csv;*.csv.gz;*.txt;*.log)|*.csv;*.gz;*.txt;*.log|All files (*.*)|*.*";
     /// <summary>The open log as the file has it, and with the math channels added.</summary>
     private LoggedData? _file, _log;
     private string? _path;
@@ -104,7 +104,7 @@ public sealed partial class LogsView : Grid, IWorkspace
         {
             FileInfo i; try { i = new FileInfo(f); if (!i.Exists) continue; } catch { continue; }
             var s = new StackPanel { Margin = new Thickness(2, 3, 2, 3) };
-            s.Children.Add(Ui.Text(Path.GetFileNameWithoutExtension(f)));
+            s.Children.Add(Ui.Text(DataLogger.NameOf(f)));
             s.Children.Add(Ui.Text($"{i.LastWriteTime:d MMM yyyy, HH:mm}   {(i.Length < 1048576 ? $"{Math.Max(1, i.Length / 1024)} KB" : $"{i.Length / 1048576.0:0.0} MB")}", "Faint", 11.5));
             var it = new ListBoxItem { Content = s, Tag = f, ToolTip = f, IsSelected = string.Equals(f, _path, StringComparison.OrdinalIgnoreCase) };
             var m = new ContextMenu(); var cw = new MenuItem { Header = "Compare the open log with this one" }; cw.Click += async (_, _) => { _tabs.SelectedIndex = 3; await CompareWithAsync(f); }; m.Items.Add(cw); var r = new MenuItem { Header = "Show in folder" }; r.Click += (_, _) => MainWindow.Reveal(f); m.Items.Add(r); it.ContextMenu = m;
@@ -138,7 +138,7 @@ public sealed partial class LogsView : Grid, IWorkspace
             _title.ToolTip = path;
             var meta = LogMeta.ForCsv(path);
             double dur = log.TimeS[^1] - log.TimeS[0];
-            _sub.Text = string.Join("   ", new[] { TimeSpan.FromSeconds(Math.Max(0, dur)).ToString(@"h\:mm\:ss"), $"{log.RowCount:N0} samples", dur > 1 ? $"{(log.RowCount - 1) / dur:0} per second" : "", meta?.CalId is { Length: > 0 } c ? "calibration " + c : "", log.Source.ToString(), pulls.Count > 0 ? $"{pulls.Count} full-throttle pull{(pulls.Count == 1 ? "" : "s")}" : "" }.Where(x => x.Length > 0));
+            _sub.Text = string.Join("   ", new[] { TimeSpan.FromSeconds(Math.Max(0, dur)).ToString(@"h\:mm\:ss"), $"{log.RowCount:N0} samples", log.CutShort ? "the file was cut short" : "", dur > 1 ? $"{(log.RowCount - 1) / dur:0} per second" : "", meta?.CalId is { Length: > 0 } c ? "calibration " + c : "", log.Source.ToString(), pulls.Count > 0 ? $"{pulls.Count} full-throttle pull{(pulls.Count == 1 ? "" : "s")}" : "" }.Where(x => x.Length > 0));
             _marks = meta?.Markers.ToList() ?? new();
             FillChecks(report);
             FillChannels();

@@ -225,7 +225,7 @@ public partial class MainWindow : Window
     private void OpenDropped(string path)
     {
         if (Connection.Writing) return;
-        if (Path.GetExtension(path).ToLowerInvariant() is ".csv" or ".txt" or ".log") { Go("logs"); Logs.Open(path); }
+        if (DataLogger.LooksLikeLog(path)) { Go("logs"); Logs.Open(path); }
         else OpenRom(path);
     }
 
@@ -454,7 +454,7 @@ public partial class MainWindow : Window
     public void PickLogForTables()
     {
         if (Tune.Session == null) return;
-        var dlg = new OpenFileDialog { Title = "Load a log onto the tables", Filter = "Logs (*.csv;*.txt;*.log)|*.csv;*.txt;*.log|All files (*.*)|*.*", InitialDirectory = DataLogger.DefaultDir };
+        var dlg = new OpenFileDialog { Title = "Load a log onto the tables", Filter = LogsView.LogFilter, InitialDirectory = DataLogger.DefaultDir };
         if (dlg.ShowDialog(this) == true) UseLogOnTables(dlg.FileName);
     }
 

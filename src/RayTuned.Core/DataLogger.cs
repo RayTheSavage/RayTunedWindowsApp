@@ -33,11 +33,20 @@ public sealed class DataLogger
 
     public List<string> List() =>
         Directory.Exists(_dir)
-            ? Directory.GetFiles(_dir, "*.csv").OrderByDescending(File.GetLastWriteTimeUtc).ToList()
+            ? Directory.GetFiles(_dir, "*.csv").Concat(Directory.GetFiles(_dir, "*.csv.gz")).OrderByDescending(File.GetLastWriteTimeUtc).ToList()
             : new List<string>();
 
     public static string MetaFor(string csv) =>
-        Path.Combine(Path.GetDirectoryName(csv)!, Path.GetFileNameWithoutExtension(csv) + ".meta.json");
+        Path.Combine(Path.GetDirectoryName(csv)!, NameOf(csv) + ".meta.json");
+
+    /// <summary>A log's name without its folder or ending, whether that's .csv or .csv.gz.</summary>
+    public static string NameOf(string? path) => Path.GetFileNameWithoutExtension(WithoutGz(path ?? ""));
+
+    /// <summary>Whether a file's name says it's a log.</summary>
+    public static bool LooksLikeLog(string path) =>
+        path.EndsWith(".gz", StringComparison.OrdinalIgnoreCase) || Path.GetExtension(path).ToLowerInvariant() is ".csv" or ".txt" or ".log";
+
+    private static string WithoutGz(string path) => path.EndsWith(".gz", StringComparison.OrdinalIgnoreCase) ? path[..^3] : path;
 }
 
 /// <summary>A single open logging session. Thread-safe; close it to flush and finish the metadata.</summary>

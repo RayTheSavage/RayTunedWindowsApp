@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.IO.Compression;
 using System.Text;
 using RayTuned.Core;
 
@@ -93,6 +94,51 @@ static class Features
 
     // ------------------------------------------------------------ other tools' logs
 
+    /// <summary>Newer Accessports keep their logs as .csv.gz.</summary>
+    private static void Compressed(Action<bool, string> check, byte[] csv)
+    {
+        static byte[] Gz(byte[] b) { var m = new MemoryStream(); using (var z = new GZipStream(m, CompressionLevel.Optimal, true)) z.Write(b); return m.ToArray(); }
+        string? Why(Action a) { try { a(); return null; } catch (InvalidDataException e) { return e.Message; } }
+        var dir = Path.Combine(Path.GetTempPath(), "raytuned-gz-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            string Put(string name, byte[] b) { var p = Path.Combine(dir, name); File.WriteAllBytes(p, b); return p; }
+            var gz = Gz(csv);
+            LoggedData plain = LoggedData.Load(Put("a.csv", csv)), packed = LoggedData.Load(Put("datalog1.csv.gz", gz));
+            check(packed.RowCount == 20 && !packed.CutShort && packed.Headers.SequenceEqual(plain.Headers) && packed.Source == plain.Source
+                && Enumerable.Range(0, plain.ColCount).All(c => packed.Column(c).SequenceEqual(plain.Column(c))), "compressed log: reads exactly like the plain one");
+            check(LoggedData.Load(Put("saved.csv", gz)).RowCount == 20, "compressed log: opens when it was saved as plain .csv");
+            check(LogReader.Unpack(csv, out bool cut) == csv && !cut, "compressed log: a plain one is left alone");
+            check(LogReader.Unpack(Gz(csv[..500]).Concat(Gz(csv[500..])).ToArray(), out cut).SequenceEqual(csv) && !cut, "compressed log: one written in several parts comes out whole");
+
+            // Enough rows that a cut lands in the middle of the numbers.
+            var rnd = new Random(7);
+            var rows = new StringBuilder("Time (sec),RPM (rpm)\n");
+            for (int i = 0; i < 4000; i++) rows.Append(FormattableString.Invariant($"{i * 0.05:0.00},{rnd.Next(1000, 7000)}\n"));
+            var big = Gz(Encoding.ASCII.GetBytes(rows.ToString()));
+            var all = LoggedData.Load(Put("b.csv.gz", big));
+            bool right = true; var kept = new List<int>();
+            foreach (int keep in new[] { big.Length - 1, big.Length - 9, big.Length - 100, big.Length / 2, big.Length / 2 + 1, big.Length / 2 + 2 })
+            {
+                var part = LoggedData.Load(Put("c.csv.gz", big[..keep]));
+                right &= part.CutShort && part.With(Array.Empty<MathChannel>()).CutShort && part.Column(1).SequenceEqual(all.Column(1).Take(part.RowCount)); kept.Add(part.RowCount);
+            }
+            // Losing only the ending leaves every row.
+            check(all.RowCount == 4000 && right && kept[0] == 4000 && kept.Skip(2).All(n => n is > 1000 and < 4000), $"compressed log: one that was cut short says so, and has no half-read numbers in it ({string.Join(", ", kept)} rows)");
+            var bad = (byte[])big.Clone(); bad[bad.Length / 2] ^= 0x55;
+            check(Why(() => LogReader.Unpack(bad, out _))?.Contains("damaged") == true && Why(() => LogReader.Unpack(gz[..12], out _))?.Contains("damaged") == true, "compressed log: a damaged one is refused");
+            check(Why(() => LogReader.Unpack(Gz(new byte[LogReader.MaxUnpacked + 1]), out _))?.Contains("too big") == true && Why(() => LogReader.Unpack(gz, out _, csv.Length)) == null
+                && Why(() => LogReader.Unpack(gz, out _, csv.Length - 1))?.Contains("too big") == true, "compressed log: a small file that unpacks to something huge is refused");
+
+            check(DataLogger.NameOf(@"C:\x\datalog1.csv.gz") == "datalog1" && DataLogger.NameOf(@"C:\x\datalog1.csv") == "datalog1" && DataLogger.MetaFor(@"C:\x\datalog1.csv.gz") == @"C:\x\datalog1.meta.json", "compressed log: its name and its markers file");
+            check(new[] { "a.csv.gz", "A.CSV.GZ", "a.csv", "a.txt", "a.log" }.All(DataLogger.LooksLikeLog) && !new[] { "a.bin", "a.hex", "a.rom", "gz" }.Any(DataLogger.LooksLikeLog), "compressed log: dropped on the window, it opens as a log and a ROM as a ROM");
+            var list = new DataLogger(dir).List().Select(Path.GetFileName).ToList();
+            check(list.Count == 5 && list.Contains("datalog1.csv.gz") && list.Contains("a.csv"), $"compressed log: listed with the others, once each ({string.Join(", ", list)})");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     public static void Import(Action<bool, string> check)
     {
         // The header row of a real Accessport file, as published in github.com/brarm/log-dive, with values made up here.
@@ -110,6 +156,8 @@ static class Features
         check(LogAnalyzer.Analyze(d).Checks.Count(c => c.State == CheckState.Skipped) == 0 && PullDetector.Find(Cobb(3)).Count == 1, "COBB: every log check runs, and the pull is found");
 
         LoggedData Cobb(double seconds) => LoggedData.Parse(new[] { cobb }.Concat(Enumerable.Range(0, (int)(seconds / 0.1) + 1).Select(i => Row(i * 0.1))).ToList());
+
+        Compressed(check, Encoding.Latin1.GetBytes(text));
 
         // EcuTek doesn't publish its layout. An owner says newer files have lines above the header, so these cover the ways that can go.
         var et = LoggedData.Parse(new[] { "EcuTek ProECU data log", "Vehicle: Subaru BRZ", "", "Time (s),Engine Speed (rpm),Accelerator Pedal Position (%),AFR,STFT (%),LTFT (%),MAF Volt (V),Engine Load (g/rev),Knock Correction (deg)", "0.00,3000,100,12.4,1.1,2.2,2.9,1.05,0", "0.05,3040,100,12.5,1.0,2.2,2.95,1.06,-0.7" });

@@ -154,7 +154,7 @@ public sealed partial class LogsView
         _cmpLog.Items.Add(new ComboBoxItem { Content = "This log", Tag = _path });
         List<string> files; try { files = new DataLogger(DataLogger.DefaultDir).List(); } catch { files = new(); }
         if (_bPath != null && !files.Contains(_bPath, StringComparer.OrdinalIgnoreCase)) files.Insert(0, _bPath);
-        foreach (var f in files.Where(f => !string.Equals(f, _path, StringComparison.OrdinalIgnoreCase)).Take(80)) _cmpLog.Items.Add(new ComboBoxItem { Content = Path.GetFileNameWithoutExtension(f), Tag = f, ToolTip = f });
+        foreach (var f in files.Where(f => !string.Equals(f, _path, StringComparison.OrdinalIgnoreCase)).Take(80)) _cmpLog.Items.Add(new ComboBoxItem { Content = DataLogger.NameOf(f), Tag = f, ToolTip = f });
         _cmpLog.Items.Add(new ComboBoxItem { Content = "Another file…" });
         // A log picked to compare against stays picked when another one is opened as A.
         _cmpLog.SelectedItem = _cmpLog.Items.Cast<ComboBoxItem>().Skip(1).FirstOrDefault(i => i.Tag is string t && string.Equals(t, _bPath, StringComparison.OrdinalIgnoreCase)) ?? _cmpLog.Items[0];
@@ -254,7 +254,7 @@ public sealed partial class LogsView
     private void ShowLanes()
     {
         bool byRpm = _cmpBy.IsEnabled && _cmpBy.SelectedIndex == 0;
-        string Name(string letter, string? path, object? s) => $"{letter}: {(string.Equals(_path, _bPath, StringComparison.OrdinalIgnoreCase) ? "" : Path.GetFileNameWithoutExtension(path) + ", ")}{(s as Stretch)?.Name}";
+        string Name(string letter, string? path, object? s) => $"{letter}: {(string.Equals(_path, _bPath, StringComparison.OrdinalIgnoreCase) ? "" : DataLogger.NameOf(path) + ", ")}{(s as Stretch)?.Name}";
         _cmpChart.Show(_lanes.Where(l => !_cmpHidden.Contains(l.Role)).ToList(), byRpm ? "Engine speed (rpm)" : "Seconds from the start", byRpm ? "0 rpm" : "0.0 s", Name("A", _path, _cmpA.SelectedItem), Name("B", _bPath, _cmpB.SelectedItem));
     }
 

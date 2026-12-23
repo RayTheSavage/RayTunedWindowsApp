@@ -13,7 +13,8 @@ The first version of the rebuilt RayTuned for Windows.
 - **Live data:** the ECU's own values with knock correction, DAM and cam angles, standard OBD-II as a fallback, graphs, channel
   sets, a knock panel, alarms and serial widebands. The automatic set has what it takes to tune fuel, boost, timing and cams.
 - **Logs:** nine automatic checks, charts, markers, estimated power, acceleration times, compare, scatter, statistics and math
-  channels. Opens logs from RayTunes for Android, RomRaider and COBB.
+  channels. Opens logs from RayTunes for Android, RomRaider and COBB,
+  compressed ones (`.csv.gz`) included.
 - **Logs on tables, and auto-tune** for MAF scaling and ignition timing.
 - **Flash:** back up, check, test write, write, restore and recover.
 - **Trouble codes:** read and clear stored, pending and permanent codes.

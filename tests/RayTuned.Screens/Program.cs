@@ -389,8 +389,10 @@ public static class Program
     {
         var mine = Path.Combine(AppPaths.Logs, "raytuned_2026-12-20_18-04-11.csv");
         File.WriteAllText(mine, MadeUpDrive(0, false));
-        var cobb = Path.Combine(AppPaths.DataRoot, "datalog4.csv");
-        File.WriteAllBytes(cobb, System.Text.Encoding.Latin1.GetBytes(MadeUpDrive(1.2, true)));
+        // Compressed, the way newer Accessports keep them.
+        string cobb = Path.Combine(AppPaths.DataRoot, "datalog4.csv.gz"), cut = Path.Combine(AppPaths.DataRoot, "datalog5.csv.gz");
+        using (var z = new System.IO.Compression.GZipStream(File.Create(cobb), System.IO.Compression.CompressionLevel.Optimal)) z.Write(System.Text.Encoding.Latin1.GetBytes(MadeUpDrive(1.2, true)));
+        File.WriteAllBytes(cut, File.ReadAllBytes(cobb)[..^2000]);
         LogMeta.SaveMarkers(mine, new[] { new LogMarker(47.6, "Knock: -1.4\u00B0 at 4,300 rpm", true), new LogMarker(75, "Second pull, 3rd gear") });
         main.Go("logs");
         await main.Logs.OpenAsync(mine);
@@ -414,6 +416,9 @@ public static class Program
         await main.Logs.OpenAsync(cobb); Tab("Checks"); await Shot(main, "88-cobb-checks");
         Check(Find<TextBlock>(main.Logs).Any(x => x.Text.Contains("COBB Accessport") && x.Text.Contains("2018 USDM WRX MT") && x.Text.Contains("Stage 1 93 v400")), "a COBB log says which car and map it's from");
         Tab("Statistics"); await Shot(main, "89-stats-math");
+        Check(!Find<TextBlock>(main.Logs).Any(x => x.Text.Contains("cut short")), "a whole compressed log isn't called cut short");
+        await main.Logs.OpenAsync(cut); await Shot(main, "89-cut-short");
+        Check(Find<TextBlock>(main.Logs).Any(x => x.Text.Contains("the file was cut short")), "a compressed log that ends too early opens, and says so");
         main.UseLogOnTables(cobb);
         var on = main.Tune.OpenTable(_ign)!;
         await Task.Delay(500);
