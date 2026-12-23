@@ -2,7 +2,7 @@
 
 <img src="docs/images/logo.png" width="64" alt="">
 
-# RayTuned for Windows
+# RayTuned for Windows (BETA)
 
 **Professional tuning software for Subarus. Free and open source.**
 
