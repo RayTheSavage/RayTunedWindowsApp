@@ -326,6 +326,19 @@ public static class SubUdsDef
         Sim("D07", "Target Torque", "ft-lb", "x", "uint16", 0xFFF8B4B0, 2, "0"),
         Sim("D08", "Ignition Timing", "degrees", "(x-64)*0.5", "uint8", 0xFFF8B4B2, 1, "0.0"),
         Sim("D09", "Accelerator Pedal", "%", "x*100/255", "uint8", 0xFFF8B4B3, 1, "0"),
+        // Spread out, as in a real ECU, so not everything fits in the fast slots.
+        Sim("D10", "Wastegate Duty (Full Resolution)", "%", "x*0.01", "uint16", 0xFFF8B600, 2, "0.0"),
+        Sim("D11", "Closed Loop Target (Lambda)", "lambda", "x*0.0001", "uint16", 0xFFF8B610, 2, "0.000"),
+        Sim("D12", "Fuel Rail Pressure", "psi", "x", "uint16", 0xFFF8B620, 2, "0"),
+        Sim("D13", "Target Fuel Rail Pressure", "psi", "x", "uint16", 0xFFF8B630, 2, "0"),
+        Sim("D14", "Injector Pulse Width (Injector 1)", "ms", "x*0.01", "uint16", 0xFFF8B640, 2, "0.00"),
+        Sim("D15", "Intake Cam Advance Bank 1", "degrees", "x-50", "uint8", 0xFFF8B650, 1, "0"),
+        Sim("D16", "Exhaust Cam Retard Bank 1", "degrees", "x-50", "uint8", 0xFFF8B651, 1, "0"),
+        Sim("D17", "Intake Cam Target", "degrees", "((x+32768)%65536-32768)*180/65536", "uint16", 0xFFF8B660, 2, "0.0"),
+        Sim("D18", "Exhaust Cam Target", "degrees", "((x+32768)%65536-32768)*180/65536", "uint16", 0xFFF8B662, 2, "0.0"),
+        Sim("D19", "Intake Air Temperature", "F", "(x-40)*9/5+32", "uint8", 0xFFF8B670, 1, "0"),
+        Sim("D20", "Barometric Pressure", "psia", "x*0.145038", "uint8", 0xFFF8B671, 1, "0.0"),
+        Sim("D21", "Vehicle Speed", "km/h", "x", "uint8", 0xFFF8B672, 1, "0"),
     };
 
     /// <summary>The simulator's channels with the pretend drive running.</summary>

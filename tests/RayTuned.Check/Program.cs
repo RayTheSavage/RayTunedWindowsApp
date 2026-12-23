@@ -293,7 +293,7 @@ if (Part("rest"))
 
     // The pretend drive reads like a car: a pull with knock in it, and closed-loop cruising.
     var buf = new LiveBuffer(SubUdsDef.SimulatorDriveParams());
-    Check(new[] { "rpm", "maf", "mafv", "boost", "targetBoost", "afr", "stft", "ltft", "dam", "fbkc", "flkc", "pedal", "coolant", "load", "targetTorque", "timing" }.All(r => buf.Channels.Has(r)), "simulated drive has every channel the tools use");
+    Check(new[] { "rpm", "maf", "mafv", "boost", "targetBoost", "afr", "stft", "ltft", "dam", "fbkc", "flkc", "pedal", "coolant", "load", "targetTorque", "timing", "throttle", "wgdc", "clTarget", "rail", "railTarget", "injPw", "inCam", "inCamTarget", "exCam", "exCamTarget", "iat", "baro", "speed" }.All(r => buf.Channels.Has(r)), "simulated drive has every channel the tools use");
 }
 
 // ---- Updating definitions: whole platforms only, and nothing of the user's is touched ----
@@ -571,6 +571,67 @@ if (Part("logging"))
         var wrx = SubUdsDef.ForEcu(embedded, "CD29B07207");
         Check(wrx.Any(p => p.Name.Contains("Feedback Knock")), "merged set still resolves WRX DIT params for a WRX ECU id");
         Check(SubUdsDef.ForEcu(embedded, "FFFFFFFFFF").Count == 0, "an unknown ECU id matches nothing in the merged set");
+    }
+
+    // The channels logged until the user picks: enough to tune from, on every car there's a logger definition for.
+    {
+        var all = SubUdsDef.LoadEmbedded();
+        var ids = all.SelectMany(d => d.Addresses.Keys).Distinct().Where(k => k.Length == 10).ToList();
+        (List<string> Fast, List<LogParam> Picked) Slots(List<LogParam> set)
+        {
+            var needs = set.Where(p => p.Source is ParamSource.SubUds).Select(p => { var u = (ParamSource.SubUds)p.Source; return new SubUds.Need(p.Id, u.Address, u.Length); }).ToList();
+            var names = set.ToDictionary(p => p.Id, p => p.Name);
+            return (SubUdsPeriodicPlan.Build(needs, k => FastSlotPriority.Weight(names[k])).FastKeys.ToList(), set);
+        }
+        var bad = new List<string>();
+        int cams = 0, wrxs = 0;
+        foreach (var id in ids)
+        {
+            var catalog = SubUdsDef.ForEcu(all, id);
+            var has = ChannelMap.ForParams(catalog);
+            var (fast, picked) = Slots(DefaultChannels.Pick(catalog));
+            var gotMap = ChannelMap.ForParams(picked);
+            // Whatever the car has of these is in the set, and it's the same channel the tables and checks will find.
+            foreach (var r in DefaultChannels.Jobs.SelectMany(j => j.Roles))
+                if (has.Col(r) >= 0 && (gotMap.Col(r) < 0 || picked[gotMap.Col(r)].Id != catalog[has.Col(r)].Id)) bad.Add($"{id}: {r}");
+            foreach (var r in new[] { "rpm", "maf", "pedal", "throttle", "timing", "stft", "ltft", "afr", "dam", "fbkc", "coolant", "iat", "baro" })
+                if (gotMap.Col(r) < 0 && has.Col(r) >= 0) bad.Add($"{id}: no {r}");
+            if (gotMap.Col("inCam") >= 0 && gotMap.Col("inCamTarget") >= 0) cams++;
+            if (picked.Count is < 8 or > 32) bad.Add($"{id}: {picked.Count} channels");
+            // The turbo cars with the fast stream: the extra channels take no slot from what moves in a pull.
+            if (gotMap.Col("clTarget") >= 0 && gotMap.Col("exCam") >= 0)
+            {
+                wrxs++;
+                foreach (var r in new[] { "rpm", "maf", "boost", "timing", "fbkc" }) if (!fast.Contains(picked[gotMap.Col(r)].Id)) bad.Add($"{id}: {r} isn't fast");
+            }
+        }
+        Check(ids.Count > 600 && bad.Count == 0, $"default channels: right on {ids.Count} ECUs{(bad.Count > 0 ? ", but " + string.Join("; ", bad.Take(6)) : "")}");
+        Check(cams > 400 && wrxs > 250, $"default channels: intake cam and its target on {cams} ECUs; {wrxs} turbo ones keep their main channels in the fast slots");
+
+        var wrx = Slots(DefaultChannels.Pick(SubUdsDef.ForEcu(all, "CD29B07207")));
+        string[] tune = { "Engine Speed", "Mass Airflow", "MAF Sensor Voltage", "Accelerator Pedal", "Throttle Position", "Target Torque", "Manifold Relative Pressure", "Target Boost", "Wastegate Duty (Full Resolution)",
+            "A/F Sensor Lambda", "Closed Loop Target (Lambda)", "Fuel Rail Pressure", "Target Fuel Rail Pressure", "Injector Pulse Width (Injector 1)", "Ignition Timing", "Knock Learning (DAM)", "Feedback Knock Correction", "Fine Learning Knock Correction",
+            "Intake Cam Advance Bank 1", "Intake Cam Target", "Exhaust Cam Retard Bank 1", "Exhaust Cam Target", "Coolant Temperature", "Intake Air Temperature", "Barometric Pressure", "Vehicle Speed" };
+        var missing = tune.Where(n => wrx.Picked.All(p => p.Name != n)).ToList();
+        Check(missing.Count == 0, $"default channels: a 2020 WRX logs fuel, boost, timing, knock and cams with their targets ({wrx.Picked.Count} channels{(missing.Count > 0 ? ", missing " + string.Join(", ", missing) : "")})");
+        Check(wrx.Fast.Contains(wrx.Picked.First(p => p.Name == "A/F Sensor Lambda").Id) && !wrx.Fast.Contains(wrx.Picked.First(p => p.Name == "Closed Loop Target (Lambda)").Id), "default channels: the A/F sensor is read fast, not its closed-loop goal");
+        Check(ChannelMap.ForParams(wrx.Picked).Col("cmdAfr") == -1, "default channels: a WRX's closed-loop target still isn't taken for the commanded fuel");
+
+        // A slow value beside a fast one rides along, but doesn't win the slot from something that matters more.
+        var needs = new List<SubUds.Need> { new("a", 0x100, 1), new("slow1", 0x101, 1), new("slow2", 0x102, 1) };
+        for (int i = 0; i < 5; i++) needs.Add(new SubUds.Need("b" + i, 0x200 + i * 0x100, 2));
+        var shared = SubUdsPeriodicPlan.Build(needs, k => k == "a" ? 60 : k.StartsWith('b') ? 70 : 0);
+        Check(Enumerable.Range(0, 5).All(i => shared.FastKeys.Contains("b" + i)) && !shared.FastKeys.Contains("a"), "fast plan: slow neighbours don't push a more important channel out");
+
+        // Without a logger definition: a calculated channel brings what it's calculated from, and everything has a value.
+        var plain = new EcuSession(new SimulatedTransport());
+        var carInfo = plain.ConnectAsync().GetAwaiter().GetResult();
+        var set = DefaultChannels.Pick(StandardParams.Available(carInfo.SupportedPids, carInfo.RomId, carInfo.CalId));
+        var read = new LogEngine(plain.Ecu, carInfo, set).ReadOnceAsync().GetAwaiter().GetResult();
+        var silent = set.Where(p => !read.ContainsKey(p.Id)).Select(p => p.Name).ToList();
+        Check(set.Count >= 12 && silent.Count == 0, $"default channels: all {set.Count} standard OBD-II ones have a value{(silent.Count > 0 ? ", but not " + string.Join(", ", silent) : "")}");
+        Check(!set.Any(p => p.Id is "speed" or "oil" or "rail"), "default channels: standard OBD-II stays short, because there every extra slows them all");
+        plain.CloseAsync().GetAwaiter().GetResult();
     }
 
     // End to end: poll FBKC/FLKC/engine-speed over SUBUDS and a generic DID over Mode22, on the simulator.

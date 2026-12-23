@@ -18,7 +18,7 @@ public sealed class LiveView : Grid, IWorkspace
         // Shown in the units a US tuner reads; the log file keeps the ECU's own.
         public bool Celsius => Channels.IsCelsius(P.Unit);
         public double Shown(double v) => Celsius ? v * 1.8 + 32 : v;
-        public string Unit => Celsius ? "°F" : P.Unit is "degrees" or "deg" ? "°" : P.Unit;
+        public string Unit => Celsius || P.Unit == "F" ? "°F" : P.Unit is "degrees" or "deg" ? "°" : P.Unit;
         public string Text(double v) => Celsius || P.Unit.Equals("rpm", StringComparison.OrdinalIgnoreCase) ? Shown(v).ToString("0") : P.Format(v);
     }
 

@@ -87,7 +87,7 @@ what they need. Three are there to start with: total fuel trim, boost error and 
 
 | | |
 |---|---|
-| **Names** | `rpm` `boost` `targetboost` `map` `load` `maf` `mafv` `afr` `lambda` `targetlambda` `stft` `ltft` `timing` `fbkc` `flkc` `dam` `throttle` `pedal` `speed` `wgdc` `coolant` `iat` `oil` `rail` `baro` |
+| **Names** | `rpm` `boost` `targetboost` `map` `load` `maf` `mafv` `afr` `lambda` `targetlambda` `stft` `ltft` `timing` `fbkc` `flkc` `dam` `throttle` `pedal` `speed` `wgdc` `coolant` `iat` `oil` `rail` `railtarget` `baro` `targettorque` `incam` `incamtarget` `excam` `excamtarget` |
 | **Any other channel** | Its full name in square brackets: `[Fuel Rail Pressure]` |
 | **Functions** | `abs(x)` `min(a, b)` `max(a, b)` `sqrt(x)` `round(x)` `rate(x)` (change per second) `avg(x, seconds)` `if(test, a, b)` |
 

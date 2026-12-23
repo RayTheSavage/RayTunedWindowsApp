@@ -20,12 +20,40 @@ Select **Channels…**
 
 ![Choosing channels](screenshots/live-channels.png)
 
-- **Use automatic** picks a good everyday set for the car.
-- Twelve to sixteen channels is a good number. More channels make each reading slower.
+- **Use automatic** picks everything you need to tune the whole map from one log. It's what you get until you choose yourself.
+- Pick your own set when you're after one thing. Fewer channels make the less important ones update more often. On a 2015–2021 WRX the
+  main ones, such as engine speed, boost, timing and knock, stay fast either way.
 - **Save as set…** keeps a set under a name, such as *Full throttle* or *MAF scaling*.
 
-To see logs on your tables, and for [auto-tune](auto-tune.md), include engine speed, load or airflow, boost and the knock
-channels.
+The automatic set has both sides of everything you tune: what the ECU asked for, and what the engine did. A car only gets the
+channels it has. On a 2020 WRX that's 28.
+
+| To tune | It logs |
+|---|---|
+| **Fuel** | Measured lambda, closed-loop target, short- and long-term trims, airflow, MAF voltage, fuel rail pressure and its target, injector pulse width |
+| **Boost** | Boost, target boost, wastegate duty, target torque |
+| **Timing** | Ignition timing, DAM, feedback knock, fine knock |
+| **Cams (AVCS)** | Intake and exhaust cam angle, each with its target |
+| **Everything** | Engine speed, load, pedal, throttle, coolant, intake air, oil if the car has it, barometric pressure, vehicle speed |
+
+If you choose your own channels, keep engine speed, airflow and what the table is looked up by, or the log can't be shown on it.
+Target boost and wastegate duty on a WRX are looked up by **target torque**.
+
+> The closed-loop target on a WRX isn't its full-throttle fuel target. It stays near 0.96 while the engine runs much richer. At
+> full throttle, compare the measured lambda with your open-loop fueling table.
+
+## Tune the cams
+
+1. Log a drive with the automatic set.
+2. Open **Intake Cam Target** or **Exhaust Cam Target**. The logged cam angle shows under each target by itself.
+3. To see which target the ECU was using, choose **Intake cam target** or **Exhaust cam target** beside **Log**.
+
+![The logged cam angle under each target](screenshots/live-on-cams.png)
+
+A WRX has several of these tables: for the TGVs open or closed, for a high pedal, and for sea level or altitude. The one whose
+numbers match the logged target is the one the ECU was using. If the cam doesn't reach its target, asking for more won't help.
+
+The angle is from bank 1. Bank 2 is under **Channels…** if you want to compare them.
 
 ## Watch for knock
 

@@ -10,8 +10,8 @@ The first version of the rebuilt RayTuned for Windows.
 - **Editor:** tables by category and level, search, favorites, tabs and separate windows, 2D and 3D graphs, stock and difference
   views, compare and copy between ROMs, undo and redo, checksums fixed on save, and checks before a save.
 - **Cars:** turbo and non-turbo Subarus from about 2011 on, and the FR-S, BRZ, 86 and GR86. 2022 and newer cars aren't written.
-- **Live data:** the ECU's own values with knock correction and DAM, standard OBD-II as a fallback, graphs, channel sets, a knock
-  panel, alarms and serial widebands.
+- **Live data:** the ECU's own values with knock correction, DAM and cam angles, standard OBD-II as a fallback, graphs, channel
+  sets, a knock panel, alarms and serial widebands. The automatic set has what it takes to tune fuel, boost, timing and cams.
 - **Logs:** nine automatic checks, charts, markers, estimated power, acceleration times, compare, scatter, statistics and math
   channels. Opens logs from RayTunes for Android, RomRaider and COBB.
 - **Logs on tables, and auto-tune** for MAF scaling and ignition timing.

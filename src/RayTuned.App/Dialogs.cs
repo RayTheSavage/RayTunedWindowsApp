@@ -159,7 +159,7 @@ public sealed class ChannelPickerWindow : RtDialog
 
     public ChannelPickerWindow(IReadOnlyList<LogParam> catalog, IEnumerable<string> currentIds, IReadOnlyCollection<string> automaticIds) : base("Channels to log", 640)
     {
-        Para("Twelve to sixteen channels is a good set. More channels make each reading slower. The table trace and auto-tune need engine speed, airflow, boost and the knock channels.");
+        Para("The automatic set has everything you need to tune fuel, boost, timing and cams. If you choose your own, keep engine speed, airflow, boost and the knock channels: the tables and auto-tune need them.");
         var bar = new DockPanel { Margin = new Thickness(0, 4, 0, 8) };
         var search = new TextBox { Tag = "Search channels", Width = 200, Height = 28 };
         bar.Children.Add(search);

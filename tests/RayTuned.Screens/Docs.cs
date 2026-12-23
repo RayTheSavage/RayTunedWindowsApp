@@ -142,6 +142,9 @@ internal static class Docs
         await ShotDialog(new AlarmsWindow(Settings.Current.Alarms), "live-alarms");
         await ShotDialog(new ChannelPickerWindow(main.Log.Catalog, LogSession.Selected(main.Log.Catalog).Select(p => p.Id), LogSession.Automatic(main.Log.Catalog).Select(p => p.Id).ToList()), "live-channels");
         main.Go("tune"); await Task.Delay(2500); await Shot(main, "live-on-table");
+        var cam = main.Tune.OpenTable(doc.Definition.Tables.First(x => x.Name.StartsWith("Intake Cam Target 2B")).Name)!;
+        await Until(() => cam.SamplesInTable > 50, "live samples land in the cam table");
+        await Shot(main, "live-on-cams");
         main.Log.StopRecording();
         main.Go("codes"); await main.Codes.ReadAsync(); await Task.Delay(1500); await Shot(main, "codes");
 

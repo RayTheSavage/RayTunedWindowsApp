@@ -273,6 +273,16 @@ public static class Program
         await Task.Delay(2500);
         await Shot(main, "21-live-on-table");
         tune.OpenTable(Maf); await Task.Delay(1200); await Shot(main, "22-live-on-maf");
+        // The default channels are enough for the boost and cam tables too: both follow the engine without picking anything.
+        foreach (var (start, role, shot) in new[] { ("Intake Cam Target 2B", "inCam", "22a-live-on-cam"), ("Exhaust Cam Target 2B", "exCam", ""), ("Target Boost", "boost", "22b-live-on-boost") })
+            if (doc.Definition.Tables.FirstOrDefault(x => x.Name.StartsWith(start)) is { } def)
+            {
+                var ed = tune.OpenTable(def.Name)!;
+                await Until(() => ed.SamplesInTable > 50, $"live samples land in {start}");
+                Check(ed.Overlay.Role == role, $"{start} shows the logged {role} by itself");
+                await Task.Delay(500);
+                if (shot != "") await Shot(main, shot);
+            }
         await ShotDialog(new ChannelPickerWindow(main.Log.Catalog, LogSession.Selected(main.Log.Catalog).Select(p => p.Id), LogSession.Automatic(main.Log.Catalog).Select(p => p.Id).ToList()), "23-channels");
         main.Log.StopRecording();
         Check(main.Log.LastPath is { } p1 && File.Exists(p1), "the log is saved");

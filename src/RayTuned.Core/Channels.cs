@@ -21,11 +21,13 @@ public static class Channels
 
     private static readonly string[] NotActual = { "target", "limit", "error", "desired", "command", "control", "max", "initial" };
 
+    private static readonly string[] NotCamAngle = { "target", "error", "ocv", "duty", "current" };
+
     // Names are tried in order, so the first is the best match. "=x" means the whole name is x.
     private static readonly Dictionary<string, RoleDef> Roles = new()
     {
         ["rpm"] = new("Engine speed", Kind.Plain, new[] { "engine speed", "=rpm", "engine rpm" }, new[] { "target", "error", "limit" }),
-        ["throttle"] = new("Throttle position", Kind.Plain, new[] { "throttle position", "throttle pos", "=throttle", "=tps", "throttle opening", "throttle angle" }, new[] { "target", "command", "relative" }),
+        ["throttle"] = new("Throttle position", Kind.Plain, new[] { "throttle position", "throttle pos", "=throttle", "=tps", "throttle opening", "throttle angle" }, new[] { "target", "command", "relative", "position b", "sensor 2" }),
         ["pedal"] = new("Accelerator pedal", Kind.Plain, new[] { "accelerator pedal", "pedal position", "=pedal", "=accelerator", "accel position", "accel pedal", "accel. pedal", "accelerator position" }, new[] { "signal" }),
         ["maf"] = new("Mass airflow", Kind.Plain, new[] { "mass airflow", "mass air flow", "=maf", "maf corr", "=air flow", "=airflow" }, new[] { "volt", "target" }),
         ["mafv"] = new("MAF sensor voltage", Kind.Plain, new[] { "maf sensor voltage", "maf voltage", "mass airflow voltage", "=maf v", "maf volt" }, Array.Empty<string>()),
@@ -54,6 +56,16 @@ public static class Channels
         ["railTarget"] = new("Target fuel rail pressure", Kind.Pressure, new[] { "target fuel rail", "target rail", "commanded fuel rail" }, Array.Empty<string>()),
         ["wgdc"] = new("Wastegate duty", Kind.Plain, new[] { "wastegate duty (full", "=wastegate duty", "wastegate duty" }, new[] { "feedback", "max", "initial" }),
         ["targetTorque"] = new("Target torque", Kind.Torque, new[] { "target torque" }, Array.Empty<string>()),
+        ["reqTorque"] = new("Requested torque", Kind.Torque, new[] { "requested torque" }, new[] { "ratio", "reduction" }),
+        // Bank 1, which one definition calls the right one. The other bank follows the same target.
+        ["inCam"] = new("Intake cam", Kind.Plain, new[] { "intake cam angle (bank 1)", "intake cam advance bank 1", "intake cam advance (right)", "intake cam angle", "intake cam advance", "intake vvt advance", "avcs in" }, NotCamAngle),
+        ["inCamTarget"] = new("Intake cam target", Kind.Plain, new[] { "intake cam target (bank 1)", "intake cam target (right)", "intake cam target" }, Array.Empty<string>()),
+        ["exCam"] = new("Exhaust cam", Kind.Plain, new[] { "exhaust cam angle (bank 1)", "exhaust cam retard bank 1", "exhaust cam retard (right)", "exhaust cam angle", "exhaust cam retard", "exhaust vvt retard", "avcs ex" }, NotCamAngle),
+        ["exCamTarget"] = new("Exhaust cam target", Kind.Plain, new[] { "exhaust cam target (bank 1)", "exhaust cam target (right)", "exhaust cam target" }, Array.Empty<string>()),
+        // Neither is the commanded fuel. A WRX's closed-loop target stays at 0.96 at full throttle while the engine is given 0.78.
+        ["clTarget"] = new("Closed-loop target", Kind.Lambda, new[] { "closed loop target (lambda)", "closed loop target" }, Array.Empty<string>()),
+        ["olTarget"] = new("Open-loop target", Kind.Lambda, new[] { "open loop target" }, Array.Empty<string>()),
+        ["injPw"] = new("Injector pulse width", Kind.Plain, new[] { "injector pulse width (injector 1)", "injector pulse width cylinder 1", "injector 1 pulse width", "injector pulse width" }, new[] { "before", "port", "latency" }),
         ["volts"] = new("Battery voltage", Kind.Plain, new[] { "battery voltage", "=battery" }, Array.Empty<string>()),
     };
 

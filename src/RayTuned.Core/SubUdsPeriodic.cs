@@ -23,9 +23,10 @@ public static class FastSlotPriority
         if (n.Contains("engine speed") || n == "rpm") return 100;
         if (n.Contains("feedback knock")) return 95;
         if (n.Contains("target boost")) return 40;
+        if (n.Contains("closed loop") || n.Contains("open loop")) return 0;   // a goal, not a reading: it must not push out the A/F sensor
         if (n.Contains("manifold relative") || n.Contains("boost")) return 90;
         if (n.Contains("ignition timing") || n.Contains("timing advance")) return 80;
-        if (n.Contains("throttle")) return 70;
+        if (n.Contains("throttle")) return 55;
         if (n.Contains("maf sensor voltage")) return 30;
         if (n.Contains("mass airflow") || n.Contains("mass air flow") || n == "maf") return 70;
         if (n.Contains("lambda") || n.Contains("a/f") || n.Contains("afr")) return 60;
@@ -75,7 +76,8 @@ public sealed class SubUdsPeriodicPlan
 
     /// <summary>
     /// Sort by address, merge neighbours into ≤ 7-byte windows, and — if there are more than five — keep the five
-    /// whose members matter most (summed <paramref name="weight"/> plus 15 per member), in address order.
+    /// whose members matter most (summed <paramref name="weight"/> plus 15 each), in address order. Members with no weight ride
+    /// along but don't count, so a slow value next to a fast one can't win its window a slot from something that matters more.
     /// </summary>
     public static SubUdsPeriodicPlan Build(IReadOnlyList<SubUds.Need> needs, Func<string, int>? weight = null)
     {
@@ -106,7 +108,8 @@ public sealed class SubUdsPeriodicPlan
 
         var chosen = windows.Count <= MaxSlots
             ? windows
-            : windows.OrderByDescending(w => w.Members.Sum(m => weight(m.Key)) + w.Members.Count * 15)
+            : windows.OrderByDescending(w => w.Members.Sum(m => weight(m.Key) is > 0 and var x ? x + 15 : 0))
+                     .ThenByDescending(w => w.Members.Count)
                      .ThenBy(w => w.Start)
                      .Take(MaxSlots)
                      .OrderBy(w => w.Start)

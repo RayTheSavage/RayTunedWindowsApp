@@ -100,7 +100,7 @@ public sealed class LogSession
             ? SubUdsDef.SimulatorDriveParams()
             : SubUdsDef.ForEcu(SubUdsDef.LoadFromFolders(LoggerFolders()), udsId, calId);
         if (udsId == SubUdsDef.SimulatorEcuId && CalFamily.For(calId)?.Layout.Method is EcuMethod.DensoKernel or EcuMethod.DensoUpload)
-            found.RemoveAll(p => p.Name.Contains("Boost") || p.Name == "Manifold Relative Pressure"); // the Denso cars have no turbo
+            found.RemoveAll(p => p.Name.Contains("Boost") || p.Name.Contains("Wastegate") || p.Name == "Manifold Relative Pressure"); // the Denso cars have no turbo
         subuds = found.Count > 0;
         if (subuds) return found;
         return pids == null ? new() : StandardParams.Available(pids, romId, calId);
@@ -109,18 +109,8 @@ public sealed class LogSession
     /// <summary>RayTuned's own updated logger files first, then the user's definition folders.</summary>
     private static IEnumerable<string> LoggerFolders() => new[] { AppPaths.SubUds }.Concat(Settings.Current.DefinitionFolders);
 
-    /// <summary>The set used until the user picks one: what the tables, checks and auto-tune need.</summary>
-    public static List<LogParam> Automatic(IReadOnlyList<LogParam> catalog)
-    {
-        var map = ChannelMap.ForParams(catalog);
-        var want = new List<LogParam>();
-        void Add(string role) { int c = map.Col(role); if (c >= 0 && !want.Contains(catalog[c])) want.Add(catalog[c]); }
-        foreach (var r in new[] { "rpm", "load", "maf", "mafv", "boost", "targetBoost" }) Add(r);
-        Add(map.Col("pedal") >= 0 ? "pedal" : "throttle");
-        foreach (var r in new[] { "afr", "cmdAfr", "stft", "ltft", "timing", "dam", "fbkc", "flkc", "coolant", "iat" }) Add(r);
-        foreach (var p in catalog.Where(p => p.DefaultOn && p.Source is ParamSource.SubUds)) if (!want.Contains(p)) want.Add(p);
-        return want.Count > 0 ? want : catalog.Take(12).ToList();
-    }
+    /// <summary>The set used until the user picks one.</summary>
+    public static List<LogParam> Automatic(IReadOnlyList<LogParam> catalog) => DefaultChannels.Pick(catalog);
 
     public static List<LogParam> Selected(IReadOnlyList<LogParam> catalog)
     {

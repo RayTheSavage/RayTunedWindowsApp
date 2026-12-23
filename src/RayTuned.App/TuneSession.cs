@@ -88,6 +88,7 @@ public sealed record OverlayChannel(string Label, string? Role, string Format, b
         new("AFR", "afrRatio", "0.0"), new("Lambda", "afr", "0.000"), new("Boost (psi)", "boost", "0.0"), new("Ignition timing (°)", "timing", "0.0"),
         new("Feedback knock, worst (°)", "fbkc", "0.0", true), new("Fine knock, worst (°)", "flkc", "0.0", true), new("DAM, lowest", "dam", "0.00", true),
         new("Fuel trims, total (%)", "trims", "+0.0;-0.0;0.0"), new("Airflow (g/s)", "maf", "0.0"), new("Load (g/rev)", "load", "0.00"), new("Wastegate duty (%)", "wgdc", "0"),
+        new("Rail pressure (psi)", "rail", "0"), new("Intake cam (°)", "inCam", "0.0"), new("Intake cam target (°)", "inCamTarget", "0.0"), new("Exhaust cam (°)", "exCam", "0.0"), new("Exhaust cam target (°)", "exCamTarget", "0.0"),
         new("Intake air (°F)", "iat", "0"), new("Sample count", null, "0"),
     };
 
@@ -98,6 +99,8 @@ public sealed record OverlayChannel(string Label, string? Role, string Format, b
         var n = t.Name.ToLowerInvariant();
         var u = t.Codec.Units.ToLowerInvariant();
         if (AutoTune.IsMafScaling(t)) return R("trims");
+        if (n.Contains("cam target") || n.Contains("cam advance angle") || n.Contains("cam retard angle")) return R(n.StartsWith("exhaust") ? "exCam" : "inCam");
+        if (n.Contains("rail pressure") && n.Contains("target")) return R("rail");
         if (n.Contains("ignition") || n.Contains("timing") || n.Contains("knock")) return R("fbkc");
         if (u.Contains("lambda") || u.Contains("λ")) return R("afr");
         if (u.Contains("afr") || n.Contains("fueling")) return R("afrRatio");

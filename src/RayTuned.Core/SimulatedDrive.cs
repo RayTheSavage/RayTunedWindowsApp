@@ -42,6 +42,10 @@ public sealed class SimulatedDrive : IDisposable
         return new(6300 - 3200 * down, 0.2, 0, -10, 0, 1.5, 0, 0, 20, 0);
     }
 
+    /// <summary>Where the ECU wants the cams: straight up at idle, moved for economy when cruising and to spool the turbo in a pull.</summary>
+    private static (double In, double Ex) Cams(State s) => s.Rpm < 1200 ? (0, 0)
+        : (Math.Clamp(6 + 14 * s.Load - Math.Max(0, s.Rpm - 4000) / 110, 0, 30), Math.Clamp(26 - 8 * s.Load, 0, 30));
+
     private void Apply(double seconds)
     {
         var s = EngineOff ? new State(0, 0, 0, 0, 0, 1, 0, 0, 0, 0) : At(seconds);
@@ -65,6 +69,21 @@ public sealed class SimulatedDrive : IDisposable
         B(0xFFF8B4B3, s.Pedal * 2.55);
         B(0xFFF8A79A, s.Fbkc / 0.3515625 + (s.Fbkc < 0 ? 256 : 0));
         B(0xFFF8A7A7, 0);
+        var cam = Cams(s);
+        var was = EngineOff ? cam : Cams(At(Math.Max(0, seconds - 0.2)));   // the cams take a moment to get there
+        double rail = s.Rpm < 100 ? 0 : 500 + 750 * s.Load;
+        W(0xFFF8B600, s.TargetBoost > 0 ? (38 + 18 * s.Rpm / 6500) * 100 : 0);
+        W(0xFFF8B610, (s.TargetBoost > 0 ? 0.963 : 1) * 10000);
+        W(0xFFF8B620, rail - 12 * s.Load);
+        W(0xFFF8B630, rail);
+        W(0xFFF8B640, s.Load * 260);
+        B(0xFFF8B650, was.In + 50);
+        B(0xFFF8B651, was.Ex + 50);
+        W(0xFFF8B660, cam.In * 65536 / 180);
+        W(0xFFF8B662, cam.Ex * 65536 / 180);
+        B(0xFFF8B670, 31 + 40);
+        B(0xFFF8B671, 100);
+        B(0xFFF8B672, s.Rpm < 1200 ? 0 : s.Rpm * 0.0265);
     }
 
     /// <summary>Ignition on, engine off: what a flash needs.</summary>

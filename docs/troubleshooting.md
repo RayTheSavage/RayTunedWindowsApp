@@ -23,7 +23,7 @@ open. It can include the VIN, so check it before you share it.
 | **The ECU isn't answering** | The ignition is off or the cable came loose |
 | **Reading standard OBD-II values. No logger definition matches this ECU** | Update the definitions under **Options**. If it stays, this ECU has no logger definition yet, so knock and DAM aren't available |
 | Values look wrong | Under **Options**, **Connection help**, select **Read the ECU's identifiers** and include the result in an issue. Leave out the VIN |
-| Readings come in slowly | Log fewer channels. Twelve to sixteen is a good number |
+| Readings come in slowly | Log fewer channels, under **Channels…** |
 | **Something is sending on that port, but not in this controller's format** | Choose the right wideband controller under **Options**, and check its serial output setting |
 | **Nothing came in on that port** | The wideband is off, its serial output is off, or it's another port |
 

@@ -17,6 +17,7 @@ public sealed class MathFormula
         ("rpm", "rpm", "rpm"), ("boost", "boost", "psi"), ("targetboost", "targetBoost", "psi"), ("map", "map", "psi absolute"), ("load", "load", "g/rev"), ("maf", "maf", "g/s"), ("mafv", "mafv", "V"),
         ("afr", "afrRatio", "AFR"), ("lambda", "afr", "lambda"), ("targetlambda", "cmdAfr", "lambda"), ("stft", "stft", "%"), ("ltft", "ltft", "%"), ("timing", "timing", "°"), ("fbkc", "fbkc", "°"), ("flkc", "flkc", "°"),
         ("dam", "dam", ""), ("throttle", "throttle", "%"), ("pedal", "pedal", "%"), ("speed", "speed", "mph"), ("wgdc", "wgdc", "%"), ("coolant", "coolant", "°F"), ("iat", "iat", "°F"), ("oil", "oil", "°F"), ("rail", "rail", "psi"), ("baro", "baro", "psi"),
+        ("incam", "inCam", "°"), ("incamtarget", "inCamTarget", "°"), ("excam", "exCam", "°"), ("excamtarget", "exCamTarget", "°"), ("railtarget", "railTarget", "psi"), ("targettorque", "targetTorque", "ft-lb"),
     };
 
     public const string Functions = "abs(x), min(a, b), max(a, b), sqrt(x), round(x), rate(x) for the change per second, avg(x, seconds), if(test, a, b)";
