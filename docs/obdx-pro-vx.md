@@ -64,7 +64,8 @@ Open **Live**. Values should be moving within a few seconds.
 With the ignition on and the engine off, engine speed is 0 and the battery is around 12 V. Start the engine and engine speed
 should follow the tachometer.
 
-The bar at the bottom says how many channels are being read and how many times a second. If it says it's reading standard
+The bar at the bottom says how many channels are being read and how many [new readings a second](logging.md#how-fast-it-reads)
+come from the car. With the engine off it says **values not changing**, and that's normal. If it says it's reading standard
 OBD-II values, no logger definition matches your ECU, and knock isn't available. See [Live data and logging](logging.md).
 
 ## Record your first log

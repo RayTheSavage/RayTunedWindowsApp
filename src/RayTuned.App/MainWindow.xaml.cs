@@ -561,7 +561,11 @@ public partial class MainWindow : Window
         void Add(string s, string color = "Muted", string? tip = null, bool mono = false) { var t = Ui.Text(s, color, 11.5).With(16); t.ToolTip = tip; if (mono) t.FontFamily = Ui.Mono; t.MaxWidth = 460; StLog.Children.Add(t); }
         if (Log.Error is { } err) Add(err, "Warn", err);
         if (Log.Stalled) Add("The ECU isn't answering. Is the ignition on and the cable plugged in?", "Warn");
-        else if (Log.Running) Add($"{Log.Params.Count} channels{(Log.Hz >= 0.5 ? $", {Log.Hz:0} per second" : "")}", "Muted", Log.UsesSubUds ? "Reading the ECU's own values (SUBUDS)" : "Reading standard OBD-II values. No logger definition matches this ECU, so knock and some other channels are missing.");
+        else if (Log.Running)
+        {
+            string source = Log.UsesSubUds ? "Reading the ECU's own values (SUBUDS)." : "Reading standard OBD-II values. No logger definition matches this ECU, so knock and some other channels are missing.";
+            Add($"{Log.Params.Count} channels{(Log.SpeedText is { Length: > 0 } speed ? $", {speed}" : "")}", "Muted", Log.SpeedTip is { Length: > 0 } tip ? $"{tip}\n\n{source}" : source);
+        }
         if (rec) { Add($"● {Log.RecordedFor:m\\:ss}", "Bad", null, true); Add($"{Log.RecordedSamples:N0} samples to {Path.GetFileName(Log.RecordingPath)}", "Text", Log.RecordingPath); if (Log.Markers is > 0 and var m) Add($"{m} marker{(m == 1 ? "" : "s")}"); }
         else if (Log.LastPath is { } last) Add($"Saved {Path.GetFileName(last)}", "Muted", last);
     }

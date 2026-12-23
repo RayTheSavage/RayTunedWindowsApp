@@ -2165,12 +2165,12 @@ if (Part("logging"))
     var eng = new LogEngine(simSession.Ecu, wrxInfo, logged);
     Check(eng.FastEligible, "fast engine: eligible (SUBUDS values, L5 key for LF9G, periodic-capable cable)");
     var rows = new List<LogSample>();
-    bool sawFast = false; double streamHz = 0, readHz = 0, rowHz = 0;
+    bool sawFast = false; double streamHz = 0;
     using (var runCts = new CancellationTokenSource(1300))
     {
         try
         {
-            eng.RunAsync(s => { lock (rows) rows.Add(s); if (eng.FastActive) { sawFast = true; streamHz = Math.Max(streamHz, eng.StreamHz); readHz = eng.ReadHz; rowHz = eng.RecentHz; } }, ct: runCts.Token).GetAwaiter().GetResult();
+            eng.RunAsync(s => { lock (rows) rows.Add(s); if (eng.FastActive) { sawFast = true; streamHz = Math.Max(streamHz, eng.MessageHz); } }, ct: runCts.Token).GetAwaiter().GetResult();
         }
         catch (OperationCanceledException) { }
     }
@@ -2180,7 +2180,44 @@ if (Part("logging"))
     Check(coolantObd == null || rows.Any(r => r.Values.ContainsKey(coolantObd.Id)), "fast engine: OBD values arrive from the background refresh");
     Check(rows.Count is >= 2 and <= 12, $"fast engine: unchanged sweeps are not written ({rows.Count} rows over 1.3 s, heartbeat only)");
     Check(streamHz > 20, $"fast engine: raw stream well above the row rate ({streamHz:F0} Hz sweeps)");
-    Check(readHz > 20 && readHz > rowHz * 2, $"fast engine: the shown cable speed is the ECU read rate ({readHz:F0} Hz), not the CSV row rate ({rowHz:F0} rows/s)");
+
+    // The speed that's shown. The ECU repeats each reading until it has a new one, so the messages can't be counted: a real
+    // 2020 WRX sends 100 a second and has 25 new. The simulated one also sends more often than its values change.
+    {
+        (double? New, double Messages, double Rows, bool Steady) Speed(bool engineOff, int ms)
+        {
+            var tx = new SimulatedTransport();
+            var car = new EcuSession(tx);
+            car.ConnectAsync().GetAwaiter().GetResult();
+            using var drive = new SimulatedDrive(tx.Ecu) { EngineOff = engineOff };
+            var e = new LogEngine(car.Ecu, wrxInfo, simParams);
+            (double?, double, double, bool) at = default;
+            using var stop = new CancellationTokenSource(ms + 1500);
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var run = Task.Run(() => e.RunAsync(_ => { }, ct: stop.Token));
+            while (clock.ElapsedMilliseconds < ms) Thread.Sleep(50);
+            at = (e.NewHz, e.MessageHz, e.RowHz, e.Steady);
+            stop.Cancel();
+            try { run.GetAwaiter().GetResult(); } catch (OperationCanceledException) { }
+            car.CloseAsync().GetAwaiter().GetResult();
+            return at;
+        }
+        var offCar = Task.Run(() => Speed(engineOff: true, 4500));
+        var on = Speed(engineOff: false, 4500);
+        Check(on.New is >= 10 and <= 27 && on.Messages > on.New * 1.8, $"speed: only new readings are counted ({on.New:F1} new of {on.Messages:F1} messages a second)");
+        var off = offCar.GetAwaiter().GetResult();
+        Check(off.New == null && off.Steady && off.Messages > 20, $"speed: with the engine off it says so instead of showing the repeats ({off.Messages:F1} messages, {off.Rows:F1} rows a second)");
+    }
+    {
+        // The pattern of a real WRX: 100 messages a second, new values in every fourth. And what's left after it goes quiet.
+        var all = new RateMeter(); var fresh = new RateMeter();
+        all.Start(0); fresh.Start(0);
+        for (int ms = 10; ms <= 10_000; ms += 10) { all.Count(ms); if (ms % 40 == 0) fresh.Count(ms); }
+        Check(Math.Abs(all.PerSecond(10_000) - 100) < 1 && Math.Abs(fresh.PerSecond(10_000) - 25) < 0.5, $"speed: 100 messages with 25 new ones reads as {fresh.PerSecond(10_000):F1}");
+        Check(fresh.PerSecond(11_500) is > 10 and < 15 && fresh.PerSecond(13_100) == 0, "speed: it falls to nothing when the readings stop");
+        var young = new RateMeter(); young.Start(0); young.Count(100);
+        Check(young.PerSecond(200) == 0 && !young.Settled(200) && young.Settled(3000), "speed: nothing is shown until there's enough to go on");
+    }
     Check(simTx.Ecu.ActivePeriodic == 0, "fast engine: stopping logging tears the stream down");
 
     // An ECU that refuses 0x2A: permanent fallback to plain 0x22 — logging carries on.

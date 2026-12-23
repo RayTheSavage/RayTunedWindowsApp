@@ -70,6 +70,21 @@ they are. Before you send a log to somebody, read [Files and privacy](files-and-
 
 > Never look at the laptop while you drive. Have somebody else watch it, and do pulls only where it's legal and safe.
 
+## How fast it reads
+
+The number at the bottom right, such as **25 new readings/s**, is how often the car has something new to tell you. Rest the
+pointer on it for the details.
+
+Engine ECUs repeat themselves. A 2020 WRX sends its fast channels 100 times a second but only works out new values about 25 times
+a second, so three of every four messages are repeats. RayTuned counts only the new ones, because the higher number would say
+nothing about how much you can see. A faster cable can't raise it: the ECU sets the pace.
+
+- **With the engine off** almost nothing changes, so there's nothing to measure and it says **values not changing**.
+- **The fast channels** are the ones that matter most in a pull, such as engine speed, boost, timing and knock. The others are read
+  less often. Choose fewer channels to get more of them into the fast set.
+- **A log can have more rows than that.** A row is written whenever any value changes, and the channels don't all change at the
+  same moment.
+
 ## Use a wideband
 
 RayTuned can take its air/fuel readings from a wideband controller on a serial port instead of the ECU's sensor.

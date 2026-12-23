@@ -38,15 +38,38 @@ public sealed class LogEngine
     /// <summary>How long the last full read took, in ms — the adapter + bus round-trip for one sample.</summary>
     public double LastReadMs { get; private set; }
 
-    /// <summary>Rows written to the log per second over the last ~2 s. On the fast stream a row is written only
-    /// when a value changes, so this is the CSV rate — not how fast the cable reads the ECU (<see cref="ReadHz"/>).</summary>
-    public double RecentHz { get; private set; }
+    // Four different speeds. Only the first is how fast new data comes from the car, and it's the one to show.
+    private readonly RateMeter _new = new(), _messages = new(), _others = new(), _rows = new();
 
-    /// <summary>The true cable speed: how many times a second the ECU's values actually arrive — fast-stream sweeps
-    /// when the 0x2A stream is running, otherwise completed polls (each poll writes one row).</summary>
-    public double ReadHz => FastActive ? StreamHz : RecentHz;
+    /// <summary>
+    /// The true speed: how many times a second the ECU had <b>new</b> values for the main channels. The WRX sends its fast
+    /// channels 100 times a second but only works out new values about every 40 ms, so three messages in four repeat the one
+    /// before (measured on a 2020 WRX: 100 a second sent, 25.0 new). Repeats, log rows and the slower channels aren't counted.
+    /// Null while too little changes to tell, as with the engine off: a repeat and a new reading of the same value look alike.
+    /// </summary>
+    public double? NewHz
+    {
+        get
+        {
+            double fresh = _new.PerSecond(NowMs()), all = MessageHz;
+            return fresh >= 10 || (all > 0 && fresh >= all * 0.6) ? fresh : null;
+        }
+    }
 
-    private readonly Queue<long> _readTimes = new();
+    /// <summary>Readings are arriving, but too few of the values in them change to measure <see cref="NewHz"/>.</summary>
+    public bool Steady => _new.Settled(NowMs()) && NewHz == null && MessageHz > 0;
+
+    /// <summary>How many times a second the main channels arrive, repeats included: fast-stream sweeps, or complete polls.</summary>
+    public double MessageHz => _messages.PerSecond(NowMs());
+
+    /// <summary>On the fast stream, how many times a second the channels outside it are read. Otherwise 0: they're all read together.</summary>
+    public double OthersHz => _others.PerSecond(NowMs());
+
+    /// <summary>Rows handed to the log per second. A row is written when any value changes, so this isn't the cable's speed.</summary>
+    public double RowHz => _rows.PerSecond(NowMs());
+
+    /// <summary>On the fast stream, how many of the channels are in it.</summary>
+    public int FastChannels { get; private set; }
 
     // ---- hybrid fast path (UDS 0x2A periodic + 0x22 overflow), 2015–2021 WRX ----
 
@@ -62,8 +85,6 @@ public sealed class LogEngine
 
     /// <summary>True while the 0x2A stream is running.</summary>
     public bool FastActive { get; private set; }
-    /// <summary>Raw periodic sweeps per second (≈100 on a WRX) — RecentHz counts only rows that changed.</summary>
-    public double StreamHz { get; private set; }
     /// <summary>What the fast stream is carrying, e.g. "0x2A 5 slots (9 values) + 14 at 20 Hz".</summary>
     public string? FastNote { get; private set; }
     /// <summary>Why fast logging isn't running, when it was tried and gave up (or is cooling down).</summary>
@@ -162,15 +183,38 @@ public sealed class LogEngine
 
         var values = Finish(raw);
         LastReadMs = sw.Elapsed.TotalMilliseconds;
-        if (values.Count > 0) CountRow(NowMs());
+        if (values.Count > 0)
+        {
+            long now = NowMs();
+            _messages.Count(now);
+            if (IsNew(raw)) _new.Count(now);
+        }
         return values;
     }
 
-    private void CountRow(long now)
+    private readonly Dictionary<string, byte[]> _known = new();
+
+    /// <summary>Does any of these values differ from the last one known for it? Compared as the ECU sent them.</summary>
+    private bool IsNew(Dictionary<string, byte[]> raw)
     {
-        _readTimes.Enqueue(now);
-        while (_readTimes.Count > 1 && now - _readTimes.Peek() > 2000) _readTimes.Dequeue();
-        RecentHz = _readTimes.Count >= 2 ? (_readTimes.Count - 1) * 1000.0 / (now - _readTimes.Peek()) : 0;
+        bool isNew = false;
+        foreach (var (key, bytes) in raw)
+        {
+            if (_known.TryGetValue(key, out var old))
+            {
+                if (old.AsSpan().SequenceEqual(bytes)) continue;
+                isNew = true;
+            }
+            _known[key] = bytes;
+        }
+        return isNew;
+    }
+
+    private void StartMeters()
+    {
+        long now = NowMs();
+        _known.Clear();
+        _new.Start(now); _messages.Start(now); _rows.Start(now);
     }
 
     /// <summary>Raw bytes → values, then the derived values from the ones they depend on.</summary>
@@ -273,6 +317,7 @@ public sealed class LogEngine
     private async Task RunClassicAsync(Action<LogSample> onSample, int minPeriodMs, long t0, long untilMs, CancellationToken ct)
     {
         _subUdsReader?.Reset(); // the fast path (or its teardown) changed the session: define again before reading
+        StartMeters();
         while (!ct.IsCancellationRequested && (untilMs < 0 || NowMs() < untilMs))
         {
             long before = NowMs();
@@ -283,6 +328,7 @@ public sealed class LogEngine
             if (values.Count > 0)
             {
                 SampleCount++;
+                _rows.Count(NowMs());
                 onSample(new LogSample(before - t0, values));
             }
 
@@ -327,6 +373,8 @@ public sealed class LogEngine
                 ? $"0x2A {plan.Windows.Count} slots ({fastValues} values)"
                 : $"0x2A {plan.Windows.Count} slots ({fastValues} values) + {plan.OverflowNeeds.Count} at {1000 / SlowPeriodMs} Hz";
             FastFallbackReason = null;
+            FastChannels = fastValues;
+            _others.Start(NowMs());
 
             slowTask = Task.Run(async () =>
             {
@@ -351,6 +399,7 @@ public sealed class LogEngine
                     catch (OperationCanceledException) { return; }
                     catch (PeriodicLoggingException e) { slowFault = e; return; }
                     catch { /* a missed refresh: the next one will do */ }
+                    if (raw.Count > 0) _others.Count(NowMs());
 
                     lock (slowLock)
                     {
@@ -367,19 +416,18 @@ public sealed class LogEngine
             var sweep = await stream.NextSweepAsync(1500, ct).ConfigureAwait(false)
                 ?? throw new PeriodicLoggingException("The ECU accepted the fast-logging setup but never streamed.", permanent: true);
             FastActive = true;
+            StartMeters();
 
-            byte[]? lastRaw = null;
             long lastEmit = 0, lastSweep = NowMs();
-            var sweepTimes = new Queue<long>();
             while (true)
             {
                 ct.ThrowIfCancellationRequested();
                 if (slowFault != null) throw slowFault;
 
                 long now = NowMs();
-                sweepTimes.Enqueue(now);
-                while (sweepTimes.Count > 1 && now - sweepTimes.Peek() > 2000) sweepTimes.Dequeue();
-                StreamHz = sweepTimes.Count >= 2 ? (sweepTimes.Count - 1) * 1000.0 / Math.Max(1, now - sweepTimes.Peek()) : 0;
+                _messages.Count(now);
+                bool first = _known.Count == 0, fresh = IsNew(sweep.Values);
+                if (fresh) _new.Count(now);
                 LastReadMs = now - lastSweep;
                 lastSweep = now;
 
@@ -392,15 +440,13 @@ public sealed class LogEngine
                     slowChanged = false;
                 }
 
-                bool changed = lastRaw == null || slowNew || !sweep.Raw.AsSpan().SequenceEqual(lastRaw);
-                if (changed || now - lastEmit >= HeartbeatMs)
+                if (first || fresh || slowNew || now - lastEmit >= HeartbeatMs)
                 {
                     foreach (var (k, v) in sweep.Values) raw[k] = v;
                     var values = Finish(raw);
                     SampleCount++;
-                    CountRow(now);
+                    _rows.Count(now);
                     onSample(new LogSample(now - t0, values));
-                    lastRaw = sweep.Raw;
                     lastEmit = now;
                 }
 
@@ -411,7 +457,7 @@ public sealed class LogEngine
         finally
         {
             FastActive = false;
-            StreamHz = 0;
+            _others.Stop();
             slowCts.Cancel();
             if (slowTask != null) { try { await slowTask.ConfigureAwait(false); } catch { /* already reported */ } }
             await stream.StopAsync().ConfigureAwait(false);

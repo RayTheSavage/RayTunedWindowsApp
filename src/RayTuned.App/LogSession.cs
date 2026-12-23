@@ -44,7 +44,28 @@ public sealed class LogSession
     public int RecordedSamples => _writer?.Samples ?? 0;
     public TimeSpan RecordedFor => _recordStarted is { } s ? s.Elapsed : TimeSpan.Zero;
     private Stopwatch? _recordStarted;
-    public double Hz => _engine?.ReadHz ?? 0;
+
+    /// <summary>The speed for the bar at the bottom: new readings from the car, never repeats or log rows. Empty until it's known.</summary>
+    public string SpeedText => _engine is not { } e ? "" : e.NewHz is { } hz ? $"{hz:0} new readings/s" : e.Steady ? "values not changing" : "";
+
+    /// <summary>What <see cref="SpeedText"/> counts, and the other speeds it could be mistaken for.</summary>
+    public string SpeedTip
+    {
+        get
+        {
+            if (_engine is not { } e || e.MessageHz <= 0) return "";
+            var s = new List<string> { e.NewHz is { } hz ? $"New readings from the car: {hz:0} a second, over the last 3 seconds. Repeats aren't counted."
+                : "Readings are arriving, but the values in them aren't changing, so RayTuned can't tell new ones from repeats. Start the engine to see the speed." };
+            if (e.FastActive)
+            {
+                s.Add($"{e.FastChannels} fast channels: sent {e.MessageHz:0} times a second. The ECU repeats each reading until it has a new one.");
+                if (e.OthersHz > 0) s.Add($"The other channels: read {e.OthersHz:0} times a second.");
+            }
+            else s.Add($"All channels: read {e.MessageHz:0} times a second.");
+            s.Add($"Rows for the log: {e.RowHz:0} per second. A row is written when any value changes.");
+            return string.Join("\n", s);
+        }
+    }
 
     /// <summary>True when polling runs but nothing has arrived for a few seconds.</summary>
     public bool Stalled => Running && NowMs() - Interlocked.Read(ref _lastSample) > 3000;

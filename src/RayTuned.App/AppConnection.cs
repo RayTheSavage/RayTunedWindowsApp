@@ -25,12 +25,6 @@ public sealed class AppConnection
     public double? Volts { get; private set; }
     public string? Error { get; private set; }
 
-    /// <summary>Achieved logging rate (Hz) while a screen is actively logging, else null. This is the real
-    /// end-to-end speed of the adapter + connection — the "cable speed".</summary>
-    public double? Hz { get; private set; }
-    /// <summary>How long the last read took, in ms, while logging — the per-sample round trip.</summary>
-    public double? LastReadMs { get; private set; }
-
     /// <summary>Connected to the practice simulator, not a car.</summary>
     public bool Simulated => Adapter?.Simulated == true && State != ConnState.Disconnected;
 
@@ -44,18 +38,6 @@ public sealed class AppConnection
 
     /// <summary>Raised on the UI thread whenever the connection state changes.</summary>
     public event Action? Changed;
-
-    /// <summary>Raised (UI thread) when the live logging rate updates — cheap, fired often, separate from
-    /// <see cref="Changed"/> so the bar can refresh the Hz without rebuilding everything.</summary>
-    public event Action? RateChanged;
-
-    /// <summary>Called by whichever screen is logging to publish the live rate; pass null when it stops.</summary>
-    public void ReportRate(double? hz, double? lastReadMs = null)
-    {
-        Hz = hz;
-        LastReadMs = lastReadMs;
-        RateChanged?.Invoke();
-    }
 
     private readonly StringBuilder _traffic = new();
     /// <summary>Raised (UI thread) when a line is added to the raw-traffic log.</summary>
@@ -153,8 +135,6 @@ public sealed class AppConnection
         Info = null;
         Volts = null;
         Mode = null;
-        Hz = null;
-        LastReadMs = null;
         _transport = null;
         State = ConnState.Disconnected;
         if (s != null) { try { await s.CloseAsync(); } catch { /* ignore */ } }
