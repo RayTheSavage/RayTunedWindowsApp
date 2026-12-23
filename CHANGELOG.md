@@ -4,8 +4,8 @@
 
 The first version of the rebuilt RayTuned for Windows.
 
-**Not yet confirmed on a real car.** Reading and writing pass every check against simulated ECUs. See
-[what's been proven](docs/supported-cars.md#whats-been-proven).
+**Reading has worked on a real 2020 WRX. Writing isn't confirmed on a real car yet.** Both pass every check against simulated
+ECUs. See [what's been proven](docs/supported-cars.md#whats-been-proven).
 
 - **Editor:** tables by category and level, search, favorites, tabs and separate windows, 2D and 3D graphs, stock and difference
   views, compare and copy between ROMs, undo and redo, checksums fixed on save, and checks before a save.

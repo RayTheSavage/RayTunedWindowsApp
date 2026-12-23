@@ -44,8 +44,13 @@ RayTuned is at version 0.1.0. Here is exactly how far it has been tested.
 | What | Status |
 |---|---|
 | Opening, editing and saving ROMs | Checked with real ROM files for the 2014–2021 WRX and the BRZ, FR-S and 86. Checked with made-up ROMs for the rest |
-| Live data and logging | Checked against simulated ECUs. An earlier version logged a real 2020 WRX |
-| Reading and writing the ECU | **Not confirmed on a real car yet, on any model.** Follows FastECU's method for each ECU, and passes every check against a simulated one |
+| Live data and logging | **Worked on a real 2020 WRX** with the engine off. Not yet tried with the engine running. Checked against simulated ECUs for every other car |
+| Reading the ECU | **Worked on a real 2020 WRX.** The whole ROM came out byte for byte the same as the tune in the car. Every other ECU follows FastECU's method and passes every check against a simulated one |
+| Writing the ECU | **Not confirmed on a real car yet, on any model.** Follows FastECU's method for each ECU, and passes every check against a simulated one |
+
+The 2020 WRX has calibration `LF9G002T`. It was read and logged on December 23, 2026. The log used an OBDX Pro VX through
+OBDX Pro's own J2534 driver. An earlier version logged the same car with RayTuned's direct USB mode for that adapter. This
+version hasn't been confirmed on a car that way yet.
 
 The simulated ECUs copy how the real ones answer, including refusals, dropped messages and interrupted writes. That finds a lot
 of mistakes, but it isn't the same as a car.

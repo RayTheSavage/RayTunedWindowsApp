@@ -3,7 +3,7 @@
 Everything that reads or writes the ECU is on the **Flash** page. It has four steps, from top to bottom.
 
 > **Read this page before you write to a car.** Once the erase starts, it can't be stopped, and the car can't start until the
-> write has finished. RayTuned hasn't yet been confirmed on a real car for reading or writing: see
+> write has finished. Reading has worked on a real 2020 WRX, but RayTuned hasn't written to a real car yet: see
 > [what's been proven](supported-cars.md#whats-been-proven). For a first write on any kind of car, use a bench ECU or have
 > another way to recover it.
 
