@@ -8,18 +8,40 @@
 
 Edit the ROM, log the car, see the log on your tables, and write the tune back, all in one program.
 
-[Getting started](docs/getting-started.md) · [OBDX Pro VX guide](docs/obdx-pro-vx.md) · [Supported cars](docs/supported-cars.md) · [Help test it](docs/testing.md) · [Documentation](docs/README.md)
+[Getting started](docs/getting-started.md) · [OBDX Pro VX guide](docs/obdx-pro-vx.md) · [Google Antigravity](docs/ai-helper.md) · [Supported cars](docs/supported-cars.md) · [Help test it](docs/testing.md) · [Documentation](docs/README.md)
 
 </div>
 
 ![Editing a WRX's ignition timing table](docs/screenshots/tune-table.png)
 
+- **Works with Google Antigravity.** Ask an AI about your logs and tune, and review the changes it suggests.
 - **No license to buy.** Not for the program, not for each car.
 - **Nothing is locked.** Your tunes are plain files that you can open anywhere, and nothing is added to them.
 - **No account.** Everything stays on your PC, unless you turn on the AI helper.
 - **Open source.** You can read every line that talks to your car.
 
 ## What it does
+
+### Google Antigravity, right beside your tune
+
+Ask about a log, a table, or what to do next, without leaving RayTuned. [Google Antigravity](https://www.antigravity.google/) reads your
+logs, the open tune and the car's history, and explains what it sees.
+
+![Asking Google Antigravity about a log](docs/screenshots/ai-chat.png)
+
+On the 2015–2021 WRX it can suggest changes too. **You see every table before and after, and choose what goes in.**
+
+![Reviewing a change from the AI](docs/screenshots/ai-review.png)
+
+- **Your own Google account.** You sign in to Google's program, and RayTuned never sees the sign-in.
+- **Fixed limits.** RayTuned checks every suggestion. More timing or boost takes three clean pulls logged on that very revision.
+- **It can't reach the car.** It can't open files or run commands through RayTuned either.
+- **Off until you turn it on.** You can also connect an AI app you already use.
+
+The pictures show a made-up drive and a sample answer. An AI makes mistakes, so check what it tells you. RayTuned isn't made by Google
+or connected to it.
+
+[Set up the AI helper](docs/ai-helper.md)
 
 ### Edit with the log right on the table
 
@@ -54,16 +76,6 @@ two pulls laid over each other. It opens logs from RayTunes for Android, RomRaid
 | ![Two pulls over each other](docs/screenshots/logs-compare.png) | ![An estimated power curve](docs/screenshots/logs-pulls.png) |
 
 [Reviewing a log](docs/log-review.md)
-
-### Ask an AI, and stay in charge
-
-Ask about a log, a table or what to do next, right beside your tune. The AI reads your logs and the open tune, explains what it sees, and
-suggests changes for the 2015–2021 WRX. You see every table before and after and choose what goes in. It works within fixed limits, and
-it can't reach the car. It runs on Google Antigravity with your own account, and it's off until you turn it on.
-
-![Asking the AI helper about a log](docs/screenshots/ai-chat.png)
-
-[AI helper](docs/ai-helper.md)
 
 ### Flash with a safety net
 
