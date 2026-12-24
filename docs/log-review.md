@@ -23,15 +23,18 @@ RayTuned reads the whole log and tells you what stands out:
 |---|---|
 | **Knock** | Timing pulled for knock, and how often |
 | **DAM** | Any drop below 1.00 |
-| **Full-throttle fuel** | A turbo engine running outside 0.73 to 0.80 lambda under load |
+| **Full-throttle fuel** | A turbo engine running outside 0.73 to 0.80 lambda. The first second after the pedal goes down doesn't count, because the mixture is still on its way there |
 | **Fuel vs. commanded** | Leaner than the ECU asked for |
 | **Fuel trims** | More than 10% in either direction |
-| **Boost vs. target** | 2 psi or more over or under. Spooling, and the first second after a gear change, don't count |
+| **Boost vs. target** | 2 psi or more over or under. Spooling, lifting off, and the first second after a gear change don't count |
 | **Peak boost** | Over 22 psi |
 | **Coolant**, **Intake air** | Over 225 °F, over 140 °F |
 
 Each result says when it happened. **Show on chart** goes to that moment, and the other button opens the table to look at. A
 check that couldn't run says which channel it needs.
+
+For a second opinion on a finding, select **Ask AI about this** beside it, or **Ask AI** at the top for the whole log. See
+[AI helper](ai-helper.md).
 
 These limits are general ones for a street car on gasoline. Your engine and fuel may need others.
 

@@ -5,7 +5,7 @@ using RayTuned.Core;
 // "--part flash" (or roms, logging, features and so on) runs one group; the groups share nothing, so tests/run-checks.ps1 runs them side by side.
 int partAt = Array.IndexOf(args, "--part");
 string? partName = partAt >= 0 ? args[partAt + 1] : null;
-if (partName is not (null or "flash" or "flash2" or "roms" or "logging" or "rest" or "brz" or "brz2" or "cars" or "cars15" or "cars40" or "defs" or "features")) { Console.WriteLine($"Unknown part {partName}"); return 2; }
+if (partName is not (null or "flash" or "flash2" or "roms" or "logging" or "rest" or "brz" or "brz2" or "cars" or "cars15" or "cars40" or "defs" or "features" or "ai")) { Console.WriteLine($"Unknown part {partName}"); return 2; }
 bool Part(string name) => partName == null || partName == name;
 var rootArg = args.Where((_, i) => partAt < 0 || (i != partAt && i != partAt + 1)).FirstOrDefault();
 var root = rootArg ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "GT86 Files");
@@ -2152,6 +2152,7 @@ if (Part("brz") || Part("brz2"))
 if (Part("cars")) { NewCars.Families(Check); Parallel.Invoke(() => NewCars.Hitachi(Check), () => NewCars.Sh7058(Check), () => NewCars.Denso(Check, "EA1M210A")); }
 if (Part("defs")) NewCars.Definitions(Check);
 if (Part("features")) { Features.Alarms(Check); Features.Markers(Check); Features.Import(Check); Features.Math_(Check); Features.Compare(Check); HistoryChecks.Store(Check); HistoryChecks.Newer(Check); }
+if (Part("ai")) { AiChecks.Verdicts(Check); AiChecks.Limits(Check); AiChecks.Helper(Check); }
 if (Part("cars15")) NewCars.Denso(Check, "EH3J280k");
 if (Part("cars40")) Parallel.Invoke(() => NewCars.Denso(Check, "XE1L710e"), () => NewCars.Denso(Check, "XF2L710e00G"));
 

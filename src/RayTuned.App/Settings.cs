@@ -12,6 +12,20 @@ public enum AfrSource
     ExternalWideband,
 }
 
+/// <summary>Whether an AI app may work with RayTuned, and what it's told about the car.</summary>
+public sealed class AiSettings
+{
+    public bool On { get; set; }
+    /// <summary>What the AI helper sends has been read and agreed to.</summary>
+    public bool Agreed { get; set; }
+    public RayTuned.Core.AiCar Car { get; set; } = new();
+    /// <summary>A text file about the car that the AI may read.</summary>
+    public string? NotesFile { get; set; }
+    /// <summary>The chat's model, if the user picked one, and how wide it is.</summary>
+    public string? ChatModel { get; set; }
+    public double ChatWidth { get; set; } = 350;
+}
+
 /// <summary>Small things RayTuned remembers between runs, in the RayTuned data folder (see <see cref="RayTuned.Core.AppPaths"/>).</summary>
 public sealed class Settings
 {
@@ -46,6 +60,9 @@ public sealed class Settings
 
     /// <summary>Which live alarms are on and where they go off.</summary>
     public RayTuned.Core.AlarmSettings Alarms { get; set; } = new();
+
+    /// <summary>The AI helper, off until the user turns it on.</summary>
+    public AiSettings Ai { get; set; } = new();
 
     /// <summary>Window and panel layout.</summary>
     public double WindowWidth { get; set; }

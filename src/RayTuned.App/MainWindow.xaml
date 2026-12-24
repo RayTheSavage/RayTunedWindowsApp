@@ -31,6 +31,7 @@
           </MenuItem>
           <MenuItem Header="_View" SubmenuOpened="View_Opened">
             <MenuItem x:Name="MiInspector" Header="_Details panel" IsCheckable="True" Click="Inspector_Click"/>
+            <MenuItem x:Name="MiChat" Header="_AI helper" InputGestureText="Ctrl+I" IsCheckable="True" Click="Chat_Click"/>
             <MenuItem Header="_Log values in cells" InputGestureText="Ctrl+T" Click="Trace_Click"/>
             <Separator/>
             <MenuItem Header="_Close table" InputGestureText="Ctrl+W" Click="CloseTab_Click"/>
@@ -60,6 +61,9 @@
           <Button x:Name="BtnRecord" Height="30" MinWidth="88" Padding="10,0" Margin="6,0,0,0" Click="Record_Click" ToolTip="Start or stop saving a log (Ctrl+D)" ToolTipService.ShowOnDisabled="True">
             <StackPanel Orientation="Horizontal"><Ellipse x:Name="RecDot" Width="9" Height="9" Fill="{StaticResource Bad}" Margin="0,1,7,0"/><TextBlock x:Name="RecText" Text="Record"/></StackPanel>
           </Button>
+          <ToggleButton x:Name="BtnAi" Height="30" Padding="9,0" Margin="6,0,0,0" Click="Chat_Click" ToolTip="Ask an AI about your tune and logs (Ctrl+I)">
+            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE8BD;" FontFamily="{StaticResource Icons}" FontSize="13" VerticalAlignment="Center"/><TextBlock x:Name="AiText" Text="Ask AI" Margin="7,0,0,0"/></StackPanel>
+          </ToggleButton>
           <RadioButton x:Name="NavOptions" Style="{StaticResource NavTab}" Tag="options" Checked="Nav_Checked" Margin="4,0,0,0" Height="46" Padding="9,0" GroupName="" ToolTip="Options">
             <TextBlock Text="&#xE713;" FontFamily="{StaticResource Icons}" FontSize="15" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}"/>
           </RadioButton>
@@ -81,19 +85,28 @@
     <Border DockPanel.Dock="Bottom" Height="27" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
       <DockPanel Margin="12,0">
         <TextBlock DockPanel.Dock="Right" x:Name="StVersion" Foreground="{StaticResource Faint}" FontSize="11.5" VerticalAlignment="Center" Margin="14,0,0,0"/>
+        <Button DockPanel.Dock="Right" x:Name="StAi" Style="{StaticResource Ghost}" Foreground="{StaticResource Accent}" Content="A change from your AI to review" FontSize="11.5" Padding="6,0" Margin="8,0,-6,0" Visibility="Collapsed" Click="Ai_Click"/>
+        <Button DockPanel.Dock="Right" x:Name="StAsk" Style="{StaticResource Ghost}" Foreground="{StaticResource Accent}" Content="Ask AI about this log" FontSize="11.5" Padding="6,0" Margin="8,0,-6,0" Visibility="Collapsed" Click="AskLog_Click"/>
         <Button DockPanel.Dock="Right" x:Name="StDefs" Style="{StaticResource Ghost}" Foreground="{StaticResource Accent}" Content="New definitions are out" FontSize="11.5" Padding="6,0" Margin="8,0,-6,0" Visibility="Collapsed" Click="NewDefs_Click"/>
         <StackPanel DockPanel.Dock="Right" x:Name="StLog" Orientation="Horizontal"/>
         <StackPanel x:Name="StConn" Orientation="Horizontal"/>
       </DockPanel>
     </Border>
 
-    <Grid x:Name="Host">
-      <Border x:Name="Busy" Background="#CC090B0E" Panel.ZIndex="10" Visibility="Collapsed">
-        <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="260">
-          <TextBlock x:Name="BusyText" TextAlignment="Center" Margin="0,0,0,10"/>
-          <ProgressBar IsIndeterminate="True" Height="4"/>
-        </StackPanel>
-      </Border>
+    <Grid>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition/><ColumnDefinition x:Name="ChatSplitCol" Width="0"/><ColumnDefinition x:Name="ChatCol" Width="0"/>
+      </Grid.ColumnDefinitions>
+      <Grid x:Name="Host">
+        <Border x:Name="Busy" Background="#CC090B0E" Panel.ZIndex="10" Visibility="Collapsed">
+          <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center" Width="260">
+            <TextBlock x:Name="BusyText" TextAlignment="Center" Margin="0,0,0,10"/>
+            <ProgressBar IsIndeterminate="True" Height="4"/>
+          </StackPanel>
+        </Border>
+      </Grid>
+      <GridSplitter x:Name="ChatSplit" Grid.Column="1" ResizeBehavior="PreviousAndNext" Visibility="Collapsed"/>
+      <Border x:Name="ChatHost" Grid.Column="2" Visibility="Collapsed"/>
     </Grid>
   </DockPanel>
 </Window>

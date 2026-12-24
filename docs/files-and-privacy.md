@@ -13,6 +13,7 @@ RayTuned keeps its files in `%AppData%\RayTuned`. A portable copy keeps them in 
 | `backups` | ROMs read from a car |
 | `stock` | A copy of each factory ROM you've opened |
 | `history` | Every version in the [history](history.md), with its ROM |
+| `ai-chat` | The folder the [AI helper's](ai-helper.md) chat runs in, and a short list of what it did last time. Your chats aren't saved |
 | `settings.json` | Your settings, alarm limits, channel sets and math channels |
 | `flash-log.txt` | The steps of every write |
 
@@ -22,7 +23,7 @@ To make a copy portable, put an empty file named `RayTuned.portable` beside `Ray
 
 ## What goes online
 
-RayTuned has no account, no license check and no usage tracking. It goes online for one thing: Jengacat's definition files on
+RayTuned has no account, no license check and no usage tracking. It goes online by itself for one thing: Jengacat's definition files on
 GitHub.
 
 - When you select **Update definitions**, it downloads them.
@@ -30,6 +31,9 @@ GitHub.
   sent; GitHub sees an ordinary web request, as with any page.
 
 The links under **Options** open in your web browser.
+
+If you turn on the [AI helper](ai-helper.md#your-data), the AI reads tunes and logs through RayTuned and sends them to the company
+that runs it. For the chat, that's Google. It's off until you turn it on. RayTuned never sees your Google account.
 
 ## Sharing a log
 

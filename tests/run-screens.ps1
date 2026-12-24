@@ -4,7 +4,7 @@
 #     [-BrzRom ZA1....bin -BrzDefs <folder>]   also runs an FR-S / BRZ / 86 from opening its ROM to writing a tune
 #     -Parts docs -Scale 1.5 -Out docs\screenshots   retakes the pictures in the documentation, and nothing else
 param([Parameter(Mandatory)][string]$Rom, [Parameter(Mandatory)][string]$Defs, [string]$Log, [string]$Out = (Join-Path ([IO.Path]::GetTempPath()) 'raytuned-screens'),
-      [string[]]$Parts = @('edit', 'live', 'logs', 'history', 'flash', 'small'), [string]$BrzRom, [string]$BrzDefs, [double]$Scale = 1)
+      [string[]]$Parts = @('edit', 'live', 'logs', 'history', 'flash', 'small', 'ai', 'chat'), [string]$BrzRom, [string]$BrzDefs, [double]$Scale = 1)
 if ($BrzRom -and $BrzDefs -and $Parts -notcontains 'brz') { $Parts += 'brz' }
 $ErrorActionPreference = 'Stop'
 $proj = Join-Path $PSScriptRoot 'RayTuned.Screens'

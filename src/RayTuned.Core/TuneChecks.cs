@@ -146,7 +146,7 @@ public static class TuneChecks
     // ---- boost ----
 
     /// <summary>A pressure in kPa absolute, whichever way the table writes it. Null for a unit that doesn't say.</summary>
-    private static double? KpaAbs(double v, string units)
+    internal static double? KpaAbs(double v, string units)
     {
         var u = units.ToLowerInvariant();
         return u.Contains("gauge") ? v / 0.1450377 + 101.325 : u.StartsWith("kpa abs") ? v : u.StartsWith("psia") ? v / 0.1450377 : null;

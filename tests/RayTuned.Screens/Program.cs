@@ -14,7 +14,7 @@ namespace RayTuned.Screens;
 /// <summary>
 /// Runs the real app off screen on the simulator, walks through every workspace, checks what happens and saves a picture
 /// of each. It keeps its data in a folder beside this program, never in the user's own.
-/// Usage: RayTuned.Screens --rom=stock.bin --defs=folder [--log=pull.csv] [--subuds=folder] [--out=folder] [--size=1440x860] [--scale=1.5] [--part=edit|live|logs|history|flash|small|brz|docs]
+/// Usage: RayTuned.Screens --rom=stock.bin --defs=folder [--log=pull.csv] [--subuds=folder] [--out=folder] [--size=1440x860] [--scale=1.5] [--part=edit|live|logs|history|flash|small|ai|chat|brz|docs]
 /// The parts don't depend on each other; tests/run-screens.ps1 runs them side by side, each from its own copy.
 /// </summary>
 public static class Program
@@ -26,6 +26,7 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args.Length > 0 && args[0] == ChatAgent.Argument) return ChatAgent.Serve(args[1..]);
         // "--name=value", so the app doesn't take a path here for a file to open.
         string? Opt(string n) => args.FirstOrDefault(a => a.StartsWith(n + "="))?[(n.Length + 1)..];
         var exe = Path.GetDirectoryName(Environment.ProcessPath)!;
@@ -49,6 +50,7 @@ public static class Program
 
         Settings.Current.RiskAccepted = true;
         AlarmService.Silent = true;
+        AiLink.Exe = Path.Combine(exe, "RayTuned.exe");
         Settings.Current.CheckDefinitions = false;
         Settings.Current.WindowWidth = size[0]; Settings.Current.WindowHeight = size[1];
         App.App.BeforeShow = m => { m.WindowStartupLocation = WindowStartupLocation.Manual; m.Left = -20000; m.Top = 0; m.ShowActivated = false; m.ShowInTaskbar = false; };
@@ -130,6 +132,8 @@ public static class Program
         if (main.Tune.Session is not { } session) return;
         var doc = session.Doc;
         if (_part == "brz") { await Brz(main, doc); return; }
+        if (_part == "ai") { await Ai.Run(main, doc); return; }
+        if (_part == "chat") { await Chat.Run(main, doc, log); return; }
         _ign = doc.Definition.Tables.First(t => t.Name.StartsWith("Primary Ignition")).Name;
         // A tune with timing pulled in 25 cells, for every part to work on.
         var t = doc.Table(_ign)!;

@@ -191,8 +191,65 @@ internal static class Docs
         await Task.Delay(300);
         await Shot(main, "flash-done");
 
-        // ---- options
+        // ---- the AI helper
         PlugIn();
+        doc.MarkSaved();
+        var next = Path.Combine(AppPaths.DataRoot, "wrx_93_v4.bin");
+        File.WriteAllBytes(next, first); File.SetLastWriteTime(next, new DateTime(2026, 12, 20, 17, 30, 0));
+        await main.OpenRomAsync(next);
+        doc = main.Tune.Session!.Doc;
+        OptionsView.Home = Path.Combine(AppPaths.DataRoot, "home");
+        Directory.CreateDirectory(Path.Combine(OptionsView.Home, ".gemini"));
+        var mine = Settings.Current.Ai;
+        mine.Agreed = true;
+        (mine.Car.Fuel, mine.Car.Intake, mine.Car.Solenoid, mine.Car.JPipe, mine.Car.Intercooler, mine.Car.Injectors) = ("93 octane", "Cobb SF", "Stock", "Stock", "Stock", "Stock");
+        main.Options.TurnAi(true);
+        main.Options.AddToAntigravity();
+        AiReply Ask(string tool, object a) => main.Ai.Helper.Call("docs", tool, System.Text.Json.JsonSerializer.SerializeToElement(a));
+        Ask("read_guide", new { });
+        var code = System.Text.RegularExpressions.Regex.Match(Ask("read_guide", new { part = 2 }).Text, @"The code of this guide is (\d+)").Groups[1].Value;
+        string[] at = ign.Y!.Labels(doc.Work), load = ign.X!.Labels(doc.Work);
+        double Num(string x) => double.Parse(x, CultureInfo.InvariantCulture);
+        var change = new
+        {
+            guide_code = code,
+            summary = "Takes 2.5° of timing out from 4,000 to 4,800 rpm at high load. The last log knocked there on two pulls.",
+            evidence_logs = new[] { Path.GetFileName(drive) },
+            changes = new[] { new { table = ignition, reason = "The ECU pulled 1.4° at about 4,400 rpm on one pull and 2.1° at about 4,430 rpm on a later one, at 2.3 to 2.5 g/rev. This takes out a little more than the ECU did, there and in the rows beside it, and in every cell at higher load so timing doesn't rise along a row.",
+                edits = new[] { new { row_from = at.Select(Num).First(x => x >= 4000), row_to = at.Select(Num).Last(x => x <= 4800), col_from = load.Select(Num).First(x => x >= 2), col_to = Num(load[^1]), add = -2.5 } } } },
+        };
+        var put = Ask("propose_change", change);
+        Check(!put.Error, "the made-up change is put to the user" + (put.Error ? ": " + put.Text : ""));
+        await ShotDialog(new AiReviewWindow(main.Ai, main.Ai.Helper.Waiting!, doc), "ai-review");
+        main.Ai.Helper.Skip(main.Ai.Helper.Waiting!);
+        // The chat, on the stand-in: its words are made up, like the log.
+        ChatAgent.Set(proposal: change, steps: new (string, object?)[] { ("read_guide", null), ("tune_summary", null), ("review_log", new { log = Path.GetFileName(drive) }), ("log_on_table", new { log = Path.GetFileName(drive), table = ignition, channel = "knock" }) },
+            final: "Take some timing out before anything else. The log shows **knock on two pulls**, both in the same area:\n\n- −1.4° at about 4,400 rpm on one pull\n- −2.1° at about 4,430 rpm on a later one\n\nBoth were at 2.3 to 2.5 g/rev. I'd leave boost and fueling alone this time, so the next log shows whether this fixed it.");
+        ChatAgent.Use();
+        main.Go("logs"); await main.Logs.OpenAsync(drive);
+        Find<TabControl>(main.Logs).First().SelectedIndex = 0;
+        main.ShowChat(true);
+        await Until(() => main.Ai.Chat.State == AiChatState.Ready, "the chat starts");
+        await Task.Delay(200);
+        Click(ButtonNamed(main.Chat, "What should I change?")!);
+        await Until(() => main.Ai.Chat.State == AiChatState.Ready && main.Ai.Chat.Items.Any(i => i.Part == AiChatPart.Change), "it answers");
+        await Task.Delay(300);
+        await Shot(main, "ai-chat");
+        main.Ai.Helper.Skip(main.Ai.Helper.Waiting!);
+        main.ShowChat(false);
+        main.Go("options"); await Task.Delay(300);
+        var turn = Find<CheckBox>(main.Options).First(c => (c.Content as string) == "Let an AI app work with RayTuned");
+        DependencyObject up = turn;
+        while (up is not Border { Child: StackPanel { Width: 760 } }) up = System.Windows.Media.VisualTreeHelper.GetParent(up);
+        var card = (Border)up;
+        main.Options.ScrollToVerticalOffset(card.TranslatePoint(new Point(0, 0), main.Options).Y + main.Options.VerticalOffset - 10);
+        await Task.Delay(200);
+        var corner = card.TranslatePoint(new Point(0, 0), (UIElement)main.Content);
+        await Shot(main, "ai-options", new Rect(corner.X - 8, corner.Y - 8, card.ActualWidth + 16, card.ActualHeight + 16));
+        main.Options.TurnAi(false);
+        main.Options.ScrollToTop();
+
+        // ---- options
         Settings.Current.CheckDefinitions = true;
         main.Go("options"); await Task.Delay(300);
         foreach (var c in Find<CheckBox>(main.Options).Where(c => (c.Content as string)?.StartsWith("Tell me when new") == true)) c.IsChecked = true;

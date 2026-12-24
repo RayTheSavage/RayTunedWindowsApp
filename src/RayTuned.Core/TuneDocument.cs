@@ -36,7 +36,24 @@ public sealed class TuneDocument
             _ => rom,
         };
         Work = (byte[])rom.Clone();
+        Saved = SavedFile = rom;
     }
+
+    private TuneDocument(TuneDocument from)
+    {
+        (FilePath, Original, Stock, Status, Definition, Saved, SavedFile) = (from.FilePath, from.Original, from.Stock, from.Status, from.Definition, from.Saved, from.SavedFile);
+        Work = (byte[])from.Work.Clone();
+    }
+
+    /// <summary>A separate copy with the edits so far, to try changes on. Nothing done to it reaches this one.</summary>
+    public TuneDocument Copy() => new(this);
+
+    /// <summary>The ROM as it was opened or last saved: what the edits in hand are measured from.</summary>
+    public byte[] Saved { get; private set; }
+    /// <summary>The bytes of the file it was opened from or last saved to. The same as <see cref="Saved"/>, but for the checksums a save puts right.</summary>
+    public byte[] SavedFile { get; private set; }
+    /// <summary>True if the ROM differs from <see cref="Saved"/>, however it got there.</summary>
+    public bool HasDifferences => !Work.AsSpan().SequenceEqual(Saved);
 
     public bool CanUndo => _undo.Count > 0;
     public bool CanRedo => _redo.Count > 0;
@@ -46,7 +63,8 @@ public sealed class TuneDocument
     /// <summary>True if the edits now in place aren't the ones last saved.</summary>
     public bool HasUnsavedEdits => !ReferenceEquals(_undo.Count > 0 ? _undo.Peek() : null, _savedAt);
 
-    public void MarkSaved() => _savedAt = _undo.Count > 0 ? _undo.Peek() : null;
+    /// <param name="file">What was written to the file, if it was.</param>
+    public void MarkSaved(byte[]? file = null) { _savedAt = _undo.Count > 0 ? _undo.Peek() : null; Saved = (byte[])Work.Clone(); SavedFile = file ?? Saved; }
 
     /// <summary>
     /// Whether this ROM can be edited. A ROM only opens here with a definition that matches its cal ID, so the tables
@@ -147,23 +165,29 @@ public sealed class TuneDocument
     }
 
     /// <summary>Writes new values (all or nothing). Throws with a plain reason if any value can't be stored.</summary>
-    public void SetValues(RomTable t, IReadOnlyList<(int Index, double Value)> values, string description)
+    public void SetValues(RomTable t, IReadOnlyList<(int Index, double Value)> values, string description) => SetValues(new[] { (t, values) }, description);
+
+    /// <summary>The same for several tables at once, as one edit, so one undo takes all of it back.</summary>
+    public void SetValues(IReadOnlyList<(RomTable Table, IReadOnlyList<(int Index, double Value)> Values)> tables, string description)
     {
         if (!CanEdit) throw new InvalidOperationException("This ROM is view-only.");
-        var c = t.Codec;
         var writes = new List<(int, byte[], byte[])>();
-        foreach (var (i, v) in values)
+        foreach (var (t, values) in tables)
         {
-            byte[] nb;
-            try { nb = c.Encode(v); }
-            catch (ArgumentException e) { throw new ArgumentException($"Row {i / t.Cols + 1}, column {i % t.Cols + 1}: {e.Message}"); }
-            int a = c.CellAddress(i);
-            if (RomLayoutGuard(a, nb.Length)) throw new InvalidOperationException($"{t.Name} is in a protected part of the ROM.");
-            var old = Work[a..(a + nb.Length)];
-            if (!old.SequenceEqual(nb)) writes.Add((a, old, nb));
+            var c = t.Codec;
+            foreach (var (i, v) in values)
+            {
+                byte[] nb;
+                try { nb = c.Encode(v); }
+                catch (ArgumentException e) { throw new ArgumentException($"Row {i / t.Cols + 1}, column {i % t.Cols + 1}: {e.Message}"); }
+                int a = c.CellAddress(i);
+                if (RomLayoutGuard(a, nb.Length)) throw new InvalidOperationException($"{t.Name} is in a protected part of the ROM.");
+                var old = Work[a..(a + nb.Length)];
+                if (!old.SequenceEqual(nb)) writes.Add((a, old, nb));
+            }
         }
         if (writes.Count == 0) return;
-        Apply(new Edit(description, t.Name, writes));
+        Apply(new Edit(description, string.Join("; ", tables.Select(t => t.Table.Name)), writes));
     }
 
     private bool RomLayoutGuard(int address, int length) => Status.Layout?.TouchesProtected(address, length) ?? true;

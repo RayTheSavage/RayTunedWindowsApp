@@ -19,7 +19,7 @@ public sealed record LogReport(IReadOnlyList<Insight> Insights, IReadOnlyList<Lo
     public InsightSeverity? Worst => Insights.Count > 0 ? Insights.Max(i => i.Severity) : null;
 }
 
-/// <summary>Limits used when reading a log. They're the same as the Android app's log check, so both give one answer.</summary>
+/// <summary>Limits used when reading a log. The numbers are the same as in the Android app's log check.</summary>
 public sealed record InsightOptions
 {
     /// <summary>One correction step. A single one is normal; repeated ones aren't.</summary>
@@ -40,6 +40,11 @@ public sealed record InsightOptions
     public double IntakeF { get; init; } = 140;
     /// <summary>Samples needed before a check speaks, so one noisy reading doesn't.</summary>
     public int MinSamples { get; init; } = 3;
+    /// <summary>
+    /// Seconds after the throttle opens, or the target drops, before fuel and boost are judged. The mixture is still on its way
+    /// from 14.7 when the pedal goes down, and boost takes a moment to follow a target that falls when it comes up.
+    /// </summary>
+    public double SettleS { get; init; } = 1;
 }
 
 /// <summary>Reads a log the way a tuner would skim it: knock, full-throttle fuel, trims, boost and temperatures.</summary>
@@ -64,15 +69,19 @@ public static class LogAnalyzer
 
         bool throttle = log.Has("pedal") || log.Has("throttle");
         var hard = Enumerable.Range(0, log.RowCount).Where(r => UnderLoad(log, r)).ToList();
+        // Up to about 10 psi at part throttle these engines run 14.7 on purpose, so fuel is judged above that or wide open.
+        var fuelHeld = Held(log, r => log.IsWideOpen(r) || log.Get("boost", r) >= 10);
+        var fueled = hard.Where(r => fuelHeld[r] >= o.SettleS).ToList();
         bool boosted = log.Has("boost") && Enumerable.Range(0, log.RowCount).Any(r => log.Get("boost", r) >= 5);
         string? NeedsPull() => !throttle && !log.Has("boost") ? "Needs throttle, pedal or boost"
             : hard.Count < o.MinSamples ? "no full-throttle running in this log" : null;
+        string? NeedsTime() => fueled.Count < o.MinSamples ? "Full throttle wasn't held long enough to judge" : null;
 
         Run("Knock", () => log.Has("fbkc") || log.Has("flkc") ? null : "Needs Feedback or Fine Learning Knock Correction", () => Knock(log, o, found), "Nothing past one small step");
         Run("DAM", () => log.Has("dam") ? null : "Needs Knock Learning (DAM)", () => Dam(log, found), "Stayed at 1.00");
-        Run("Full-throttle fuel", () => !log.Has("afr") ? "Needs a measured lambda or AFR" : NeedsPull() ?? (boosted ? null : "No boost over 5 psi in this log"),
-            () => Fuel(log, hard, o, found), $"lambda {o.RichLambda:0.00}–{o.LeanLambda:0.00}");
-        Run("Fuel vs. commanded", () => !log.Has("afr") || !log.Has("cmdAfr") ? "Needs measured and commanded fuel" : NeedsPull(), () => FuelVsTarget(log, hard, o, found), "Matched the commanded fuel");
+        Run("Full-throttle fuel", () => !log.Has("afr") ? "Needs a measured lambda or AFR" : NeedsPull() ?? (boosted ? NeedsTime() : "No boost over 5 psi in this log"),
+            () => Fuel(log, fueled, o, found), $"lambda {o.RichLambda:0.00}–{o.LeanLambda:0.00}");
+        Run("Fuel vs. commanded", () => !log.Has("afr") || !log.Has("cmdAfr") ? "Needs measured and commanded fuel" : NeedsPull() ?? NeedsTime(), () => FuelVsTarget(log, fueled, o, found), "Matched the commanded fuel");
         Run("Fuel trims", () => log.Has("stft") || log.Has("ltft") ? null : "Needs short- or long-term fuel trim", () => Trims(log, o, found), $"Within ±{o.TrimLimitPct:0}%");
         Run("Boost vs. target", () => !log.Has("boost") || !log.Has("targetBoost") ? "Needs boost and target boost" : NeedsPull(), () => BoostTarget(log, hard, o, found), "Followed the target");
         Run("Peak boost", () => log.Has("boost") ? null : "Needs boost", () => PeakBoost(log, o, found), $"Under {o.HighBoostPsi:0} psi");
@@ -95,6 +104,38 @@ public static class LogAnalyzer
     /// <summary>Full throttle, or real boost, with the engine pulling. Pedal alone at low rpm says nothing yet.</summary>
     private static bool UnderLoad(IChannelRows log, int r) =>
         (log.Get("rpm", r) is not double rpm || rpm >= 2500) && (log.IsWideOpen(r) || log.Get("boost", r) >= 5);
+
+    /// <summary>
+    /// For each row, how many seconds something has been true without a break; negative where it isn't. A log that starts with it
+    /// true counts as long enough, because when it began isn't known.
+    /// </summary>
+    internal static double[] Held(IChannelRows log, Func<int, bool> on)
+    {
+        var held = new double[log.RowCount];
+        double since = double.NegativeInfinity;
+        bool was = true;
+        for (int r = 0; r < held.Length; r++)
+        {
+            bool now = on(r);
+            if (now && !was) since = log.TimeOf(r);
+            held[r] = now ? log.TimeOf(r) - since : -1;
+            was = now;
+        }
+        return held;
+    }
+
+    /// <summary>Boost over target for each row, in psi, against the highest target of the last moment: boost can't fall as fast as the target does.</summary>
+    internal static double?[] OverTarget(IChannelRows log, double settleS)
+    {
+        var over = new double?[log.RowCount];
+        for (int r = 0; r < over.Length; r++)
+        {
+            if (log.Get("boost", r) is not double b || log.Get("targetBoost", r) is not double t) continue;
+            for (int i = r - 1; i >= 0 && log.TimeOf(r) - log.TimeOf(i) <= settleS; i--) if (log.Get("targetBoost", i) is double before && before > t) t = before;
+            over[r] = b - t;
+        }
+        return over;
+    }
 
     private static Insight At(IChannelRows log, int r, InsightSeverity s, string cat, string title, string detail, int samples, string? table = null) =>
         new(s, cat, title, detail, log.TimeOf(r), log.Get("rpm", r), log.Get("load", r), samples, table);
@@ -194,14 +235,14 @@ public static class LogAnalyzer
 
     private static void BoostTarget(IChannelRows log, List<int> hard, InsightOptions o, List<Insight> found)
     {
-        var err = hard.Where(r => log.Get("boost", r) != null && log.Get("targetBoost", r) != null)
-            .Select(r => (Row: r, E: log.Get("boost", r)!.Value - log.Get("targetBoost", r)!.Value)).ToList();
-        var over = err.Where(e => e.E >= o.BoostOverPsi).ToList();
+        var above = OverTarget(log, o.SettleS);
+        var over = hard.Where(r => above[r] >= o.BoostOverPsi).Select(r => (Row: r, E: above[r]!.Value)).ToList();
         // Short of target is expected while the turbo spools: below about 3,500 rpm, and in the first second after the
-        // throttle opens, which also covers every gear change.
-        var opened = new Dictionary<int, double>();
-        for (int i = 0; i < hard.Count; i++) opened[hard[i]] = i > 0 && hard[i] == hard[i - 1] + 1 ? opened[hard[i - 1]] : log.TimeOf(hard[i]);
-        var under = err.Where(e => -e.E >= o.BoostUnderPsi && (log.Get("rpm", e.Row) ?? 0) >= 3500 && log.TimeOf(e.Row) - opened[e.Row] >= 1).ToList();
+        // throttle opens, which also covers every gear change. Near the rev limit the ECU closes the throttle itself.
+        bool throttle = log.Has("pedal") || log.Has("throttle");
+        var open = Held(log, r => throttle ? log.IsWideOpen(r) : UnderLoad(log, r));
+        var under = hard.Where(r => open[r] >= o.SettleS && (log.Get("rpm", r) ?? 0) >= 3500 && !(log.Get("throttle", r) < 60) && log.Get("boost", r) != null && log.Get("targetBoost", r) != null)
+            .Select(r => (Row: r, E: log.Get("boost", r)!.Value - log.Get("targetBoost", r)!.Value)).Where(e => -e.E >= o.BoostUnderPsi).ToList();
         if (over.Count >= o.MinSamples)
         {
             var w = over.MaxBy(e => e.E);

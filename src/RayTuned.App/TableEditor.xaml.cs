@@ -110,7 +110,7 @@ public partial class TableEditor : UserControl
 
     private void View_Checked(object sender, RoutedEventArgs e) { if (_ready) Refresh(); }
 
-    private static string AxisName(TableAxis? a) => a == null ? "" : a.Units.Length > 0 && !a.Name.Contains(a.Units) ? $"{a.Name} ({a.Units})" : a.Name;
+    public static string AxisName(TableAxis? a) => a == null ? "" : a.Units.Length > 0 && !a.Name.Contains(a.Units) ? $"{a.Name} ({a.Units})" : a.Name;
 
     private void Refresh()
     {

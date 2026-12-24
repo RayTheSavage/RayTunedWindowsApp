@@ -14,6 +14,7 @@ Press `F1` in RayTuned to see these at any time.
 | `Ctrl+D` | Start or stop recording a log |
 | `Ctrl+M` | Mark this moment in the log |
 | `Ctrl+T` | Logged values in the cells, on or off |
+| `Ctrl+I` | Open or close the [AI helper](ai-helper.md) |
 | `Ctrl+W` | Close the table |
 | `Ctrl+Tab` | Next table |
 

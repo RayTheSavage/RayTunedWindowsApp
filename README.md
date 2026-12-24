@@ -16,7 +16,7 @@ Edit the ROM, log the car, see the log on your tables, and write the tune back, 
 
 - **No license to buy.** Not for the program, not for each car.
 - **Nothing is locked.** Your tunes are plain files that you can open anywhere, and nothing is added to them.
-- **No account.** Everything stays on your PC.
+- **No account.** Everything stays on your PC, unless you turn on the AI helper.
 - **Open source.** You can read every line that talks to your car.
 
 ## What it does
@@ -54,6 +54,16 @@ two pulls laid over each other. It opens logs from RayTunes for Android, RomRaid
 | ![Two pulls over each other](docs/screenshots/logs-compare.png) | ![An estimated power curve](docs/screenshots/logs-pulls.png) |
 
 [Reviewing a log](docs/log-review.md)
+
+### Ask an AI, and stay in charge
+
+Ask about a log, a table or what to do next, right beside your tune. The AI reads your logs and the open tune, explains what it sees, and
+suggests changes for the 2015–2021 WRX. You see every table before and after and choose what goes in. It works within fixed limits, and
+it can't reach the car. It runs on Google Antigravity with your own account, and it's off until you turn it on.
+
+![Asking the AI helper about a log](docs/screenshots/ai-chat.png)
+
+[AI helper](docs/ai-helper.md)
 
 ### Flash with a safety net
 

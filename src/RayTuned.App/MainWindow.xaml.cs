@@ -28,6 +28,8 @@ public partial class MainWindow : Window
     public HistoryView HistoryPage { get; }
     public OptionsView Options { get; }
     public TuneHistory History { get; } = new(AppPaths.History);
+    public AiLink Ai { get; }
+    public ChatPanel Chat { get; }
 
     private readonly Dictionary<string, FrameworkElement> _views;
     public string Current { get; private set; } = "tune";
@@ -53,11 +55,16 @@ public partial class MainWindow : Window
         Codes = new CodesView(this);
         Flash = new FlashView(this);
         HistoryPage = new HistoryView(this);
+        Ai = new AiLink(this);
         Options = new OptionsView(this);
+        Chat = new ChatPanel(this);
+        ChatHost.Child = Chat;
         _views = new() { ["tune"] = Tune, ["live"] = Live, ["logs"] = Logs, ["codes"] = Codes, ["flash"] = Flash, ["history"] = HistoryPage, ["options"] = Options };
         foreach (var v in _views.Values) { v.Show(v == Tune); Host.Children.Insert(0, v); }
         Panel.SetZIndex(Alarms.Banner, 9);
         Host.Children.Add(Alarms.Banner);
+        Panel.SetZIndex(Ai.Notice, 8);
+        Host.Children.Add(Ai.Notice);
 
         StVersion.Text = App.Version;
         Connection.Changed += () => { UpdateConnection(); UpdateLog(); };
@@ -79,6 +86,8 @@ public partial class MainWindow : Window
         SystemEvents.SessionEnding += OnSessionEnding;
         Closed += (_, _) => SystemEvents.SessionEnding -= OnSessionEnding;
         Loaded += async (_, _) => await StartAsync();
+        Ai.Start();
+        Closed += (_, _) => Ai.Close();
     }
 
     private async Task StartAsync()
@@ -116,6 +125,54 @@ public partial class MainWindow : Window
     }
 
     private void NewDefs_Click(object s, RoutedEventArgs e) => Go("options");
+    private void Ai_Click(object s, RoutedEventArgs e) => Ai.Review();
+
+    // ------------------------------------------------------------ the chat
+
+    public bool ChatOpen => ChatHost.IsVisible;
+    private void Chat_Click(object s, RoutedEventArgs e) => ShowChat(!ChatOpen);
+
+    /// <summary>Opens or closes the chat beside the page that's open.</summary>
+    public void ShowChat(bool on)
+    {
+        bool was = ChatOpen;
+        BtnAi.IsChecked = on;
+        if (on == was) return;
+        if (was) Settings.Current.Ai.ChatWidth = ChatCol.ActualWidth;
+        ChatHost.Show(on); ChatSplit.Show(on);
+        ChatSplitCol.Width = new GridLength(on ? 4 : 0);
+        ChatCol.MinWidth = on ? 290 : 0; ChatCol.MaxWidth = on ? 620 : 0;
+        ChatCol.Width = new GridLength(on ? Math.Clamp(Settings.Current.Ai.ChatWidth, 290, 620) : 0);
+        if (on) Chat.Opened();
+        Ai.Tell();
+    }
+
+    /// <summary>Opens the chat and asks it something.</summary>
+    public void AskAi(string question)
+    {
+        ShowChat(true);
+        Chat.Ask(question);
+    }
+
+    private void AskLog_Click(object s, RoutedEventArgs e) { ShowChat(true); Chat.AskRecorded(); }
+
+    /// <summary>What the user has in front of them, in words for the AI.</summary>
+    public string WhatsOpen()
+    {
+        string page = Current switch { "live" => "the Live page", "logs" => Logs.OpenLog is { } l ? $"the Logs page, with {Path.GetFileName(l)} open" : "the Logs page", "codes" => "the trouble codes page", "flash" => "the Flash page", "history" => "the History page", "options" => "the Options page", _ => "the Tune page" };
+        if (Current == "tune" && Tune.Active is { Table: { } t } ed) page += $", with the table {t.Name} open and {Selected(ed)} selected" + (Tune.Session?.LogPath is { } on ? $", and {Path.GetFileName(on)} laid over it" : "");
+        return page + (Tune.Session == null ? ". No tune is open." : $". The open tune is {Path.GetFileName(Tune.Session.Doc.FilePath)}{(Tune.Session.Doc.HasUnsavedEdits ? ", with edits that aren't saved" : "")}.");
+    }
+
+    /// <summary>The selected cells by the values on the table's axes.</summary>
+    public static string Selected(TableEditor ed)
+    {
+        var s = ed.Selection;
+        string first = ed.Where(s.Top, s.Left), last = ed.Where(s.Bottom, s.Right);
+        return s.Count == 1 ? $"the cell at {first}" : $"the {s.Count} cells from {first} to {last}";
+    }
+
+    public void ShowAiOptions() { Go("options"); Options.ScrollToAi(); }
 
     // ------------------------------------------------------------ navigation
 
@@ -125,7 +182,9 @@ public partial class MainWindow : Window
         bool narrow = width < 1380;
         double cable = CmbCable.Width = width < 1200 ? 100 : narrow ? Math.Clamp(118 + (width - 1200) * 0.6, 118, 178) : 190;
         foreach (var tab in new[] { NavTune, NavLive, NavLogs, NavCodes, NavFlash, NavHistory }) tab.Padding = new Thickness(width < 1200 ? 8 : 14, 0, width < 1200 ? 8 : 14, 0);
-        TxtDoc.MaxWidth = narrow ? Math.Clamp(width - 952 - cable, 90, 260) : 260;
+        bool words = width >= 1340;
+        AiText.Show(words);
+        TxtDoc.MaxWidth = Math.Clamp(width - 952 - cable - (words ? 88 : 40) - (narrow ? 0 : 16), 60, 260);
         KindTag.MaxWidth = width < 1200 ? 0 : double.PositiveInfinity;   // ROM details says it too
         KindTag.Margin = new Thickness(width < 1200 ? 0 : 8, 0, 0, 0);
         DocArea.Margin = new Thickness(narrow ? 6 : 14, 0, narrow ? 6 : 14, 0);
@@ -152,7 +211,7 @@ public partial class MainWindow : Window
     public void SetWriting(bool on)
     {
         Connection.Writing = on;
-        TopBar.IsEnabled = !on;
+        TopBar.IsEnabled = ChatHost.IsEnabled = !on;
         UpdateConnection();
     }
 
@@ -184,6 +243,7 @@ public partial class MainWindow : Window
         else if (mod == ModifierKeys.Control && key == Key.D) Log.ToggleRecording();
         else if (mod == ModifierKeys.Control && key == Key.M) Log.MarkNow();
         else if (mod == ModifierKeys.Control && key == Key.T) Tune.Active?.ToggleOverlay();
+        else if (mod == ModifierKeys.Control && key == Key.I) ShowChat(!ChatOpen);
         else if (mod == ModifierKeys.Control && key == Key.W && Current == "tune") Tune.CloseActive();
         else if (mod == ModifierKeys.Control && key == Key.Tab && Current == "tune") Tune.Cycle(1);
         else if (mod == (ModifierKeys.Control | ModifierKeys.Shift) && key == Key.Tab && Current == "tune") Tune.Cycle(-1);
@@ -192,7 +252,7 @@ public partial class MainWindow : Window
     }
 
     private void ShowKeys() => Ui.Tell(this, "Keyboard shortcuts",
-        "Ctrl+O  open a ROM\nCtrl+S  save the tune (Shift: save as)\nCtrl+Z, Ctrl+Y  undo, redo\nCtrl+F  find a table\nCtrl+D  start or stop recording a log\nCtrl+M  mark this moment in the log\nCtrl+T  log values in the cells, on or off\nCtrl+W  close the table\nCtrl+Tab  next table\n\n" +
+        "Ctrl+O  open a ROM\nCtrl+S  save the tune (Shift: save as)\nCtrl+Z, Ctrl+Y  undo, redo\nCtrl+F  find a table\nCtrl+D  start or stop recording a log\nCtrl+M  mark this moment in the log\nCtrl+I  ask the AI\nCtrl+T  log values in the cells, on or off\nCtrl+W  close the table\nCtrl+Tab  next table\n\n" +
         "In a table\nArrows  move (Shift: select)\nType a number, then Enter  set the selected cells\nE or F2  edit the value\n+ or =, and −  one step up or down (Shift: ten steps)\nH, V  interpolate across, down\nM  multiply by a factor\nS  smooth\nR  put back to stock\nCtrl+C, Ctrl+V  copy and paste, also to and from a spreadsheet");
 
     // ------------------------------------------------------------ the open tune
@@ -346,7 +406,7 @@ public partial class MainWindow : Window
         {
             WriteSafely(path, bytes);
             doc.FilePath = path;
-            doc.MarkSaved();
+            doc.MarkSaved(bytes);
             Settings.Current.AddRecent(path);
             Remember(HistoryKind.Saved, bytes, path, note);
             UpdateDoc();
@@ -548,7 +608,7 @@ public partial class MainWindow : Window
         else Add(c.Error != null ? "Not connected: " + c.Error.Split('\n')[0] : "Not connected", c.Error != null ? "Warn" : "Muted", c.Error);
     }
 
-    private void UpdateLog()
+    internal void UpdateLog()
     {
         bool rec = Log.Recording;
         BtnRecord.IsEnabled = Log.Running || rec;
@@ -558,6 +618,7 @@ public partial class MainWindow : Window
         BtnRecord.BorderBrush = Ui.B(rec ? "Bad" : "Line");
         BtnRecord.ToolTip = Log.Running ? "Start or stop saving a log (Ctrl+D)" : "Connect to the car to record a log";
         StLog.Children.Clear();
+        StAsk.Show(Settings.Current.Ai.On && !rec && Chat.Recorded != null);
         void Add(string s, string color = "Muted", string? tip = null, bool mono = false) { var t = Ui.Text(s, color, 11.5).With(16); t.ToolTip = tip; if (mono) t.FontFamily = Ui.Mono; t.MaxWidth = 460; StLog.Children.Add(t); }
         if (Log.Error is { } err) Add(err, "Warn", err);
         if (Log.Stalled) Add("The ECU isn't answering. Is the ignition on and the cable plugged in?", "Warn");
@@ -583,6 +644,7 @@ public partial class MainWindow : Window
         if (!ConfirmLeave()) { e.Cancel = true; return; }
         Log.StopRecording();
         Tune.SaveLayout();
+        if (ChatOpen) Settings.Current.Ai.ChatWidth = ChatCol.ActualWidth;
         var s = Settings.Current;
         s.Maximized = WindowState == WindowState.Maximized;
         s.WindowWidth = s.Maximized ? RestoreBounds.Width : Width;
@@ -620,7 +682,7 @@ public partial class MainWindow : Window
         MiRedo.Header = Doc?.CanRedo == true ? "_Redo " + Doc.RedoText?.Replace("_", "__") : "_Redo";
     }
 
-    private void View_Opened(object sender, RoutedEventArgs e) => MiInspector.IsChecked = Settings.Current.ShowInspector;
+    private void View_Opened(object sender, RoutedEventArgs e) { MiInspector.IsChecked = Settings.Current.ShowInspector; MiChat.IsChecked = ChatOpen; }
     private void Open_Click(object s, RoutedEventArgs e) => PickRom();
     private void Save_Click(object s, RoutedEventArgs e) => SaveTune(false);
     private void SaveAs_Click(object s, RoutedEventArgs e) => SaveTune(true);

@@ -56,6 +56,7 @@ public partial class TuneView : UserControl
         InitializeComponent();
         TreeCol.Width = new GridLength(Math.Clamp(Settings.Current.TreeWidth, 220, 520));
         ShowInspector(Settings.Current.ShowInspector);
+        SizeChanged += (_, _) => { if (Room != _room) ShowInspector(Settings.Current.ShowInspector); };
         foreach (var l in Levels) CmbLevel.Items.Add(l == "Beginner" ? "Beginner tables" : l == "Debug" ? "All tables" : $"Up to {l}");
         CmbLevel.SelectedIndex = Math.Clamp(Settings.Current.TableLevel, 1, 5) - 1;
         _afterEdit.Tick += (_, _) => { _afterEdit.Stop(); RefreshChanged(); };
@@ -71,9 +72,15 @@ public partial class TuneView : UserControl
         if (InspCol.ActualWidth > 100) Settings.Current.InspectorWidth = InspCol.ActualWidth;
     }
 
+    /// <summary>Whether the table still has room with the details beside it. With the chat open in a small window it doesn't, and the details give way.</summary>
+    private bool Room => !IsLoaded || ActualWidth >= TreeCol.ActualWidth + 360 + 240 + 8;
+    private bool _room = true;
+
     public void ShowInspector(bool on)
     {
         Settings.Current.ShowInspector = on;
+        if (InspCol.ActualWidth > 100) Settings.Current.InspectorWidth = InspCol.ActualWidth;
+        on &= _room = Room;
         InspScroll.Show(on); InspSplit.Show(on);
         SplitCol.Width = new GridLength(on ? 4 : 0);
         InspCol.Width = on ? new GridLength(Math.Clamp(Settings.Current.InspectorWidth, 240, 460)) : new GridLength(0);
@@ -522,8 +529,11 @@ public partial class TuneView : UserControl
             Insp.Children.Add(Ui.Row("Lowest", f(x.Min()))); Insp.Children.Add(Ui.Row("Highest", f(x.Max()))); Insp.Children.Add(Ui.Row("Average", f(x.Average())));
             if (rf != null) { int n = sel.Cells().Count(c => Math.Abs(v[t.Index(c.Row, c.Col)] - rf[t.Index(c.Row, c.Col)]) > 1e-9); Insp.Children.Add(Ui.Row("Changed", n == 0 ? "None" : $"{n} cells", n > 0 ? "Warn" : "Muted")); }
         }
+        var ask = Small(sel.Count == 1 ? "Ask AI about this cell" : "Ask AI about these cells", () => _main.AskAi($"Look at {MainWindow.Selected(ed)} in {t.Name}. What do my logs show there, and is there anything to change?"));
         var sc = t.Codec.Scaling;
         if (sc.Min != null || sc.Max != null) Insp.Children.Add(Ui.Row("Allowed", $"{sc.Min?.ToString("0.###") ?? "any"} to {sc.Max?.ToString("0.###") ?? "any"}", "Muted"));
+        ask.HorizontalAlignment = HorizontalAlignment.Left;
+        Insp.Children.Add(ask.With(0, 8));
     }
 
     private Button Small(string text, Action act, bool primary = false, bool on = true)

@@ -133,6 +133,23 @@ public sealed class TuneHistory
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { return null; }
     }
 
+    /// <summary>The hash a ROM is kept under.</summary>
+    public static string HashOf(byte[] rom) => Hash(rom);
+
+    /// <summary>When exactly this ROM was first saved, read or written, or null if it never was.</summary>
+    public DateTime? FirstSeen(byte[] rom)
+    {
+        var sha = Hash(rom);
+        lock (_lock) return _all.Where(e => e.Sha == sha && !e.Simulated).Select(e => (DateTime?)e.When).Min();
+    }
+
+    /// <summary>The entry whose id starts with this, if only one does.</summary>
+    public HistoryEntry? Find(string id)
+    {
+        if (id.Length < 6) return null;
+        lock (_lock) return _all.Where(e => e.Id.StartsWith(id, StringComparison.OrdinalIgnoreCase)).Take(2).ToList() is { Count: 1 } one ? one[0] : null;
+    }
+
     public void SetNote(HistoryEntry e, string note)
     {
         lock (_lock) { if (e.Note == note.Trim()) return; e.Note = note.Trim(); TrySave(); }

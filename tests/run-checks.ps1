@@ -6,7 +6,7 @@ if ($LASTEXITCODE -ne 0) { exit 1 }
 $dll = Join-Path $proj 'bin\Release\net8.0\RayTuned.Check.dll'
 $out = Join-Path ([IO.Path]::GetTempPath()) "raytuned-checks-$PID"
 New-Item -ItemType Directory -Force $out | Out-Null
-$runs = foreach ($part in 'flash', 'flash2', 'brz', 'brz2', 'cars', 'cars15', 'cars40', 'defs', 'roms', 'logging', 'features', 'rest') {
+$runs = foreach ($part in 'flash', 'flash2', 'brz', 'brz2', 'cars', 'cars15', 'cars40', 'defs', 'roms', 'logging', 'features', 'ai', 'rest') {
     $p = Start-Process dotnet -ArgumentList "`"$dll`"", '--part', $part -NoNewWindow -PassThru -RedirectStandardOutput "$out\$part.txt" -RedirectStandardError "$out\$part.err"
     $null = $p.Handle   # keeps the exit code readable after it ends
     [pscustomobject]@{ Part = $part; Process = $p }

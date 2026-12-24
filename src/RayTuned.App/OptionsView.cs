@@ -20,15 +20,28 @@ public sealed class OptionsView : ScrollViewer, IWorkspace
     private readonly RadioButton _ecuAfr = new() { Content = "The ECU's own sensor" }, _wbAfr = new() { Content = "A wideband controller on a serial port" };
     private bool _loading, _updating;
 
+    // The AI helper
+    private readonly CheckBox _aiOn = new() { Content = "Let an AI app work with RayTuned" }, _aiWideband = new() { Content = "The car has its own wideband sensor, and the logs show it" };
+    private readonly TextBlock _aiState = Ui.Text("", "Muted", wrap: true), _aiSetup = Ui.Text("", "Muted", wrap: true), _aiNotes = Ui.Text("", "Muted");
+    private readonly StackPanel _aiPanel = new();
+    private readonly Button _aiNotesClear = new() { Content = "Remove", ToolTip = "Stops sharing the file. The file stays where it is." };
+    private readonly List<(TextBox Box, Func<AiCar, string> Get, Action<AiCar, string> Set)> _aiCar = new();
+    /// <summary>Where AI apps keep their settings: the user's own folder. The screen checks use another.</summary>
+    public static string Home { get; set; } = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
     public OptionsView(MainWindow main)
     {
         _main = main;
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         Background = Ui.B("Bg");
         var root = new StackPanel { Margin = new Thickness(18, 14, 18, 24), MaxWidth = 800, HorizontalAlignment = HorizontalAlignment.Left };
+        // Every card is as wide as the widest needs, or as there's room for: the chat may be open beside this page.
+        var cards = new List<StackPanel>();
+        SizeChanged += (_, e) => { foreach (var c in cards) c.Width = Math.Clamp(e.NewSize.Width - 86, 420, 760); };
         void Card(string title, params UIElement[] c)
         {
             var s = new StackPanel { Width = 760 };
+            cards.Add(s);
             s.Children.Add(Ui.Text(title, size: 14, bold: true).With(0, 0, 0, 7));
             foreach (var x in c) s.Children.Add(x);
             root.Children.Add(new Border { Style = Ui.S("CardBox"), Child = s, Margin = new Thickness(0, 0, 0, 10), Padding = new Thickness(16, 13, 16, 14) });
@@ -50,6 +63,11 @@ public sealed class OptionsView : ScrollViewer, IWorkspace
         _port.DropDownOpened += (_, _) => FillPorts();
         Card("Air/fuel readings come from", _ecuAfr.With(0, 2, 0, 4), _wbAfr.With(0, 2), _wbPanel);
 
+        BuildAi(Row, B);
+        Card("AI helper",
+            Ui.Text("Lets an AI app on this PC, such as Google Antigravity, read the open tune, your logs and the car's history, and suggest changes. You see every change and choose what goes in. The AI can't reach the car.", "Muted", wrap: true).With(0, 0, 0, 10),
+            _aiOn, _aiState.With(0, 8), _aiPanel);
+
         Card("Where RayTuned keeps things",
             Ui.Text(AppPaths.DataRoot, wrap: true),
             Ui.Text(AppPaths.IsPortable ? "Portable: everything stays in this folder beside RayTuned.exe." : $"To run from a thumb drive with everything beside the program, put an empty file named {AppPaths.PortableMarker} next to RayTuned.exe.", "Muted", wrap: true).With(0, 3, 0, 10),
@@ -63,7 +81,7 @@ public sealed class OptionsView : ScrollViewer, IWorkspace
         Card("About", Ui.Text($"RayTuned {App.Version}", bold: true),
             Ui.Text("Free, open tuning software for Subarus. No account, no license key.\n\nRayTuned is under the GNU General Public License, version 3. You may use it, change it and pass it on, as long as you pass on the same rights and the source code. It comes with no warranty.\n\nBuilt on other people's open work: Jengacat's definitions and FastECU fork, FastECU by miikasyvanen, the npkern program by fenugrec with rimwall's Subaru work (it reads and writes the older non-turbo ECUs), RomRaider, and EcuFlash's definition format. RayTuned isn't connected to Subaru.", "Muted", wrap: true).With(0, 4, 0, 10),
             Row(B("License", () => TextWindow.Open(_main, "License: GNU GPL version 3", "LICENSE")), B("Credits and sources", () => TextWindow.Open(_main, "Credits and sources", "THIRD-PARTY-NOTICES.txt")), B("RayTuned's source code", () => MainWindow.OpenWeb(App.SourceUrl))));
-        foreach (var t in new[] { _defsState, _wbState, _idState }) t.Say("");
+        foreach (var t in new[] { _defsState, _wbState, _idState, _aiSetup }) t.Say("");
         Content = root;
         main.Log.Changed += () => { if (IsVisible && main.Log.Error is { } e && e.StartsWith("Wideband")) { _wbState.Say(e, "Warn"); } };
         Shown();
@@ -79,7 +97,10 @@ public sealed class OptionsView : ScrollViewer, IWorkspace
         (s.AfrSource == AfrSource.ExternalWideband ? _wbAfr : _ecuAfr).IsChecked = true;
         _wbPanel.Show(s.AfrSource == AfrSource.ExternalWideband);
         _checkDefs.IsChecked = s.CheckDefinitions;
+        _aiWideband.IsChecked = s.Ai.Car.Wideband;
+        foreach (var (box, get, _) in _aiCar) box.Text = get(s.Ai.Car);
         _loading = false;
+        ShowAi();
         ShowDefinitions();
         ShowNewer();
     }
@@ -189,6 +210,117 @@ public sealed class OptionsView : ScrollViewer, IWorkspace
             else Say(r.HasData ? "Something is sending on that port, but not in this controller's format." : "Nothing came in on that port. Is the controller powered and its serial output on?", "Warn");
         }
         catch (Exception ex) { Say($"Couldn't open {port}: {ex.Message}", "Bad"); }
+    }
+
+    // ------------------------------------------------------------ the AI helper
+
+    private const string AiTerms = "An AI sends what it reads to the company that runs it. With this on, the chat in RayTuned and any AI app you connect can ask for the open tune's tables, your logs, the car's history and the notes and car details you give it here. What you type in the chat goes there too.\n\n" +
+        "RayTuned first takes out VINs, email addresses, and the part of a folder name that has your Windows user name in it. It can't write to the car, and it can't change the tune unless you accept the change.\n\n" +
+        "AI makes mistakes, and it sounds just as sure when it does. RayTuned holds its changes to limits, but limits can't tell whether a change is right for your engine. What goes in the car is your call, at your own risk.";
+
+    private void BuildAi(Func<FrameworkElement[], StackPanel> row, Func<string, Action, Button> button)
+    {
+        _aiOn.Click += (_, _) => TurnAi(_aiOn.IsChecked == true);
+        _aiPanel.Children.Add(Ui.Text("Chat with it here", bold: true).With(0, 14, 0, 4));
+        _aiPanel.Children.Add(Ui.Text("Runs on Antigravity's command-line program, signed in to your own Google account. RayTuned never sees the account.", "Muted", wrap: true).With(0, 0, 0, 8));
+        _aiPanel.Children.Add(row(new FrameworkElement[] { button("Open the chat", () => _main.ShowChat(true)) }));
+
+        _aiPanel.Children.Add(Ui.Text("Or connect your AI app", bold: true).With(0, 18, 0, 6));
+        var copy = button("Copy the settings", CopyAiSettings); copy.ToolTip = "For any other AI app that takes MCP servers: paste them into its MCP settings";
+        _aiPanel.Children.Add(row(new FrameworkElement[] { button("Add to Antigravity", AddToAntigravity), copy }));
+        _aiPanel.Children.Add(_aiSetup.With(0, 8));
+
+        _aiPanel.Children.Add(Ui.Text("Tell it about the car", bold: true).With(0, 16, 0, 6));
+        var grid = new Grid();
+        foreach (var w in new[] { 112.0, 0, 20, 112, 0 }) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = w == 0 ? new GridLength(1, GridUnitType.Star) : new GridLength(w), MaxWidth = w == 0 ? 250 : double.PositiveInfinity });
+        void Field(string name, string tip, Func<AiCar, string> get, Action<AiCar, string> set)
+        {
+            int i = _aiCar.Count, r = i / 2, c = i % 2 * 3;
+            if (c == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var label = Ui.Text(name, "Muted"); Grid.SetRow(label, r); Grid.SetColumn(label, c); grid.Children.Add(label);
+            var box = new TextBox { MaxLength = 200, Height = 28, ToolTip = tip, Margin = new Thickness(0, 3, 0, 3) }; Grid.SetRow(box, r); Grid.SetColumn(box, c + 1); grid.Children.Add(box);
+            box.TextChanged += (_, _) => { if (!_loading) set(Settings.Current.Ai.Car, box.Text); };
+            box.LostFocus += (_, _) => { if (!_loading) Settings.Current.Save(); };
+            _aiCar.Add((box, get, set));
+        }
+        Field("Fuel", "Such as 93 octane, 91 octane or E30", c => c.Fuel, (c, v) => c.Fuel = v);
+        Field("Intake", "Stock, or the brand and kind", c => c.Intake, (c, v) => c.Intake = v);
+        Field("Boost solenoid", "Stock, or 3-port and its brand", c => c.Solenoid, (c, v) => c.Solenoid = v);
+        Field("J-pipe", "Stock, or the brand, and whether it has a catalyst", c => c.JPipe, (c, v) => c.JPipe = v);
+        Field("Intercooler", "Stock, or the brand and kind", c => c.Intercooler, (c, v) => c.Intercooler = v);
+        Field("Injectors", "Stock, or the brand and size", c => c.Injectors, (c, v) => c.Injectors = v);
+        Field("Anything else", "Other parts, or anything that isn't right with the car", c => c.Other, (c, v) => c.Other = v);
+        _aiPanel.Children.Add(grid);
+        _aiWideband.Click += (_, _) => { Settings.Current.Ai.Car.Wideband = _aiWideband.IsChecked == true; Settings.Current.Save(); };
+        _aiWideband.ToolTip = "Without one, RayTuned won't let the AI lean the mixture out or change the MAF in boost. The factory sensor can't be trusted there.";
+        _aiPanel.Children.Add(_aiWideband.With(0, 8));
+        _aiNotesClear.Click += (_, _) => { Settings.Current.Ai.NotesFile = null; Settings.Current.Save(); ShowAi(); };
+        _aiPanel.Children.Add(row(new FrameworkElement[] { button("Share a notes file…", PickNotes), _aiNotesClear, _aiNotes }).With(0, 10));
+        _aiPanel.Children.Add(Ui.Text("A text file about the car: earlier revisions, what worked and what didn't. The AI can read it, not change it.", "Faint", 12, wrap: true).With(0, 6));
+
+        _aiPanel.Children.Add(Ui.Text("Ask it", bold: true).With(0, 16, 0, 4));
+        _aiPanel.Children.Add(Ui.Text("Open the tune the car is running, then ask, for example: \"Look at my newest log and tell me what to change.\" Changes show up here for you to review. It can change tunes for the 2015–2021 WRX. For other cars it can read and explain.", "Muted", wrap: true));
+        _main.Ai.Changed += ShowAi;
+    }
+
+    private void ShowAi()
+    {
+        var s = Settings.Current.Ai;
+        _aiOn.IsChecked = s.On;
+        _aiPanel.Show(s.On);
+        if (!s.On) _aiState.Say("");
+        else if (_main.Ai.Problem is { } p) _aiState.Say(p, "Warn");
+        else _aiState.Say(_main.Ai.Helper.LastAsked is { } t ? $"On. An AI last asked for something at {t:HH:mm}." : "On. No AI has asked for anything yet.", _main.Ai.Helper.LastAsked != null ? "Ok" : "Muted");
+        _aiNotes.Text = s.NotesFile is { } f ? File.Exists(f) ? Path.GetFileName(f) : $"{Path.GetFileName(f)} isn't there any more" : "";
+        _aiNotes.ToolTip = s.NotesFile;
+        _aiNotes.Foreground = Ui.B(s.NotesFile != null && !File.Exists(s.NotesFile) ? "Warn" : "Muted");
+        _aiNotesClear.Show(s.NotesFile != null);
+    }
+
+    public void ScrollToAi() => Dispatcher.BeginInvoke(() => ScrollToVerticalOffset(_aiOn.TranslatePoint(new Point(0, 0), this).Y + VerticalOffset - 90), System.Windows.Threading.DispatcherPriority.Loaded);
+
+    /// <summary>Turns the AI helper on or off. The first time, it says what's sent and asks.</summary>
+    public void TurnAi(bool on)
+    {
+        var s = Settings.Current.Ai;
+        if (on && !s.Agreed)
+        {
+            if (!Ui.Ask(_main, "Let an AI read your tune?", AiTerms, "Turn it on")) { ShowAi(); return; }
+            s.Agreed = true;
+        }
+        s.On = on;
+        Settings.Current.Save();
+        _main.Ai.Start();
+        ShowAi();
+    }
+
+    private static string Exe => AiLink.Exe;
+
+    public void AddToAntigravity()
+    {
+        var file = AiSetup.AntigravityFile(Home);
+        if (!Directory.Exists(Path.Combine(Home, ".gemini"))) { _aiSetup.Say("Antigravity doesn't seem to be set up on this PC. Open it once, then try again.", "Warn"); return; }
+        try
+        {
+            AiSetup.AddTo(file, Exe);
+            _aiSetup.Say("Added. Restart Antigravity, or refresh its MCP servers, and raytuned shows up in the list. It asks before it uses a tool unless you tell it not to.", "Ok");
+        }
+        catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException) { _aiSetup.Say($"{e.Message} Use Copy the settings and add them by hand: {file}", "Warn"); }
+    }
+
+    private void CopyAiSettings()
+    {
+        try { Clipboard.SetText(AiSetup.Snippet(Exe)); _aiSetup.Say("Copied. Paste them into your AI app's MCP settings. If it already lists other servers, add just the raytuned part.", "Ok"); }
+        catch (System.Runtime.InteropServices.COMException) { _aiSetup.Say("Another program has the clipboard. Try again.", "Warn"); }
+    }
+
+    private void PickNotes()
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Share notes about this car", Filter = "Text (*.md;*.txt)|*.md;*.txt" };
+        if (dlg.ShowDialog(_main) != true) return;
+        Settings.Current.Ai.NotesFile = dlg.FileName;
+        Settings.Current.Save();
+        ShowAi();
     }
 
     // ------------------------------------------------------------ diagnostics

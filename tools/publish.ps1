@@ -37,7 +37,7 @@ $exe = Join-Path $Output 'RayTuned.exe'
 
 # Never stop a running copy: it may hold an unsaved tune or be writing to an ECU.
 $running = Get-Process RayTuned -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
-if ($running) { throw "RayTuned is open from $Output. Save your work, close it, and run this again." }
+if ($running) { throw "RayTuned is open from $Output. Save your work, close it, and run this again. If no window is open, an AI app such as Antigravity is using it: close that too." }
 
 $build = Join-Path ([IO.Path]::GetTempPath()) "raytuned-publish-$PID"
 try {

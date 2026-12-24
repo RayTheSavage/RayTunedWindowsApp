@@ -9,6 +9,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\*.cs" LinkBase="Shared" />
     <ProjectReference Include="..\..\src\RayTuned.Core\RayTuned.Core.csproj" />
   </ItemGroup>
 

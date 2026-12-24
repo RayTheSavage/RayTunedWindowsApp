@@ -54,6 +54,8 @@ public sealed partial class LogsView : Grid, IWorkspace
         var head = new DockPanel { Margin = new Thickness(16, 11, 14, 4) };
         var use = new Button { Content = "Use on tables", Style = Ui.S("Primary"), VerticalAlignment = VerticalAlignment.Top, ToolTip = "Show this log's values and suggestions in the open tune's cells" }; use.Click += (_, _) => { if (_path != null) _main.UseLogOnTables(_path); };
         DockPanel.SetDock(use, Dock.Right); head.Children.Add(use);
+        var ask = new Button { Content = "Ask AI", VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 0, 6, 0), ToolTip = "Have the AI helper go through this log" }; ask.Click += (_, _) => { if (_path != null) _main.AskAi($"Check the log {Path.GetFileName(_path)}."); };
+        DockPanel.SetDock(ask, Dock.Right); head.Children.Add(ask);
         var hs = new StackPanel(); hs.Children.Add(_title); hs.Children.Add(_sub.With(0, 2)); head.Children.Add(hs);
         DockPanel.SetDock(head, Dock.Top); _body.Children.Add(head);
 
@@ -68,8 +70,8 @@ public sealed partial class LogsView : Grid, IWorkspace
         Tab("Compare", CompareTab());
         Tab("Scatter", ScatterTab());
         _stats.IsReadOnly = true;
-        void Col(string h, string path, double w, bool star = false) { var c = new DataGridTextColumn { Header = h, Binding = new System.Windows.Data.Binding(path), Width = star ? new DataGridLength(w, DataGridLengthUnitType.Star) : new DataGridLength(w) }; _stats.Columns.Add(c); }
-        Col("Channel", "Name", 1, true); Col("Lowest", "Min", 110); Col("Highest", "Max", 110); Col("Average", "Mean", 110); Col("Middle", "Median", 110); Col("Readings", "Count", 100);
+        void Col(string h, string path, double w, bool star = false) { var c = new DataGridTextColumn { Header = h, Binding = new System.Windows.Data.Binding(path), Width = star ? new DataGridLength(w, DataGridLengthUnitType.Star) : new DataGridLength(w), MinWidth = star ? 200 : 60 }; _stats.Columns.Add(c); }
+        Col("Channel", "Name", 1, true); Col("Lowest", "Min", 90); Col("Highest", "Max", 90); Col("Average", "Mean", 90); Col("Middle", "Median", 90); Col("Readings", "Count", 84);
         Tab("Statistics", _stats);
         _tabs.SelectionChanged += (_, e) => { if (ReferenceEquals(e.OriginalSource, _tabs) && _tabs.SelectedIndex == 1) DrawChart(false); };
         _body.Children.Add(_tabs);
@@ -121,6 +123,12 @@ public sealed partial class LogsView : Grid, IWorkspace
 
     private int _loadId;
 
+    /// <summary>The log that's open here, or null.</summary>
+    public string? OpenLog => _path;
+
+    /// <summary>The logs opened here since RayTuned started, wherever they are.</summary>
+    public List<string> Opened { get; } = new();
+
     public async void Open(string path) => await OpenAsync(path);
 
     public async Task OpenAsync(string path)
@@ -132,6 +140,7 @@ public sealed partial class LogsView : Grid, IWorkspace
             if (id != _loadId) return;   // another log was picked meanwhile
             if (log.RowCount == 0) throw new InvalidDataException("It has no samples in it.");
             _file = log; _path = path; _pulls = pulls;
+            if (!Opened.Contains(path, StringComparer.OrdinalIgnoreCase)) Opened.Add(path);
             _log = log.With(Settings.Current.MathChannels);
             ShowBody(true);
             _title.Text = Path.GetFileName(path);
@@ -169,15 +178,21 @@ public sealed partial class LogsView : Grid, IWorkspace
             h.Children.Add(Ui.Text(i.Title, size: 13, bold: true, wrap: true));
             s.Children.Add(h);
             s.Children.Add(Ui.Text(i.Detail, "Muted", wrap: true).With(0, 4));
-            var w = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            var w = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
             string where = string.Join("   ", new[] { i.TimeS is double t ? $"at {TimeSpan.FromSeconds(t):m\\:ss}" : "", i.Rpm is double rp ? $"{rp:0} rpm" : "", i.Load is double l ? $"{l:0.00} g/rev" : "" }.Where(x => x.Length > 0));
-            if (where.Length > 0) w.Children.Add(Ui.Text(where, "Text").With(0, 0, 14));
-            if (i.TimeS is double at) { var b = new Button { Content = "Show on chart", Margin = new Thickness(0, 0, 6, 0) }; b.Click += (_, _) => ShowAt(at); w.Children.Add(b); }
+            if (where.Length > 0) w.Children.Add(Ui.Text(where, "Text").With(0, 4, 14));
+            if (i.TimeS is double at) { var b = new Button { Content = "Show on chart", Margin = new Thickness(0, 4, 6, 0) }; b.Click += (_, _) => ShowAt(at); w.Children.Add(b); }
             // The main timing map is "Primary Ignition" on a WRX and "Base Timing" on an FR-S / BRZ / 86.
             TableDef? Named(string n) => _main.Tune.Session?.Doc.Definition.Tables.FirstOrDefault(x => x.Name.Contains(n, StringComparison.OrdinalIgnoreCase));
             if (i.Table is { Length: > 0 } table && (Named(table) ?? (table == "Primary Ignition" ? Named("Base Timing A") ?? Named("Base Timing") : null)) is { } def)
-            { var b = new Button { Content = "Open " + def.Name }; b.Click += (_, _) => { _main.UseLogOnTables(_path!); _main.Tune.OpenTable(def.Name); }; w.Children.Add(b); }
-            else if (i.Table is { Length: > 0 } tn) w.Children.Add(Ui.Text("Table to look at: " + tn, "Muted"));
+            { var b = new Button { Content = "Open " + def.Name, Margin = new Thickness(0, 4, 6, 0) }; b.Click += (_, _) => { _main.UseLogOnTables(_path!); _main.Tune.OpenTable(def.Name); }; w.Children.Add(b); }
+            else if (i.Table is { Length: > 0 } tn) w.Children.Add(Ui.Text("Table to look at: " + tn, "Muted").With(0, 4, 8));
+            if (i.Severity != InsightSeverity.Info)
+            {
+                var b = new Button { Content = "Ask AI about this", Margin = new Thickness(0, 4, 0, 0) };
+                b.Click += (_, _) => _main.AskAi($"RayTuned's check of {Path.GetFileName(_path)} says: \"{i.Title}\"{(where.Length > 0 ? $" ({where.Replace("   ", ", ")})" : "")}. What does that mean here, and what should I do about it?");
+                w.Children.Add(b);
+            }
             if (w.Children.Count > 0) s.Children.Add(w);
             p.Children.Add(new Border { Style = Ui.S("CardBox"), Child = s, Margin = new Thickness(0, 0, 0, 8) });
         }

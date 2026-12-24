@@ -16,6 +16,9 @@ ECUs. See [what's been proven](docs/supported-cars.md#whats-been-proven).
   channels. Opens logs from RayTunes for Android, RomRaider and COBB,
   compressed ones (`.csv.gz`) included.
 - **Logs on tables, and auto-tune** for MAF scaling and ignition timing.
+- **AI helper:** ask an AI about your tune and logs in a chat beside them. It runs on Google Antigravity with your own account, reads the
+  open tune, your logs and the history, and suggests changes for the 2015–2021 WRX. You review every table, within fixed limits. You can
+  also connect an AI app you already use. Off until you turn it on.
 - **Flash:** back up, check, test write, write, restore and recover.
 - **Trouble codes:** read and clear stored, pending and permanent codes.
 - **History:** every version of every tune, car by car.

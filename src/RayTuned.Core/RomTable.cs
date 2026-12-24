@@ -77,10 +77,16 @@ public sealed class ValueCodec
     public string Format(double v) =>
         double.IsFinite(v) ? v.ToString("F" + Decimals, CultureInfo.InvariantCulture) : v.ToString(CultureInfo.InvariantCulture);
 
-    /// <summary>The smallest change the stored value can make near [v] (one raw step), for nudging.</summary>
+    /// <summary>The step for nudging near [v]: the definition's own if it has one, else the smallest the ROM can store.</summary>
     public double StepNear(double v)
     {
         if (Scaling.Step is double s && s > 0) return s;
+        return SmallestStep(v);
+    }
+
+    /// <summary>What one raw count is worth near [v], whatever step the definition suggests for nudging.</summary>
+    public double SmallestStep(double v)
+    {
         if (_float) return Math.Pow(10, -Decimals);
         double raw = _toRaw.Eval(v);
         double step = Math.Abs(_toReal.Eval(raw + 1) - _toReal.Eval(raw));
