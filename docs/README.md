@@ -20,6 +20,7 @@ New here? Read [Getting started](getting-started.md), then the page for your cab
 | [Reviewing a log](log-review.md) | Automatic checks, charts, power, acceleration times, comparing pulls, math channels |
 | [Logs on your tables and auto-tune](auto-tune.md) | See a log in the cells, and get suggestions for MAF scaling and timing |
 | [Reading and writing the ECU](flashing.md) | Back up, check, test write, write, restore, recover |
+| [Testing RayTuned](testing.md) | For beta testers: what to try, in which order, and how to report it |
 | [Trouble codes](codes.md) | Read and clear codes |
 | [AI helper](ai-helper.md) | Ask an AI about your logs and tune, and review the changes it suggests |
 | [Tune history](history.md) | Every version of every tune, car by car |

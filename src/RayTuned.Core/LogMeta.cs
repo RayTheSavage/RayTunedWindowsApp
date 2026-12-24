@@ -15,7 +15,8 @@ public sealed record LogMeta(
     string? App,
     string? CsvFile,
     int? Samples,
-    string? Vin,
+    /// <summary>The last six of the VIN. Logs from RayTunes for Android and from early versions have the whole number, and only its end is used.</summary>
+    string? VinEnd,
     string? RomId,
     string? CalId,
     string? Model,
@@ -25,6 +26,9 @@ public sealed record LogMeta(
 {
     /// <summary>Moments marked in the log, by hand or by an alarm, in time order.</summary>
     public IReadOnlyList<LogMarker> Markers { get; init; } = Array.Empty<LogMarker>();
+
+    /// <summary>The last six characters of a VIN, or null if it's too short to be one.</summary>
+    public static string? EndOf(string? vin) => vin?.Trim() is { Length: >= 6 } v ? v[^6..] : null;
 
     /// <summary>Does this log's calibration match the ROM identified by <paramref name="romId"/>/<paramref name="calId"/>?
     /// Returns null when there isn't enough on either side to judge (so the caller stays quiet rather than crying wolf).</summary>
@@ -57,7 +61,7 @@ public sealed record LogMeta(
             if (root.TryGetProperty("vehicle", out var veh) && veh.ValueKind == JsonValueKind.Object)
             {
                 model = Str(veh, "model"); platform = Str(veh, "platform");
-                vin = Str(veh, "vin"); romId = Str(veh, "romId"); calId = Str(veh, "calId");
+                vin = EndOf(Str(veh, "vinEnd") ?? Str(veh, "vin")); romId = Str(veh, "romId"); calId = Str(veh, "calId");
             }
 
             var cols = new List<LogMetaColumn>();

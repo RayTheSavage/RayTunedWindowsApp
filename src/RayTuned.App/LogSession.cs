@@ -38,7 +38,8 @@ public sealed class LogSession
 
     public bool Running => _cts != null;
     public bool Recording => _writer != null;
-    public string? Error { get; private set; }
+    public string? Error { get => _error; private set { if (value != null && value != _error) Journal.Add("Logging: " + value); _error = value; } }
+    private string? _error;
     public string? RecordingPath { get; private set; }
     public string? LastPath { get; private set; }
     public int RecordedSamples => _writer?.Samples ?? 0;
@@ -133,6 +134,7 @@ public sealed class LogSession
                 bool sub = false;
                 Catalog = await Task.Run(() => CatalogFor(udsId, info.CalId, info.SupportedPids, info.RomId, out sub));
                 UsesSubUds = sub;
+                Journal.Add($"{Catalog.Count} channels to log, from {(sub ? "the ECU's own values" : "standard OBD-II")}");
             }
             if (_pauses > 0 || !ReferenceEquals(session, _conn.Session)) return; // something else took the ECU meanwhile
             var chosen = Selected(Catalog);

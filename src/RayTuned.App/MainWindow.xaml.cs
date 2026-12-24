@@ -97,6 +97,8 @@ public partial class MainWindow : Window
         var recent = Settings.Current.RecentFiles.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         try { await Task.Run(() => { foreach (var f in recent) StockStore.Default.RememberFile(f); }); } catch { }
         _ = Task.Run(async () => { try { await Dispatcher.InvokeAsync(() => CheckDefinitionsAsync()).Task.Unwrap(); } catch { /* offline: ask again next time */ } });
+        ShowUpdate();
+        _ = Task.Run(async () => { try { await Dispatcher.InvokeAsync(() => CheckUpdatesAsync()).Task.Unwrap(); } catch { /* offline: ask again next time */ } });
         if (file != null) { await OpenRomAsync(file); return; }
         if (recent.FirstOrDefault(File.Exists) is { } last && Doc == null) await OpenRomAsync(last, quiet: true);
     }
@@ -124,6 +126,30 @@ public partial class MainWindow : Window
         Options.ShowNewer();
     }
 
+    /// <summary>The newer RayTuned that can be downloaded, or null.</summary>
+    public static string? NewVersion => Settings.Current.UpdateFound is { } v && AppUpdates.IsNewer(v, App.Version) ? v : null;
+
+    /// <summary>Asks GitHub once a day whether there's a newer RayTuned. It only says so; downloading is up to the user.</summary>
+    public async Task CheckUpdatesAsync(bool now = false, System.Net.Http.HttpClient? client = null)
+    {
+        var s = Settings.Current;
+        if (!now && (!s.CheckUpdates || (DateTime.UtcNow - s.UpdatesChecked).TotalHours is > 0 and < 20)) return;
+        var found = await Task.Run(() => AppUpdates.NewerAsync(App.Version, client));
+        s.UpdatesChecked = DateTime.UtcNow;
+        s.UpdateFound = found;
+        s.Save();
+        ShowUpdate();
+    }
+
+    private void ShowUpdate()
+    {
+        StUpdate.Content = $"RayTuned {NewVersion} is out";
+        StUpdate.Show(NewVersion != null);
+        Options.ShowUpdate();
+    }
+
+    private void Update_Click(object s, RoutedEventArgs e) => OpenWeb(AppUpdates.Page);
+    private void Report_Click(object s, RoutedEventArgs e) => ReportWindow.Open(this);
     private void NewDefs_Click(object s, RoutedEventArgs e) => Go("options");
     private void Ai_Click(object s, RoutedEventArgs e) => Ai.Review();
 
@@ -577,7 +603,7 @@ public partial class MainWindow : Window
             Settings.Current.Save();
         }
         try { await Connection.ConnectAsync(a); }
-        catch (Exception ex) { Ui.Tell(this, "Couldn't connect", ex.Message + "\n\nCheck that the ignition is on and the cable is in the OBD-II port, and that no other tuning software is using it."); }
+        catch (Exception ex) { Ui.TellProblem(this, "Couldn't connect", ex.Message + "\n\nCheck that the ignition is on and the cable is in the OBD-II port, and that no other tuning software is using it."); }
     }
 
     public const string RiskText = "RayTuned is free, open tuning software. It comes with no warranty.\n\nChanging an engine's calibration can damage the engine, and a write that's interrupted can leave the car unable to start. You're responsible for what you flash, for keeping a stock backup, and for following the emissions laws where you live.";

@@ -1,0 +1,140 @@
+using System.IO;
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+using RayTuned.App;
+using RayTuned.App.Hardware;
+using RayTuned.Core;
+using static RayTuned.Screens.Program;
+
+namespace RayTuned.Screens;
+
+/// <summary>What a tester meets: a connection that fails, the notes on a real car, a refused write, the report, and a newer version.</summary>
+internal static class Beta
+{
+    private sealed class Releases : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage r, CancellationToken ct) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("[{\"tag_name\":\"v9.8.7\",\"draft\":false,\"assets\":[{\"name\":\"RayTuned-9.8.7-portable.zip\"}]}]", Encoding.UTF8, "application/json") });
+    }
+
+    /// <summary>Presses a button in the next question that has it, and keeps what the question said.</summary>
+    private static Func<string?> Press(string button)
+    {
+        string? said = null;
+        var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(60) };
+        t.Tick += (_, _) =>
+        {
+            foreach (Window w in Application.Current.Windows)
+                if (w is AskWindow && ButtonNamed(w, button) is { } b) { t.Stop(); said = string.Join("\n", Find<TextBlock>(w).Select(x => x.Text)); Click(b); return; }
+        };
+        t.Start();
+        return () => said;
+    }
+
+    private static bool Shows(DependencyObject root, string text) => Find<TextBlock>(root).Any(x => x.IsVisible && x.Text.Contains(text));
+    private static ReportWindow? Report => Application.Current.Windows.OfType<ReportWindow>().SingleOrDefault();
+
+    public static async Task Run(MainWindow main, string rom)
+    {
+        var cable = (ComboBox)main.FindName("CmbCable");
+        void Plug(AdapterChoice a) { cable.ItemsSource = new[] { a, Adapters.Simulator }; cable.SelectedItem = a; }
+
+        // ---- the cable doesn't open
+        Plug(new AdapterChoice { Name = "Test cable (COM9)", Detail = "", Wired = true, Create = () => throw new IOException("COM9 is already in use.") });
+        var said = Press("Report a problem");
+        await main.ConnectAsync();
+        Check(said()?.Contains("COM9 is already in use") == true, "a failed connection offers a report");
+        await Until(() => Report != null, "and the report opens from there", 5);
+        var w = Report!;
+        Check(w.Report.Contains("Connection: Not connected: COM9 is already in use.") && w.Report.Contains("Cable: Test cable (COM9)") && w.Report.Contains($"RayTuned: {App.App.Version}"), "the report says what failed, with which cable and version");
+        Check(w.Report.Contains("Couldn't connect: IOException") && w.Report.Contains("Message: Couldn't connect."), "and what RayTuned did last");
+        w.What = "I selected Connect with the ignition on.\nMy VIN is JF1VA1C60L9812345.";
+        Check(w.Report.Contains("I selected Connect") && !w.Report.Contains("JF1VA1C60L9812345"), "a VIN that's typed in is taken out");
+        await Shot(w, "80-report");
+        Check(Find<TextBox>(w).Any(t => t.IsReadOnly && t.Text == w.Report), "all of it is on the screen");
+        w.Close();
+        ReportWindow.Open(main); ReportWindow.Open(main);
+        Check(Application.Current.Windows.OfType<ReportWindow>().Count() == 1, "there's one report window at a time");
+        Report!.Close();
+
+        // ---- a pretend cable that isn't marked as the simulator, so the app takes it for a real car
+        var bytes = File.ReadAllBytes(rom);
+        var ecu = new SimulatedEcu(() => bytes) { EngineRpm = 0 };
+        var vin = ecu.ReportedVin;
+        Plug(new AdapterChoice { Name = "Test cable (COM9)", Detail = "", Wired = true, Create = () => new SimulatedTransport(ecu) });
+        await main.ConnectAsync();
+        Check(main.Connection.IsConnected && !main.Connection.Simulated, "the pretend car connects as a real one");
+        main.Go("flash");
+        await Until(() => Shows(main.Flash, "hasn't written to a real car yet"), "the Flash page says writing isn't proven", 10);
+        Check(!Shows(main.Flash, "hasn't read"), "it doesn't say so about reading this one, which has been read in a real car");
+        main.Flash.LoadBackupFile(rom);
+        main.Flash.UseFile(rom);
+        var write = ButtonNamed(main.Flash, "Write to the car")!;
+        await Until(() => write.IsEnabled, "the note doesn't block the write", 10);
+        await Shot(main, "81-beta-write");
+        said = Press("Cancel");
+        Click(write);
+        await Until(() => said() != null, "the write asks first", 10);
+        Check(said()!.Contains("Beta: RayTuned hasn't written") && said()!.Contains("This erases the engine computer") && !main.Connection.Writing, "the question starts with the same note, and Cancel writes nothing");
+        said = Press("Cancel");
+        Click(ButtonNamed(main.Flash, "Write the backup back")!);
+        await Until(() => said() != null, "writing the backup back asks too", 10);
+        Check(said()!.Contains("Beta: RayTuned hasn't written"), "with the note as well");
+
+        // ---- the ECU refuses
+        Check(ButtonNamed(main.Flash, "Report a problem") == null, "there's no report button before anything has gone wrong");
+        ecu.RejectKey = true;
+        Click(ButtonNamed(main.Flash, "Test write")!);
+        await Until(() => ButtonNamed(main.Flash, "Report a problem") != null, "a refused test write offers a report", 60);
+        await Shot(main, "82-beta-refused");
+        Click(ButtonNamed(main.Flash, "Read from the car")!);
+        await Until(() => Find<Button>(main.Flash).Count(b => b.IsVisible && b.Content as string == "Report a problem…") == 2, "so does a refused read", 60);
+        Click(ButtonNamed(main.Flash, "Report a problem")!);
+        w = Report!;
+        Check(w.Report.Contains("Test write of") && w.Report.Contains("Failed: ") && w.Report.Contains("Reading the ROM. RayTuned") && w.Report.Contains("The read failed: "), "the report has every step of both");
+        Check(w.Report.Contains("Calibration: " + main.Connection.Info!.CalId) && w.Report.Contains("Connection: Connected") && w.Report.Contains("Car: "), "and the car they happened on");
+        await Shot(w, "83-report-write");
+        var files = Directory.GetFiles(AppPaths.DataRoot, "*.txt").Select(File.ReadAllText).ToList();
+        Check(files.Count >= 2 && !w.Report.Contains(vin) && files.All(t => !t.Contains(vin)), "the car's VIN isn't in the report, nor in the files it's made from");
+        w.Close();
+        ecu.RejectKey = false;
+
+        await main.ConnectAsync();   // connected, so this disconnects
+        ReportWindow.Open(main);
+        Check(Report!.Report.Contains("connected earlier") && Report.Report.Contains("Calibration: "), "after disconnecting, the report still knows the car");
+        Report.Close();
+        Check(!Shows(main.Flash, "hasn't written to a real car yet"), "the note goes when the car does");
+        main.SelectSimulator();
+        await main.ConnectAsync();
+        await Task.Delay(300);
+        Check(!Shows(main.Flash, "hasn't written to a real car yet"), "the simulator doesn't get it");
+        await main.ConnectAsync();
+        Plug(new AdapterChoice { Name = "Test cable (COM9)", Detail = "", Wired = true, Create = () => throw new IOException("COM9 is already in use.") });
+        said = Press("OK");
+        await main.ConnectAsync();
+        ReportWindow.Open(main);
+        Check(said() != null && !Report!.Report.Contains("\nCar: ") && !Report.Report.Contains("\nCalibration: "), "after the simulator, a failed connection doesn't put the simulator's car in the report");
+        Report!.Close();
+
+        // ---- a newer RayTuned
+        var notice = (Button)main.FindName("StUpdate");
+        Check(!notice.IsVisible, "no notice when there's nothing newer");
+        using var net = new HttpClient(new Releases());
+        await main.CheckUpdatesAsync(now: true, net);
+        Check(notice.IsVisible && notice.Content as string == "RayTuned 9.8.7 is out", "a newer version is named at the bottom of the window");
+        main.Go("options"); main.Options.ScrollToEnd();
+        await Task.Delay(200);
+        Check(Shows(main.Options, "RayTuned 9.8.7 is out"), "and under Options");
+        await Shot(main, "84-options-testers");
+        Settings.Current.UpdateFound = App.App.Version;
+        Check(MainWindow.NewVersion == null, "it goes away once that version is running");
+        var doc = main.Tune.Session!.Doc;
+        while (doc.CanUndo) doc.Undo();
+        doc.MarkSaved();
+        main.Close();
+    }
+}

@@ -18,6 +18,8 @@ public sealed class OptionsView : ScrollViewer, IWorkspace
     private readonly ComboBox _controller = new() { Width = 260 }, _port = new() { Width = 110 };
     private readonly TextBox _stoich = new() { Width = 70 };
     private readonly RadioButton _ecuAfr = new() { Content = "The ECU's own sensor" }, _wbAfr = new() { Content = "A wideband controller on a serial port" };
+    private readonly CheckBox _checkApp = new() { Content = "Tell me when a new RayTuned is out" };
+    private readonly TextBlock _appState = Ui.Text("", "Muted", wrap: true);
     private bool _loading, _updating;
 
     // The AI helper
@@ -77,11 +79,17 @@ public sealed class OptionsView : ScrollViewer, IWorkspace
         Card("Connection help", Ui.Text("For a car that connects but shows the wrong values, or doesn't connect at all.", "Muted", wrap: true).With(0, 0, 0, 10), Row(id, B("Show connection traffic", () => TrafficWindow.Open(_main))), _idState.With(0, 8));
         _idState.FontFamily = Ui.Mono;
 
+        Card("Help test RayTuned",
+            Ui.Text("RayTuned is in beta. If something doesn't work, a report puts the version, the car's model, the cable and what RayTuned did last in one text. You see all of it before it goes anywhere. Hearing that something worked helps just as much.", "Muted", wrap: true).With(0, 0, 0, 10),
+            Row(B("Report a problem…", () => ReportWindow.Open(_main)), B("Tell us what worked", () => MainWindow.OpenWeb(App.SourceUrl + "/issues/new?template=car_report.yml")), B("How to test", () => MainWindow.OpenWeb(App.SourceUrl + "/blob/main/docs/testing.md"))));
+
+        _checkApp.Click += (_, _) => { Settings.Current.CheckUpdates = _checkApp.IsChecked == true; Settings.Current.Save(); };
         Card("Use at your own risk", Ui.Text(MainWindow.RiskText, "Muted", wrap: true));
         Card("About", Ui.Text($"RayTuned {App.Version}", bold: true),
             Ui.Text("Free, open tuning software for Subarus. No account, no license key.\n\nRayTuned is under the GNU General Public License, version 3. You may use it, change it and pass it on, as long as you pass on the same rights and the source code. It comes with no warranty.\n\nBuilt on other people's open work: Jengacat's definitions and FastECU fork, FastECU by miikasyvanen, the npkern program by fenugrec with rimwall's Subaru work (it reads and writes the older non-turbo ECUs), RomRaider, and EcuFlash's definition format. RayTuned isn't connected to Subaru.", "Muted", wrap: true).With(0, 4, 0, 10),
-            Row(B("License", () => TextWindow.Open(_main, "License: GNU GPL version 3", "LICENSE")), B("Credits and sources", () => TextWindow.Open(_main, "Credits and sources", "THIRD-PARTY-NOTICES.txt")), B("RayTuned's source code", () => MainWindow.OpenWeb(App.SourceUrl))));
-        foreach (var t in new[] { _defsState, _wbState, _idState, _aiSetup }) t.Say("");
+            Row(B("License", () => TextWindow.Open(_main, "License: GNU GPL version 3", "LICENSE")), B("Credits and sources", () => TextWindow.Open(_main, "Credits and sources", "THIRD-PARTY-NOTICES.txt")), B("RayTuned's source code", () => MainWindow.OpenWeb(App.SourceUrl)), B("Check for a new version", CheckVersion)),
+            _appState.With(0, 8), _checkApp.With(0, 10));
+        foreach (var t in new[] { _defsState, _wbState, _idState, _aiSetup, _appState }) t.Say("");
         Content = root;
         main.Log.Changed += () => { if (IsVisible && main.Log.Error is { } e && e.StartsWith("Wideband")) { _wbState.Say(e, "Warn"); } };
         Shown();
@@ -97,12 +105,27 @@ public sealed class OptionsView : ScrollViewer, IWorkspace
         (s.AfrSource == AfrSource.ExternalWideband ? _wbAfr : _ecuAfr).IsChecked = true;
         _wbPanel.Show(s.AfrSource == AfrSource.ExternalWideband);
         _checkDefs.IsChecked = s.CheckDefinitions;
+        _checkApp.IsChecked = s.CheckUpdates;
         _aiWideband.IsChecked = s.Ai.Car.Wideband;
         foreach (var (box, get, _) in _aiCar) box.Text = get(s.Ai.Car);
         _loading = false;
         ShowAi();
         ShowDefinitions();
         ShowNewer();
+        ShowUpdate();
+    }
+
+    /// <summary>Names the newer RayTuned, if there is one.</summary>
+    public void ShowUpdate()
+    {
+        if (MainWindow.NewVersion is { } v) _appState.Say($"RayTuned {v} is out. Select the notice at the bottom of the window to get it.", "Accent");
+    }
+
+    private async void CheckVersion()
+    {
+        _appState.Say("Asking GitHub…");
+        try { await _main.CheckUpdatesAsync(now: true); if (MainWindow.NewVersion == null) _appState.Say($"{App.Version} is the newest version there is.", "Ok"); }
+        catch (Exception e) { _appState.Say("Couldn't check: " + e.Message, "Warn"); }
     }
 
     /// <summary>Says which definitions are out of date, unless an update has just had its say.</summary>
@@ -163,6 +186,7 @@ public sealed class OptionsView : ScrollViewer, IWorkspace
         catch (Exception ex)
         {
             _updating = false;
+            Journal.Add("Couldn't update the definitions: " + ex.Message);
             _defsState.Say("Couldn't update: " + ex.Message + " The definitions you already have still work.", "Bad");
         }
         finally { _updating = false; _update.IsEnabled = true; _bar.Show(false); ShowDefinitions(); _main.Tune.RefreshEmpty(); _main.HistoryPage.DefinitionsChanged(); }

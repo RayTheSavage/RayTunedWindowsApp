@@ -40,6 +40,11 @@ public sealed class FlashView : ScrollViewer, IWorkspace
     private readonly Button _restore = new() { Content = "Write the backup back…" }, _recoverBtn = new() { Content = "Recover a stuck ECU…" };
     private readonly ProgressBar _readBar = new() { Height = 6, Maximum = 1 }, _writeBar = new() { Height = 8, Maximum = 1 };
     private readonly TextBlock _notes = Ui.Text("", "Faint", 11.5, wrap: true);
+    /// <summary>Shown in a real car whose kind of ECU hasn't been read or written yet.</summary>
+    private readonly TextBlock _readBeta = Ui.Text("", "Warn", wrap: true), _writeBeta = Ui.Text("", "Warn", wrap: true);
+    private readonly Border _writeBetaBox;
+    private readonly Button _reportRead = new() { Content = "Report a problem…" }, _reportWrite = new() { Content = "Report a problem…", Padding = new Thickness(14, 8, 14, 8) };
+    private bool _readFailed, _writeFailed;
     private readonly Border _alarm = new() { CornerRadius = new CornerRadius(6), Padding = new Thickness(14, 11, 14, 11), Margin = new Thickness(0, 0, 0, 12) };
 
     public FlashView(MainWindow main)
@@ -70,10 +75,11 @@ public sealed class FlashView : ScrollViewer, IWorkspace
 
         var left = new StackPanel();
         left.Children.Add(_alarm);
-        left.Children.Add(Card("1", "Back up the car's ROM", _backupText.With(0, 0, 0, 10), _readBar.With(0, 0, 0, 10), Row(_read, _load, _stopRead, _openBackup, _showBackup)));
+        _writeBetaBox = new Border { Background = Ui.B("WarnSoft"), CornerRadius = new CornerRadius(5), Padding = new Thickness(11, 8, 11, 9), Margin = new Thickness(0, 0, 0, 10), Child = _writeBeta };
+        left.Children.Add(Card("1", "Back up the car's ROM", _backupText.With(0, 0, 0, 10), _readBeta.With(0, 0, 0, 10), _readBar.With(0, 0, 0, 10), Row(_read, _load, _stopRead, _openBackup, _showBackup, _reportRead)));
         left.Children.Add(Card("2", "Choose what to write", _choose));
         left.Children.Add(Card("3", "Check", _checks));
-        left.Children.Add(Card("4", "Write", _writeText.With(0, 0, 0, 10), _writeBar.With(0, 0, 0, 10), Row(_write, _test, _stop), _notes.With(0, 10)));
+        left.Children.Add(Card("4", "Write", _writeBetaBox, _writeText.With(0, 0, 0, 10), _writeBar.With(0, 0, 0, 10), Row(_write, _test, _stop, _reportWrite), _notes.With(0, 10)));
 
         var right = new StackPanel { Margin = new Thickness(12, 0, 0, 0) };
         var again = new Button { Content = "Check again" }; again.Click += async (_, _) => await ReadStateAsync();
@@ -113,6 +119,8 @@ public sealed class FlashView : ScrollViewer, IWorkspace
         _stop.Click += (_, _) => { _cts?.Cancel(); _stop.IsEnabled = false; };
         _restore.Click += async (_, _) => await RestoreAsync();
         _recoverBtn.Click += async (_, _) => await RecoverAsync();
+        _reportRead.Click += (_, _) => ReportWindow.Open(_main);
+        _reportWrite.Click += (_, _) => ReportWindow.Open(_main);
         Conn.Changed += OnConnection;
         main.Tune.DocStateChanged += () => { if (IsVisible) Update(); };
         Update();
@@ -173,6 +181,7 @@ public sealed class FlashView : ScrollViewer, IWorkspace
         await _state;
         if (Conn.Session is not { } session || _reading || _writing) return;
         _reading = true;
+        _readFailed = false;
         _cts = new CancellationTokenSource();
         _readBar.Value = 0;
         Update();
@@ -181,24 +190,37 @@ public sealed class FlashView : ScrollViewer, IWorkspace
             using (await _main.Log.PauseAsync("reading the ROM"))
             {
                 Say(_backupText, "Starting…");
+                LogStep($"Reading the ROM. {Setup(session)}");
                 var b = await session.BackupRomAsync(
-                    s => Dispatcher.BeginInvoke(() => { if (_reading) Say(_backupText, s); }),
+                    s => Dispatcher.BeginInvoke(() => { if (!_reading) return; Say(_backupText, s); LogStep(s); }),
                     (step, f) => Dispatcher.BeginInvoke(() => { if (!_reading) return; _readBar.Value = f; Say(_backupText, $"{step}, {f * 100:0}%"); }), _cts.Token);
                 // Saved straight away, so it can't be lost by closing a dialog.
                 var name = (RomLayout.For(b.Rom)?.CalId(b.Rom) ?? Conn.Info?.CalId ?? Conn.Info?.RomId ?? "rom").Trim();
                 var path = Path.Combine(BackupFolder, $"{string.Concat(name.Split(Path.GetInvalidFileNameChars()))}_{(Conn.Simulated ? "simulated" : "backup")}_{DateTime.Now:yyyyMMdd_HHmmss}.bin");
                 await File.WriteAllBytesAsync(path, b.Rom);
                 SetBackup(b, path);
+                _readFailed = b.StoppedAt != null;
+                LogStep(b.StoppedAt is int stop ? $"The read is incomplete: the ECU stopped answering at 0x{stop:X6}." : $"The read finished: {b.Rom.Length / 1024:N0} KB, {RomCheck.Classify(b.Rom, StockStore.Default).Kind}.");
                 if (b.StoppedAt == null) _main.Remember(HistoryKind.Read, b.Rom, path);
                 // The Denso cars are read from inside a loader, and may stay there until the ignition is cycled.
                 if (session.Info?.Layout?.Method is EcuMethod.DensoKernel or EcuMethod.DensoUpload && await WritePreflight.ReadRpmAsync(session.Ecu) == null)
                     _backupText.Text += " The ECU is still in its reading mode. Write now, or turn the ignition off for ten seconds and connect again.";
             }
         }
-        catch (OperationCanceledException) { Say(_backupText, "Stopped. Nothing was saved."); }
-        catch (Exception ex) { Say(_backupText, "The read failed: " + ex.Message, "Bad"); }
+        catch (OperationCanceledException) { Say(_backupText, "Stopped. Nothing was saved."); LogStep("The read was stopped by hand."); }
+        catch (Exception ex) { Say(_backupText, "The read failed: " + ex.Message, "Bad"); LogStep($"The read failed: {ex.GetType().Name}: {ex.Message}"); _readFailed = true; }
         finally { _reading = false; _cts = null; Update(); }
     }
+
+    /// <summary>Adds a line to flash-log.txt, which has every read and write.</summary>
+    private void LogStep(string s)
+    {
+        try { File.AppendAllText(Path.Combine(AppPaths.DataRoot, "flash-log.txt"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {(Conn.LastSimulated ? "[simulator] " : "")}{s}\n"); } catch { }
+    }
+
+    /// <summary>The program, the car and the cable, for the first line of a read or a write in the log.</summary>
+    private string Setup(EcuSession s) =>
+        $"RayTuned {App.Version}{(App.Build is { } b ? $" ({b})" : "")}, {s.Info?.Vehicle.Name ?? "a car that isn't identified"}, {s.Info?.CalId ?? s.Info?.RomId ?? "no calibration reported"}, {Conn.Mode ?? (Conn.Adapter ?? Conn.Selected)?.Name}{(_volts is double v ? $", {v:0.0} V" : "")}";
 
     private void SetBackup(RomBackup b, string path)
     {
@@ -295,6 +317,11 @@ public sealed class FlashView : ScrollViewer, IWorkspace
         _read.ToolTip = !on ? "Connect to the car first" : !readable ? "RayTuned can't read this car's ECU yet" : null;
         _read.Show(!_reading); _load.Show(!_reading); _stopRead.Show(_reading); _readBar.Show(_reading);
         _load.IsEnabled = !busy;
+        _reportRead.Show(_readFailed && !busy); _reportWrite.Show(_writeFailed && !busy && !_erased);   // an erased ECU needs its program first
+        bool car = on && !Conn.Simulated && !_erased;
+        _readBeta.Say(car && readable && !_reading && _backup == null ? Proven.ReadNote(info?.Layout) ?? "" : "", "Warn");
+        _writeBeta.Text = car && info?.NoWrite == null && !_writing ? Proven.WriteNote(info?.Layout) ?? "" : "";
+        _writeBetaBox.Show(_writeBeta.Text.Length > 0);
         _openBackup.Show(_backup is { StoppedAt: null } && !_reading); _showBackup.Show(_backup != null && !_reading);
         _openBackup.IsEnabled = !busy;
 
@@ -460,11 +487,15 @@ public sealed class FlashView : ScrollViewer, IWorkspace
         if (!Check(true)) { NotStarted(); return; }
         var (bytes, name, _) = Chosen();
         if (bytes == null || WritePreflight.PrepareImage(bytes) is not { } image) return;
+        string beta = Beta(image.Layout);
         string look = _tuneNotes is { Count: > 0 } n ? $"The check found {(n.Count == 1 ? "something" : $"{n.Count} things")} in this tune to look at first. Read step 3 before you go on.\n\n" : "";
-        if (!Ui.Ask(_main, "Write to the car?", $"{look}This erases the engine computer and writes {name} ({image.CalId}).\n\nOnce the erase starts it can't be stopped, and the car can't start until it finishes. Keep the ignition on, the engine off and the charger connected, and don't touch the cable.", "Erase and write", danger: true)) return;
+        if (!Ui.Ask(_main, "Write to the car?", $"{beta}{look}This erases the engine computer and writes {name} ({image.CalId}).\n\nOnce the erase starts it can't be stopped, and the car can't start until it finishes. Keep the ignition on, the engine off and the charger connected, and don't touch the cable.", "Erase and write", danger: true)) return;
         bool ownTune = _useOpenTune;
         await RunAsync(session, bytes, (note, prog, ct) => EcuFlasher.FlashAsync(session, bytes, _backup, _volts, note, prog, ct, allowDifferentCalId: _okCal), name, ownTune);
     }
+
+    /// <summary>What to know before the first write to this kind of ECU, for the top of the question that comes before one.</summary>
+    private string Beta(RomLayout? ecu) => Conn.Simulated || _erased || Proven.WriteNote(ecu) is not { } n ? "" : n + "\n\n";
 
     /// <summary>The last check before a write found something. Says so, so a press never seems to do nothing.</summary>
     private void NotStarted()
@@ -492,7 +523,7 @@ public sealed class FlashView : ScrollViewer, IWorkspace
         var cal = RomLayout.For(b.Rom)?.CalId(b.Rom) ?? "?";
         if (WritePreflight.PrepareImage(b.Rom) is { } image && EcuFlasher.IsOtherKindOfEcu(Conn.Info?.CalId, image)) { Ui.Tell(_main, "That backup is from another car", $"It's for {image.Layout.Car}, but this ECU has {Conn.Info?.CalId}."); return; }
         bool other = EcuFlasher.IsDifferentCalId(Conn.Info?.CalId, cal);
-        if (!Ui.Ask(_main, "Write the backup back?", (other ? $"Careful: the backup is {cal}, but this ECU reports {Conn.Info?.CalId}. Only go on if you're sure it's from this car.\n\n" : "") +
+        if (!Ui.Ask(_main, "Write the backup back?", Beta(RomLayout.For(b.Rom)) + (other ? $"Careful: the backup is {cal}, but this ECU reports {Conn.Info?.CalId}. Only go on if you're sure it's from this car.\n\n" : "") +
             $"This erases the engine computer and writes {Path.GetFileName(_backupPath)} ({cal}).\n\nOnce the erase starts it can't be stopped. Ignition on, engine off, charger connected." + (_volts == null ? "\n\nThe battery voltage couldn't be read. Measure it first: it should be 12 V or more." : ""), "Erase and restore", danger: true)) return;
         await RunAsync(session, b.Rom, (note, prog, ct) => EcuFlasher.RestoreAsync(session, b, _volts, note, prog, ct, allowDifferentCalId: other), Path.GetFileName(_backupPath)!, false);
     }
@@ -503,7 +534,7 @@ public sealed class FlashView : ScrollViewer, IWorkspace
         if (!Ui.Ask(_main, "Recover a stuck ECU?", $"Use this only if a write was cut off and the ECU won't connect. RayTuned checks that it's waiting for a program, then writes {Path.GetFileName(_backupPath)} ({RomLayout.For(b.Rom)?.CalId(b.Rom) ?? "unknown calibration"}) into it. Make sure it came from this car. If the ECU is running normally, nothing is written.\n\nIgnition on, engine off, charger connected.", "Recover", danger: true)) return;
         EcuSession session;
         try { session = await Conn.OpenForRecoveryAsync(); }
-        catch (Exception ex) { Ui.Tell(_main, "Couldn't open the cable", ex.Message); return; }
+        catch (Exception ex) { Ui.TellProblem(_main, "Couldn't open the cable", ex.Message); return; }
         try { await RunAsync(session, b.Rom, (note, prog, ct) => EcuFlasher.RecoverAsync(session, b, note, prog, ct), Path.GetFileName(_backupPath)!, false); }
         finally { try { await session.CloseAsync(); } catch { } }
     }
@@ -515,6 +546,7 @@ public sealed class FlashView : ScrollViewer, IWorkspace
         catch (Exception ex) { Ui.Tell(_main, "Not started", ex.Message); return; }
         _writing = true;
         _finished = false;
+        _writeFailed = false;
         bool simulated = Conn.Simulated;
         _cts = new CancellationTokenSource();
         _main.SetWriting(true);
@@ -527,9 +559,10 @@ public sealed class FlashView : ScrollViewer, IWorkspace
             if (s == SubaruFlasher.ErasingNote) { erasing = true; _erased = true; _stop.IsEnabled = false; }
             Say(_writeText, s, "Text");
             _notes.Text += $"{DateTime.Now:HH:mm:ss}  {s}\n";
-            try { File.AppendAllText(Path.Combine(AppPaths.DataRoot, "flash-log.txt"), $"{DateTime.Now:yyyy-MM-dd HH:mm:ss}  {(simulated ? "[simulator] " : "")}{s}\n"); } catch { }
+            LogStep(s);
         }
         Update();
+        LogStep(Setup(session));
         Note(test ? $"Test write of {name}. Nothing in the car will change." : $"Writing {name}");
         try
         {
@@ -551,6 +584,7 @@ public sealed class FlashView : ScrollViewer, IWorkspace
         {
             await Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.Background);
             _finished = true;
+            _writeFailed = ex is not OperationCanceledException;
             if (!test && (erasing || _erased)) _main.Remember(HistoryKind.Failed, rom, name, ex.Message);
             Note("Failed: " + (ex is OperationCanceledException ? "stopped" : ex.Message));
             if (erasing || _erased) Say(_writeText, ex.Message, "Bad");

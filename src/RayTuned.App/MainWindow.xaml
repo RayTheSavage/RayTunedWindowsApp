@@ -39,6 +39,7 @@
           </MenuItem>
           <MenuItem Header="_Help">
             <MenuItem Header="_Keyboard shortcuts" InputGestureText="F1" Click="Keys_Click"/>
+            <MenuItem Header="_Report a problem…" Click="Report_Click"/>
             <MenuItem Header="_Connection traffic" Click="Traffic_Click"/>
             <MenuItem Header="Open the _data folder" Click="DataFolder_Click"/>
             <Separator/>
@@ -85,6 +86,7 @@
     <Border DockPanel.Dock="Bottom" Height="27" Background="{StaticResource Panel}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0">
       <DockPanel Margin="12,0">
         <TextBlock DockPanel.Dock="Right" x:Name="StVersion" Foreground="{StaticResource Faint}" FontSize="11.5" VerticalAlignment="Center" Margin="14,0,0,0"/>
+        <Button DockPanel.Dock="Right" x:Name="StUpdate" Style="{StaticResource Ghost}" Foreground="{StaticResource Accent}" ToolTip="Opens the download page" FontSize="11.5" Padding="6,0" Margin="8,0,-6,0" Visibility="Collapsed" Click="Update_Click"/>
         <Button DockPanel.Dock="Right" x:Name="StAi" Style="{StaticResource Ghost}" Foreground="{StaticResource Accent}" Content="A change from your AI to review" FontSize="11.5" Padding="6,0" Margin="8,0,-6,0" Visibility="Collapsed" Click="Ai_Click"/>
         <Button DockPanel.Dock="Right" x:Name="StAsk" Style="{StaticResource Ghost}" Foreground="{StaticResource Accent}" Content="Ask AI about this log" FontSize="11.5" Padding="6,0" Margin="8,0,-6,0" Visibility="Collapsed" Click="AskLog_Click"/>
         <Button DockPanel.Dock="Right" x:Name="StDefs" Style="{StaticResource Ghost}" Foreground="{StaticResource Accent}" Content="New definitions are out" FontSize="11.5" Padding="6,0" Margin="8,0,-6,0" Visibility="Collapsed" Click="NewDefs_Click"/>

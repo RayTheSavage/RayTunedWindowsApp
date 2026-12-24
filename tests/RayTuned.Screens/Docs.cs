@@ -254,6 +254,14 @@ internal static class Docs
         main.Go("options"); await Task.Delay(300);
         foreach (var c in Find<CheckBox>(main.Options).Where(c => (c.Content as string)?.StartsWith("Tell me when new") == true)) c.IsChecked = true;
         Tidy(main); await Shot(main, "options");
+
+        // ---- a report, as a tester would see it after a cable that didn't open
+        await main.Connection.DisconnectAsync();
+        foreach (var f in new[] { "app-log.txt", "flash-log.txt" }) File.Delete(Path.Combine(AppPaths.DataRoot, f));
+        Journal.Add($"RayTuned {App.App.Version} started");
+        var busy = new AdapterChoice { Name = "OBDX Pro VX (COM5)", Detail = "", Wired = true, Create = () => throw new IOException("COM5 is already in use by another program.") };
+        try { await main.Connection.ConnectAsync(busy); } catch (IOException) { }
+        await ShotDialog(new ReportWindow(main) { What = "I selected Connect with the ignition on. It worked yesterday with the same cable." }, "report");
         doc.MarkSaved();
         main.Close();
     }

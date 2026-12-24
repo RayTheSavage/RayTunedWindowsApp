@@ -14,7 +14,7 @@ namespace RayTuned.Screens;
 /// <summary>
 /// Runs the real app off screen on the simulator, walks through every workspace, checks what happens and saves a picture
 /// of each. It keeps its data in a folder beside this program, never in the user's own.
-/// Usage: RayTuned.Screens --rom=stock.bin --defs=folder [--log=pull.csv] [--subuds=folder] [--out=folder] [--size=1440x860] [--scale=1.5] [--part=edit|live|logs|history|flash|small|ai|chat|brz|docs]
+/// Usage: RayTuned.Screens --rom=stock.bin --defs=folder [--log=pull.csv] [--subuds=folder] [--out=folder] [--size=1440x860] [--scale=1.5] [--part=edit|live|logs|history|flash|small|ai|chat|beta|brz|docs]
 /// The parts don't depend on each other; tests/run-screens.ps1 runs them side by side, each from its own copy.
 /// </summary>
 public static class Program
@@ -51,7 +51,7 @@ public static class Program
         Settings.Current.RiskAccepted = true;
         AlarmService.Silent = true;
         AiLink.Exe = Path.Combine(exe, "RayTuned.exe");
-        Settings.Current.CheckDefinitions = false;
+        Settings.Current.CheckDefinitions = Settings.Current.CheckUpdates = false;
         Settings.Current.WindowWidth = size[0]; Settings.Current.WindowHeight = size[1];
         App.App.BeforeShow = m => { m.WindowStartupLocation = WindowStartupLocation.Manual; m.Left = -20000; m.Top = 0; m.ShowActivated = false; m.ShowInTaskbar = false; };
         // Runs before the app's own handler, which would stop on a message box nobody can see.
@@ -134,6 +134,7 @@ public static class Program
         if (_part == "brz") { await Brz(main, doc); return; }
         if (_part == "ai") { await Ai.Run(main, doc); return; }
         if (_part == "chat") { await Chat.Run(main, doc, log); return; }
+        if (_part == "beta") { await Beta.Run(main, rom); return; }
         _ign = doc.Definition.Tables.First(t => t.Name.StartsWith("Primary Ignition")).Name;
         // A tune with timing pulled in 25 cells, for every part to work on.
         var t = doc.Table(_ign)!;

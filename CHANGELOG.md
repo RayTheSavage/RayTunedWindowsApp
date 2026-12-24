@@ -21,5 +21,8 @@ ECUs. See [what's been proven](docs/supported-cars.md#whats-been-proven).
   also connect an AI app you already use. Off until you turn it on.
 - **Flash:** back up, check, test write, write, restore and recover.
 - **Trouble codes:** read and clear stored, pending and permanent codes.
+- **For testers:** a problem report that you read before you share it, a note on the Flash page when RayTuned hasn't written to that kind
+  of ECU in a real car yet, and a notice when a new version is out. See [Testing RayTuned](docs/testing.md).
+- **Privacy:** logs keep only the last six characters of the VIN.
 - **History:** every version of every tune, car by car.
 - **Cables:** OBDX Pro VX over USB, Tactrix OpenPort 2.0 and other 32-bit J2534 cables, and a simulator.

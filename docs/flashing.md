@@ -7,6 +7,8 @@ Everything that reads or writes the ECU is on the **Flash** page. It has four st
 > [what's been proven](supported-cars.md#whats-been-proven). For a first write on any kind of car, use a bench ECU or have
 > another way to recover it.
 
+In a real car, the page also shows a note in amber when RayTuned hasn't written to that kind of ECU in a real car yet.
+
 Practice first: choose **Simulator** in the cable list and go through all four steps. No car is changed.
 
 ![Ready to write, on the simulator](screenshots/flash-ready.png)
@@ -90,7 +92,7 @@ What RayTuned does in that time:
 4. Asks the ECU to check the result. It says **Finished** only when the ECU's own checksum is right.
 
 Every write is recorded in [History](history.md), and the steps are saved in `flash-log.txt` in the
-[data folder](files-and-privacy.md).
+[data folder](files-and-privacy.md). If one fails, **Report a problem…** puts them in a [report](testing.md#tell-us-how-it-went).
 
 After the first start, let the engine idle and warm up. Then record a log and look for knock and fuel before you go to full
 throttle.

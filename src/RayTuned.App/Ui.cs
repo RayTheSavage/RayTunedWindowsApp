@@ -53,15 +53,35 @@ public static class Ui
     public static bool Ask(Window owner, string title, string text, string yes, bool danger = false, string no = "Cancel") =>
         new AskWindow(title, text, yes, no, danger) { Owner = owner }.ShowDialog() == true;
 
-    public static void Tell(Window owner, string title, string text) => new AskWindow(title, text, "OK", null, false) { Owner = owner }.ShowDialog();
+    public static void Tell(Window owner, string title, string text)
+    {
+        Note(title, text);
+        new AskWindow(title, text, "OK", null, false) { Owner = owner }.ShowDialog();
+    }
+
+    /// <summary>Says that something went wrong with the car or the cable, and offers to report it.</summary>
+    public static void TellProblem(MainWindow owner, string title, string text)
+    {
+        Note(title, text);
+        var w = new AskWindow(title, text, "OK", null, false, "Report a problem…") { Owner = owner };
+        w.ShowDialog();
+        if (w.Other) ReportWindow.Open(owner);
+    }
+
+    /// <summary>Messages go in the app log, so a report can say what was on the screen.</summary>
+    private static void Note(string title, string text) => RayTuned.Core.Journal.Add($"Message: {title}. {text.Split("\n\n")[0]}");
 }
 
 /// <summary>A plain question or message in the app's own style.</summary>
 public sealed class AskWindow : RtDialog
 {
-    public AskWindow(string title, string text, string yes, string? no, bool danger) : base(title, 480)
+    /// <summary>The extra button was chosen.</summary>
+    public bool Other { get; private set; }
+
+    public AskWindow(string title, string text, string yes, string? no, bool danger, string? other = null) : base(title, 480)
     {
         Para(text, false);
+        if (other != null) AddButton(other, () => { Other = true; DialogResult = false; });
         if (no != null) { var c = AddButton(no, () => DialogResult = false); c.IsCancel = true; }
         var ok = AddButton(yes, () => DialogResult = true, primary: !danger);
         if (danger) ok.Style = Ui.S("Danger");

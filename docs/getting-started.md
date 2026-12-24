@@ -13,13 +13,15 @@ Check that your car is on the [supported cars](supported-cars.md) list first.
 
 ## 1. Get RayTuned
 
-Download the latest version from [Releases](https://github.com/RayTheSavage/RayTunedWindowsApp/releases). If there's no
-download there yet, [build it from source](building.md); it's one command.
+1. Download the zip from [Releases](https://github.com/RayTheSavage/RayTunedWindowsApp/releases). It's under **Assets**.
+2. Unzip all of it into a folder of your own, such as **Documents**. Keep `RayTuned.portable` next to `RayTuned.exe`.
+3. Run `RayTuned.exe`. There's no installer.
 
-There's no installer. Put `RayTuned.exe` in any folder and run it.
+This copy is **portable**: it keeps everything (definitions, logs, backups, history) in a `RayTuned` folder beside the program, so
+it can also run from a thumb drive. To keep those in your Windows profile instead, delete `RayTuned.portable` before you run it for
+the first time.
 
-**Portable copy:** the portable zip keeps everything (definitions, logs, backups, history) in a `RayTuned` folder beside the
-program, so you can run it from a thumb drive. Unzip all of it, and keep `RayTuned.portable` next to `RayTuned.exe`.
+You can also [build it from source](building.md) with one command.
 
 > RayTuned isn't code-signed, so Windows SmartScreen may show a warning the first time. Only run a copy that came from
 > this repository, or one you built yourself.

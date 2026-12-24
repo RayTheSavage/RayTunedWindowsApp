@@ -1,0 +1,26 @@
+RayTuned {version} (beta)
+Tuning software for Subarus. Free and open source.
+
+START
+1. Unzip the whole folder. Keep RayTuned.portable next to RayTuned.exe.
+2. Run RayTuned.exe. It isn't code-signed, so Windows may show a warning. Only run a copy you got from
+   the page below, or from someone you trust.
+3. Select the gear at the top right, then Download definitions.
+4. Choose Simulator in the cable list and select Connect, to try everything without a car.
+
+BEFORE YOU CONNECT TO A CAR
+Read the tester guide. It says what to try, in which order:
+https://github.com/RayTheSavage/RayTunedWindowsApp/blob/main/docs/testing.md
+
+Connecting, logging, reading and the test write don't change the program in the ECU. A real write does, and
+RayTuned hasn't written to a real car yet. Please don't write to yours without asking first.
+
+IF SOMETHING GOES WRONG
+Open Help, Report a problem. It shows you the whole report before you share it.
+Never share a ROM or a full VIN.
+
+IF A WRITE STOPS HALFWAY
+Leave the ignition on and the charger connected, and follow "Recover a stuck ECU":
+https://github.com/RayTheSavage/RayTunedWindowsApp/blob/main/docs/flashing.md#recover-a-stuck-ecu
+
+You use RayTuned at your own risk. It comes with no warranty. The license is in LICENSE.

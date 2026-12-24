@@ -59,7 +59,7 @@ public sealed class CodesView : DockPanel, IWorkspace
             using (await _main.Log.PauseAsync("reading codes")) _scan = await TroubleCodes.ScanAsync(session.Ecu);
             Render();
         }
-        catch (Exception ex) { _scan = null; _out.Children.Clear(); Say("Couldn't read the codes. " + ex.Message, "Bad"); }
+        catch (Exception ex) { _scan = null; _out.Children.Clear(); Say("Couldn't read the codes. " + ex.Message, "Bad"); Journal.Add("Couldn't read the codes: " + ex.Message); }
         finally { _busy = false; Update(); }
     }
 
@@ -83,7 +83,7 @@ public sealed class CodesView : DockPanel, IWorkspace
                 else Say("Cleared. No codes now.", "Ok");
             }
         }
-        catch (Exception ex) { Say("Couldn't clear the codes. " + ex.Message, "Bad"); }
+        catch (Exception ex) { Say("Couldn't clear the codes. " + ex.Message, "Bad"); Journal.Add("Couldn't clear the codes: " + ex.Message); }
         finally { _busy = false; Update(); }
     }
 

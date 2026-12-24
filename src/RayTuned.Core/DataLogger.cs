@@ -9,7 +9,7 @@ namespace RayTuned.Core;
 ///   raytuned_&lt;stamp&gt;.csv        "Time (msec),Engine Speed (rpm),Boost (psi),…" — one row per sample,
 ///                                  the same style as RomRaider logs, so Datazap, MegaLogViewer, Virtual
 ///                                  Dyno and Excel all open it.
-///   raytuned_&lt;stamp&gt;.meta.json  VIN, ROM ID, app version and what every column is and where it came
+///   raytuned_&lt;stamp&gt;.meta.json  the end of the VIN, ROM ID, app version and what every column is and where it came
 ///                                  from. The log viewer uses this to match a log to the right ROM.
 /// </summary>
 public sealed class DataLogger
@@ -164,7 +164,7 @@ public sealed class LogWriter : IDisposable
         json.Append("  \"vehicle\": {\n");
         json.Append($"    \"model\": {Q(_info?.Vehicle.Name)},\n");
         json.Append($"    \"platform\": {Q(_info?.Vehicle.Platform.ToString())},\n");
-        json.Append($"    \"vin\": {Q(_info?.Vin)},\n");
+        json.Append($"    \"vinEnd\": {Q(LogMeta.EndOf(_info?.Vin))},\n");   // enough to tell two cars apart; the whole number is never kept
         json.Append($"    \"romId\": {Q(_info?.RomId)},\n");
         json.Append($"    \"calId\": {Q(_info?.CalId)}\n");
         json.Append("  },\n");

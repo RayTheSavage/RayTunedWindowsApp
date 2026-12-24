@@ -55,5 +55,5 @@ version hasn't been confirmed on a car that way yet.
 The simulated ECUs copy how the real ones answer, including refusals, dropped messages and interrupted writes. That finds a lot
 of mistakes, but it isn't the same as a car.
 
-If you try RayTuned on a car, please [tell us how it went](https://github.com/RayTheSavage/RayTunedWindowsApp/issues): the
-model, the year, the calibration ID, the cable, and what worked. Leave out your VIN.
+If you'd like to try RayTuned on your car, [Testing RayTuned](testing.md) goes through it step by step, and says how to tell us
+how it went.

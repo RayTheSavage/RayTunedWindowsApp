@@ -58,6 +58,12 @@ public sealed class Settings
     public DateTime DefinitionsChecked { get; set; }
     public bool DefinitionsBehind { get; set; }
 
+    /// <summary>Ask GitHub once a day whether there's a newer RayTuned.</summary>
+    public bool CheckUpdates { get; set; } = true;
+    public DateTime UpdatesChecked { get; set; }
+    /// <summary>The newer version the last check found.</summary>
+    public string? UpdateFound { get; set; }
+
     /// <summary>Which live alarms are on and where they go off.</summary>
     public RayTuned.Core.AlarmSettings Alarms { get; set; } = new();
 

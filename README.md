@@ -8,7 +8,7 @@
 
 Edit the ROM, log the car, see the log on your tables, and write the tune back, all in one program.
 
-[Getting started](docs/getting-started.md) · [OBDX Pro VX guide](docs/obdx-pro-vx.md) · [Supported cars](docs/supported-cars.md) · [Documentation](docs/README.md)
+[Getting started](docs/getting-started.md) · [OBDX Pro VX guide](docs/obdx-pro-vx.md) · [Supported cars](docs/supported-cars.md) · [Help test it](docs/testing.md) · [Documentation](docs/README.md)
 
 </div>
 
@@ -118,8 +118,8 @@ The years are a guide. What counts is the calibration ID, and editing needs a de
 
 ## Get started
 
-1. Get `RayTuned.exe` from [Releases](https://github.com/RayTheSavage/RayTunedWindowsApp/releases), or
-   [build it](docs/building.md) with one command if there's no release yet. There's nothing to install.
+1. Download the zip from [Releases](https://github.com/RayTheSavage/RayTunedWindowsApp/releases), unzip it, and run `RayTuned.exe`.
+   There's nothing to install. You can also [build it yourself](docs/building.md) with one command.
 2. Select the gear, then **Download definitions**.
 3. Choose **Simulator** in the cable list and select **Connect** to look around.
 

@@ -58,6 +58,7 @@ try {
         New-Item -ItemType Directory -Force $pack | Out-Null
         Copy-Item $new, (Join-Path $repo 'LICENSE'), (Join-Path $repo 'THIRD-PARTY-NOTICES.txt') $pack
         Set-Content (Join-Path $pack 'RayTuned.portable') '' -Encoding ascii
+        (Get-Content (Join-Path $PSScriptRoot 'Read me first.txt') -Raw).Replace('{version}', $version) | Set-Content (Join-Path $pack 'Read me first.txt') -Encoding ascii -NoNewline
         $file = Join-Path $Output "RayTuned-$version-portable.zip"
         Compress-Archive $pack $file -Force
         Write-Host "Made $file"

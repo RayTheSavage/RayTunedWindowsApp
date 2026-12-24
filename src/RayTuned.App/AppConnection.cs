@@ -24,6 +24,11 @@ public sealed class AppConnection
     public string? Mode { get; private set; }
     public double? Volts { get; private set; }
     public string? Error { get; private set; }
+    /// <summary>The car that was connected last, kept after it's gone so a problem report can name it.</summary>
+    public EcuInfo? LastInfo { get; private set; }
+    public string? LastMode { get; private set; }
+    /// <summary>The last cable used was the simulator.</summary>
+    public bool LastSimulated => Adapter?.Simulated == true;
 
     /// <summary>Connected to the practice simulator, not a car.</summary>
     public bool Simulated => Adapter?.Simulated == true && State != ConnState.Disconnected;
@@ -75,8 +80,10 @@ public sealed class AppConnection
     {
         await DisconnectAsync();
         State = ConnState.Connecting;
+        if (LastSimulated != choice.Simulated) { LastInfo = null; LastMode = null; }   // the simulator's car says nothing about a real one
         Adapter = choice;
         Error = null;
+        Journal.Add($"Connecting through {choice.Name}");
         Changed?.Invoke();
         try
         {
@@ -95,12 +102,16 @@ public sealed class AppConnection
             Info = info;
             Volts = volts;
             Mode = transport.DisplayName;
+            LastInfo = info;
+            LastMode = Mode;
             State = ConnState.Connected;
+            Journal.Add($"Connected to {(choice.Simulated ? "the simulator, " : "")}{info.Vehicle.Name}, {info.CalId ?? info.RomId ?? "no calibration reported"}, through {Mode}{(volts is double v ? $", {v:0.0} V" : "")}");
         }
         catch (Exception ex)
         {
             await DisconnectAsync();
             Error = ex.Message;
+            Journal.Add($"Couldn't connect: {ex.GetType().Name}: {ex.Message}");
             throw;
         }
         finally
@@ -120,8 +131,10 @@ public sealed class AppConnection
         var transport = choice.Create();
         transport.TrafficListener = _captureTraffic ? OnTraffic : null;
         var session = new EcuSession(new CanLink(transport, wired: choice.Wired));
+        Adapter = choice;
+        Journal.Add($"Opening {choice.Name} to recover an ECU");
         try { await session.OpenForRecoveryAsync(); }
-        catch { try { await session.CloseAsync(); } catch { } throw; }
+        catch (Exception ex) { Journal.Add($"Couldn't open it: {ex.GetType().Name}: {ex.Message}"); try { await session.CloseAsync(); } catch { } throw; }
         return session;
     }
 
@@ -137,7 +150,7 @@ public sealed class AppConnection
         Mode = null;
         _transport = null;
         State = ConnState.Disconnected;
-        if (s != null) { try { await s.CloseAsync(); } catch { /* ignore */ } }
+        if (s != null) { Journal.Add("Disconnected"); try { await s.CloseAsync(); } catch { /* ignore */ } }
         Changed?.Invoke();
     }
 }

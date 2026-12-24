@@ -4,7 +4,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        **Please don't post a ROM or a VIN.** A log's `.meta.json` file has the VIN in it, so attach only the `.csv`.
+        **Please don't post a ROM or a VIN.** From a log, attach only the `.csv`.
+        In RayTuned, **Help**, **Report a problem…** puts together everything this form asks for. Paste it into the last box.
         If the car won't start after a write, leave the ignition on and see [Recover a stuck ECU](https://github.com/RayTheSavage/RayTunedWindowsApp/blob/main/docs/flashing.md#recover-a-stuck-ecu) first.
   - type: input
     id: version
@@ -34,5 +35,5 @@ body:
   - type: textarea
     id: log
     attributes:
-      label: Anything else
-      description: For a write, the matching part of flash-log.txt
+      label: The report
+      description: Paste what RayTuned copied. Read it through first, because anyone can see it here

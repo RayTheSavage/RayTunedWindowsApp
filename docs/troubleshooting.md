@@ -1,6 +1,7 @@
 # Troubleshooting
 
-Find the message you see. If it isn't here, [open an issue](https://github.com/RayTheSavage/RayTunedWindowsApp/issues).
+Find the message you see. If it isn't here, open **Help**, **Report a problem…** in RayTuned. It puts together what's needed, and
+[Testing RayTuned](testing.md#tell-us-how-it-went) says what to do with it.
 
 ## Connecting
 
@@ -55,7 +56,8 @@ Unless a message says that the ECU was erased, nothing in the car has changed.
 | **The ECU was erased and the write didn't finish** | **Leave the ignition on and the charger connected**, and write again now. If the connection is gone, see [Recover a stuck ECU](flashing.md#recover-a-stuck-ecu) |
 | **ROM checksum error** (after a write) | Keep the ignition on and select **Write the backup back…** |
 
-`flash-log.txt` in the [data folder](files-and-privacy.md) has the steps of every write. It helps a lot in an issue.
+`flash-log.txt` in the [data folder](files-and-privacy.md) has the steps of every read and write. **Report a problem…** puts the
+latest ones in the report.
 
 ## The program
 

@@ -4,7 +4,8 @@ Thanks for helping. Reports from real cars are worth the most right now.
 
 ## Report a problem or a result
 
-[Open an issue](https://github.com/RayTheSavage/RayTunedWindowsApp/issues/new/choose). Please include:
+[Testing RayTuned](docs/testing.md) says what to try on a car. For a problem, use **Help**, **Report a problem…** in RayTuned, or
+[open an issue](https://github.com/RayTheSavage/RayTunedWindowsApp/issues/new/choose) and include:
 
 - the car: model, year, engine and market
 - the **calibration ID**, such as `LF9G002T`
@@ -12,8 +13,8 @@ Thanks for helping. Reports from real cars are worth the most right now.
 - what you did, what you expected, and what happened, with the exact message
 - for a write, the matching part of `flash-log.txt`
 
-**Never post a ROM or a VIN.** ROMs are copyrighted, and a VIN identifies somebody's car. A log's `.meta.json` file has the VIN
-in it, so attach only the `.csv`.
+**Never post a ROM or a VIN.** ROMs are copyrighted, and a VIN identifies somebody's car. From a log, attach
+only the `.csv`: the `.meta.json` file beside it has some or all of the VIN.
 
 ## Definitions
 

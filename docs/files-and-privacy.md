@@ -15,7 +15,9 @@ RayTuned keeps its files in `%AppData%\RayTuned`. A portable copy keeps them in 
 | `history` | Every version in the [history](history.md), with its ROM |
 | `ai-chat` | The folder the [AI helper's](ai-helper.md) chat runs in, and a short list of what it did last time. Your chats aren't saved |
 | `settings.json` | Your settings, alarm limits, channel sets and math channels |
-| `flash-log.txt` | The steps of every write |
+| `flash-log.txt` | The steps of every read and write |
+| `app-log.txt` | What RayTuned did lately, such as connecting, and the messages it showed. It has no VINs |
+| `error.txt` | Details of a crash, if there ever was one |
 
 Your tunes are saved wherever you choose. **Back up the `backups` folder somewhere else as well.**
 
@@ -23,12 +25,16 @@ To make a copy portable, put an empty file named `RayTuned.portable` beside `Ray
 
 ## What goes online
 
-RayTuned has no account, no license check and no usage tracking. It goes online by itself for one thing: Jengacat's definition files on
-GitHub.
+RayTuned has no account, no license check and no usage tracking. It goes online by itself for two things, both on GitHub:
 
-- When you select **Update definitions**, it downloads them.
-- Once a day, it asks GitHub which versions there are. You can turn that off under **Options**. Nothing about you or the car is
-  sent; GitHub sees an ordinary web request, as with any page.
+- Once a day, it asks which versions of Jengacat's definition files there are. When you select **Update definitions**, it downloads
+  them.
+- Once a day, it asks whether there's a newer RayTuned. It never downloads or installs one by itself.
+
+You can turn off either one under **Options**. Nothing about you or the car is sent; GitHub sees an ordinary web request, as with
+any page.
+
+**Help**, **Report a problem…** puts a report together on your PC and shows you all of it. RayTuned doesn't send it.
 
 The links under **Options** open in your web browser.
 
@@ -37,8 +43,9 @@ that runs it. For the chat, that's Google. It's off until you turn it on. RayTun
 
 ## Sharing a log
 
-Each log is a `.csv` file with a `.meta.json` file beside it. **The `.meta.json` file has the car's VIN in it.** Send only the
-`.csv`. Your markers are in the `.meta.json` too, so they don't go along.
+Each log is a `.csv` file with a `.meta.json` file beside it. Send only the `.csv`. The `.meta.json` file has your
+markers and the last six characters of the car's VIN. **In logs from RayTunes for Android, and in older logs from RayTuned, it
+has the whole VIN.**
 
 ## Sharing a ROM
 

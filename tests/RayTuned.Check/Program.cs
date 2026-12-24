@@ -2151,7 +2151,7 @@ if (Part("brz") || Part("brz2"))
 // ---- The other Subarus: made-up ROMs and strict pretend ECUs (NewCars.cs) ----
 if (Part("cars")) { NewCars.Families(Check); Parallel.Invoke(() => NewCars.Hitachi(Check), () => NewCars.Sh7058(Check), () => NewCars.Denso(Check, "EA1M210A")); }
 if (Part("defs")) NewCars.Definitions(Check);
-if (Part("features")) { Features.Alarms(Check); Features.Markers(Check); Features.Import(Check); Features.Math_(Check); Features.Compare(Check); HistoryChecks.Store(Check); HistoryChecks.Newer(Check); }
+if (Part("features")) { Features.Alarms(Check); Features.Markers(Check); Features.Import(Check); Features.Math_(Check); Features.Compare(Check); HistoryChecks.Store(Check); HistoryChecks.Newer(Check); BetaChecks.Log(Check); BetaChecks.Report(Check); BetaChecks.Proof(Check); BetaChecks.Updates(Check); BetaChecks.VinInLogs(Check); }
 if (Part("ai")) { AiChecks.Verdicts(Check); AiChecks.Limits(Check); AiChecks.Helper(Check); }
 if (Part("cars15")) NewCars.Denso(Check, "EH3J280k");
 if (Part("cars40")) Parallel.Invoke(() => NewCars.Denso(Check, "XE1L710e"), () => NewCars.Denso(Check, "XF2L710e00G"));
