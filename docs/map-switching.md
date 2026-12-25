@@ -1,15 +1,16 @@
 # Map switching and launch control
 
-RayTuned can put four maps in one ROM, so you can change between them from the driver's seat. The same feature adds launch control
-that builds boost, flat-foot shift, and a [rolling launch](rolling-launch.md) if you want it.
+RayTuned can put four maps in one ROM, or two on the 2015–2018 WRX, so you can change between them from the driver's seat. The same
+feature adds launch control that builds boost, flat-foot shift, and a [rolling launch](rolling-launch.md) if you want it.
 
 > **It has run on one 2020 WRX so far, for one drive** on December 25, 2026. The map changed from the driver's seat, and the log shows the
-> car using map 2's boost and wastegate tables. Flat-foot shift, a different launch rpm for each map, and **Start on the last map used**
-> have only run in an emulator. Unlike a change to a table, map switching adds code. If that code has a fault, the engine may stall or not
+> car using map 2's boost and wastegate tables. That car has calibration `LF9G002T`. On the others, and for flat-foot shift, a different
+> launch rpm for each map, and **Start on the last map used**, it has only run in an emulator. Unlike a change to a table, map switching adds code. If that code has a fault, the engine may stall or not
 > start. The code sleeps while the engine is off, so you should still be able to write another ROM, but nobody has tried that.
 > [What could go wrong](launch-control.md#if-something-goes-wrong). Have your backup ready, and another way to recover the ECU if you can.
 
-It works on **one calibration so far: `LF9G002T`**, the 2020 WRX with a manual gearbox. See [other cars](#other-cars).
+It works on the 2015–2021 WRX with a manual gearbox. [Which calibrations](launch-control.md#which-cars). The 2019–2021 cars get four maps.
+The 2015–2018 ECU has a smaller ROM with room for **two**, so where this page says maps 2 to 4, those have only map 2.
 
 If you don't need the maps, [launch control](launch-control.md) and [rolling launch](rolling-launch.md) are on their own too, and add far less
 to the ROM. [What each one does](launch-control.md#which-one). [Boost by gear](boost-by-gear.md) goes with map switching,
@@ -19,7 +20,7 @@ and is the same for every map.
 
 1. Open your tune, or the factory ROM.
 2. On the left, under **ROM details**, **ROM features**, select **Set up…** beside **Map switching**.
-3. Set the **launch rpm**. All four maps start with it, and you can change each one later.
+3. Set the **launch rpm**. Every map starts with it, and you can change each one later.
 4. For a rolling launch, tick it.
 5. To start the engine on the map you used last, tick **Start on the last map used**. [What to know first](#which-map-it-starts-on).
 6. Select **Turn on**. You can change both ticks later, under **Manage…**.
@@ -33,10 +34,10 @@ out again. If launch control or rolling launch was on by itself, this takes its 
 
 ![The launch settings, with map switching on](screenshots/map-switching-on.png)
 
-Four folders appear at the top of the table list:
+New folders appear at the top of the table list:
 
 - **Map Switching** has the launch and flat-foot settings, one row for each map, and a few that all the maps share.
-- **Map 2**, **Map 3** and **Map 4** have their own copies of the tables. Edit them like any other table.
+- **Map 2**, and on the 2019–2021 WRX **Map 3** and **Map 4**, have their own copies of the tables. Edit them like any other table.
 
 Each map has its own | All maps share
 ---|---
@@ -98,7 +99,7 @@ Flat-Foot Shift RPM | 4,500 rpm | The engine speed held during a shift. Above th
 Flat-Foot Lowest Speed | 20 km/h | Flat-foot shift works from here up
 Rolling Launch Boost Target | 150 kPa (7.1 psi) | The same as the launch one, for a rolling launch
 Rolling Launch Time Limit | 0, or 5 s if you ticked it | The longest hold, for all maps. **0 turns rolling launch off**
-Number of Maps | 4 | How many the Cancel button goes through, for all maps
+Number of Maps | 4, or 2 on the 2015–2018 WRX | How many the Cancel button goes through, for all maps
 Start on the Last Map | 0, or 1 if you ticked it | 1 starts the engine on the map used last. 0 always starts on map 1
 Map Change Hold Time | 1 s | How long to hold Cancel, for all maps
 Launch Timing Pull Time Limit | 8 s | The longest pull. It then needs as long again to cool down
@@ -113,7 +114,7 @@ lot of heat, which is hard on the turbo and the catalytic converter. The overboo
 
 - [The checks](tuning.md#whats-checked-before-a-save) look at every map, and at the launch and rolling launch boost targets.
 - The [Flash](flashing.md) page asks you to confirm that you can recover the ECU.
-- Start with all four maps the same. Then make one small difference, and check that it does what you expect. Leave boost building for last.
+- Start with all the maps the same. Then make one small difference, and check that it does what you expect. Leave boost building for last.
 
 A log doesn't say which map the car was on. Before you use auto-tune on a timing table, make sure the whole log was driven on that map.
 The [AI helper](ai-helper.md) can read maps 2 to 4 and the launch settings, but can't change them.
@@ -123,10 +124,7 @@ The [AI helper](ai-helper.md) can read maps 2 to 4 and the launch settings, but 
 Select **Manage…**, then **Turn off…**. Maps 2 to 4 and the launch settings are removed. Map 1 stays as it is, and the program is the
 factory one again, byte for byte.
 
-## Other cars
-
-The code is made for one calibration at a time, because the program is laid out differently in each. RayTuned offers it only where
-that has been worked out and tested, and refuses a ROM whose program another tool has changed.
+## If it says the space is in use
 
 An old tune can say that something is already stored in the space it needs. If it came from an earlier version of RayTuned, save it,
 open it again, and turn it on then.

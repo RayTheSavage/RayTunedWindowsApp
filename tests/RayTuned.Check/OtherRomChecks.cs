@@ -1,0 +1,126 @@
+using System.Security.Cryptography;
+using RayTuned.Core;
+
+/// <summary>Launch control, rolling launch and map switching on every other WRX ROM they were worked out for.</summary>
+static class OtherRomChecks
+{
+    /// <summary>
+    /// The factory ROMs with launch control, with rolling launch, and with map switching, its rolling launch and starting on the last map. The launch is
+    /// at 4,000 rpm and flat-foot shift at 4,500. They're the ROMs the emulator tested, or, where two calibrations have the same program, the other
+    /// one with the same code in it. RayTuned has to make exactly these, or that testing doesn't count. They're counted from 0x6000 up, where the boot area ends.
+    /// </summary>
+    private static readonly Dictionary<string, string[]> Tested = new()
+    {
+        ["LF75200S"] = new[] { "52ed76090fcac62bbc64089ac7eb0e2aa8856977e969b0b23af7e0127df2fbc5", "dc8317b22caaa767b72edd0789f33ac1d45c31f0346dbdaca54a2f6c6e2bc7f1", "3fc868f431bbead11d826c8a72fd23ed4f093f3db28191c8cb2164e0a17dadc9" },
+        ["LF75300S"] = new[] { "d793b3b6589adf1f183354cb9ec5f72ca5575ce2ed4f2efcf1f8e5633917aaaa", "452b90af948612d5f0013e86a47ec7d4b0bda4c18ef02a19e86ebd80eea26344", "1ced2b1611162d6ecdf90746b2b1519dea942b5a543b942d6b0f99ac5d37cbed" },
+        ["LF75300H"] = new[] { "fc5093e004aee8734b556010f87c8bb91bf917394465e158719bce64645c7117", "75302865705b5c24980ceb3346e5565c3ec62bcaed38c144529be21a1838a0c4", "c4e4eb342b917da23498fa310d4cceac24da909ddfe4897a9e393d21722a0dc8" },
+        ["LF75404S"] = new[] { "aacc39f6b1f6fad9504c2d9086b339fa71c35d08d057e296c6b8dbfcefedf56c", "e54cc18283c718417aeabda025e5be083ac09a4335b1badea4a5ba6c6cf7d609", "093a73d0fa06c6ccdabb1e5be5e7bda049c4e291bf8eab03d8a7999d22369f1c" },
+        ["LF75404H"] = new[] { "ff7859c657fb6cc33cc1286ad04315b4648bc10d0aafd666cb8bf4dddbf30eac", "ec6e0f043359ae69e1e3844706a8fe17328b892c54d9bfd1ddd51610f691d0c8", "abf87bf39114263875343dea8db631a4981c84b863116860c31a46afdf9cea7a" },
+        ["LF79002P"] = new[] { "b5c2fe204ed82464035a0af6432e83a8468c388e71d2ff7126963aff41b32cfb", "12572338373a0aaedebe172f05da27dceacdd4b5b7c60ad2379e46d679f9e7d9", "6b7bd0cffba72c32a1b055b70d41d11a51dcc206d2602061f1ddb775263ff964" },
+        ["LF79100P"] = new[] { "89667a294dd126c339e6109ad94af4c1a3fdccc68aecea8e27509687d1bd74d9", "fb0e19aaebd62d702cac46f7fd2d7ba369ae57485ac54be946cc756b5930ddab", "58f5b3ac814072dfd948387f07883661e6b5a57a2243bf5c075c21137d4b8c4d" },
+        ["LF79103P"] = new[] { "dd42be4e1918fbc0b5853afadb60895aaa9f4c9c1a5e23c387231b9933969d04", "e895f8ded521c11d48a89910c8103a68d62d36acf4b552f11fecfc9f9961e0e0", "c3879d22beb50233f4873400d0d6fdd033804f2d5f7e7d39ba1c6dc34b917315" },
+        ["LF9C001P"] = new[] { "c1eead8ef0bece7f97891504d7d7337bc347f27e023e8ff76dc15b74d2f07c04", "0291732cb1c40e24f994eef3a3b22a9941bc7ebc5a015a774f7fadd3f41db86d", "d1a977eebb48ec3041c1d71e53f3d97f8625c2e8f13ad03c223028eb3478566e" },
+        ["LF9C100P"] = new[] { "7d8be0efab64d87931d1066145b737d168da85e02e6967d07a65efd4f42a1dfc", "abae4e6b6393675d046d246388d2c6c4a4d45b3f304dd1b16c2a93fd3a5efb8d", "2a7bf2a1fe1c006e8c7a37a36f84edbb23ede1c08e8dc97f0e5ed254a562115d" },
+        ["LF9C102P"] = new[] { "867a47fb54dc6bb2c2800ff93c085d01cf9f81eb6bae5fe1a5c2dc00c1006c0c", "afdff9ca8369a5ee60b2ab801e888439f3fa5a2e1745b89ec739ae3812481500", "1a82a168aa1ec6d494002d8780e1be949c92303df9f5f62f868424889258e69d" },
+        ["LF9D012h"] = new[] { "e30293c182162af2f3f6e275a91f3f8e13845f46928d416e492fa8cae8a08544", "311cc006da2229b80cd5b1a9387af830d30bf3e8f77853034364f66cfef673b3", "a06b9bcf15bf3413aea5f098665f1b679672ffecbcfc8a3ae0d11291ad1a9326" },
+        ["LF9G002T"] = new[] { "e6ad24947c0969d305919ca2b960637016574fcb3bdd6220da6b0aec87875885", "fc699aec9414ef449f98636b44aac38ef52a40dfbb0ca30ddeeacb7bc8d454f6", "19bd82bc91bfd01930e023524389c6d1da9f53910e29d1da302ae6ef02a4f991" },
+        ["LF9G003T"] = new[] { "65fe0cce159bf0b06b734807689aa76f82643309e898971705b19aaa06572926", "df84b73bc8abaa180bec6045f3f38c0f6c6161ad7b0310282de76c66f63bb5c8", "9e62bde442123dac45a0bcc43b6a0481f43158b24179f45871464df3fdb36683" },
+        ["LF9K000E"] = new[] { "e0d19762836b4e5272c6c09b87441bfb9d8a25ed1dcc5b357fbbaabda2713767", "448e36aa9874934d27997e6fac6f4f0993a37e19e3dcd4c6747309f2a117dc0b", "dcdd26c4cbdf84c8e8b3e084064af765453fe41c8a8b709f02c5d9aeeea5e22e" },
+    };
+
+    private const int Boot = 0x6000;
+
+    public static void Run(Action<bool, string> check, DefinitionLibrary lib, IEnumerable<string> files)
+    {
+        var seen = new HashSet<string>(); int automatic = 0; var offered = new List<string>();
+        var all = files.Select(f => (File: f, Rom: File.ReadAllBytes(f))).ToList();
+        foreach (var (f, rom) in all)
+        {
+            if (lib.MatchesFor(rom).FirstOrDefault() is not { } match || match.RomId.InternalIdString is not { } id || !seen.Add(id)) continue;
+            // Some of the shared files have an empty boot area. Nothing of ours is in there, so another ROM's will do.
+            if (Tested.ContainsKey(id) && rom.AsSpan(0, Boot).IndexOfAnyExcept((byte)0xFF) < 0) all.First(a => a.Rom.Length == rom.Length && RomLayout.For(a.Rom)!.Checksum.IsValid(a.Rom)).Rom.AsSpan(0, Boot).CopyTo(rom);
+            var doc = new TuneDocument(f, (byte[])rom.Clone(), lib.Resolve(match), null);
+            if (!Tested.TryGetValue(id, out var tested))
+            {
+                automatic++;
+                if (doc.Launch != null || doc.Rolling != null || doc.MapSwitching != null) offered.Add(id);
+                continue;
+            }
+            One(check, id, rom, lib.Resolve(match), doc, tested);
+        }
+        if (seen.Count == 0) { Console.WriteLine("SKIP  features: no other WRX ROMs here"); return; }
+        check(Tested.Keys.All(seen.Contains), $"features: every ROM they were worked out for was checked ({string.Join(", ", Tested.Keys.Where(k => !seen.Contains(k)))})");
+        check(offered.Count == 0, $"features: the {automatic} other WRX ROMs here aren't offered them ({string.Join(", ", offered)})");
+        check(MapSwitching.All.SelectMany(m => m.CalIds).Order().SequenceEqual(Tested.Keys.Append("LF9D010h").Order()) && LaunchControl.All.Select(l => l.CalIds[0]).SequenceEqual(MapSwitching.All.Select(m => m.CalIds[0]))
+            && RollingLaunch.All.Select(l => l.CalIds[0]).SequenceEqual(MapSwitching.All.Select(m => m.CalIds[0])), "features: all three are there for the same calibrations");
+    }
+
+    private static void One(Action<bool, string> check, string id, byte[] rom, ResolvedDefinition def, TuneDocument doc, string[] tested)
+    {
+        static string Sha(byte[] b) => Convert.ToHexString(SHA256.HashData(b.AsSpan(Boot))).ToLowerInvariant();
+        bool Whole() { var t = doc.BuildTune(); return RomLayout.For(t)!.Checksum.IsValid(t) && RayTuneBlock.Find(t) == null && rom.AsSpan(0, Boot).SequenceEqual(t.AsSpan(0, Boot)); }
+        double[] V(string n) => doc.Values(doc.Table(n)!);
+        if (doc.Launch is not { } launch || doc.Rolling is not { } rolling || doc.MapSwitching is not { } maps) { check(false, $"{id}: it has all three"); return; }
+        bool car = id is "LF9G002T" or "LF9G003T";
+        check(new AddedCode[] { launch, rolling, maps }.All(c => doc.StateOf(c) == FeatureState.Off && doc.WhyNot(c) == null), $"{id}: launch control, rolling launch and map switching can be turned on ({doc.WhyNot(launch)}{doc.WhyNot(rolling)}{doc.WhyNot(maps)})");
+        check(launch.NotProven.Contains("never in a real ECU") && new AddedCode[] { rolling, maps }.All(c => c.NotProven.Contains("never in a real ECU") != car && c.NotProven.Contains("one 2020 WRX")), $"{id}: they say how far they've been tried");
+
+        // ---- each one, on its own
+        doc.SetLaunchControl(new(4000, 4500));
+        check(Sha(doc.Work) == tested[0] && doc.StateOf(launch) == FeatureState.On && Whole(), $"{id}: launch control is the ROM the emulator tested, with valid checksums and the same boot area");
+        doc.SetLaunchControl(null);
+        check(doc.Work.SequenceEqual(rom), $"{id}: turning it off gives back the factory ROM");
+        doc.SetRollingLaunch(new(4000, 4500));
+        check(Sha(doc.Work) == tested[1] && doc.StateOf(rolling) == FeatureState.On && Whole(), $"{id}: so is rolling launch");
+        doc.SetRollingLaunch(null);
+        check(doc.Work.SequenceEqual(rom), $"{id}: and it comes out again");
+        int plain = doc.Definition.Tables.Count;
+        doc.SetMapSwitching(true, null, true, true);
+        check(Sha(doc.Work) == tested[2] && doc.StateOf(maps) == FeatureState.On && Whole(), $"{id}: and map switching, with {maps.Maps} maps");
+
+        // ---- its tables
+        // Older definitions don't have LF9D012h's six knock cap torque tables. Then nobody can change them on any map, so the maps still match.
+        int each = id == "LF9D012h" && !def.Tables.Any(t => t.Address == 0x2BD24) ? 72 : rom.Length == 0x280000 ? 78 : id.StartsWith("LF75") || id == "LF79002P" ? 71 : 72;
+        var added = doc.Definition.Tables.Skip(plain).ToList(); var own = added.Where(t => t.Name.EndsWith(']')).ToList();
+        var bad = own.Where(t => doc.Table(t.Name) is not { } mine || doc.Table(t.Name[..t.Name.LastIndexOf(" [Map ", StringComparison.Ordinal)]) is not { } one || !doc.Values(one).SequenceEqual(doc.Values(mine))).Select(t => t.Name).ToList();
+        check(maps.Maps == (rom.Length == 0x280000 ? 4 : 2) && own.Count == each * (maps.Maps - 1) && added.Count == own.Count + 21 && bad.Count == 0, $"{id}: its {own.Count} other tables appear, and start the same as map 1 ({bad.FirstOrDefault()})");
+        check(new[] { "Target Boost", "Overboost Limit", "Requested Torque (Drive Mode 1, Default)" }.All(n => doc.Table(MapSwitching.NameIn(n, maps.Maps)) != null) && doc.Table(MapSwitching.NameIn("Target Boost", maps.Maps + 1)) == null, $"{id}: boost, torque and the boost cut are among them, and there's no map {maps.Maps + 1}");
+        check(V("Launch RPM").Length == maps.Maps && V("Number of Maps")[0] == maps.Maps && doc.Table("Number of Maps")!.Codec.Scaling.Max == maps.Maps, $"{id}: and one launch rpm for each map");
+        var spans = own.Select(t => doc.Table(t.Name)!.Codec).OrderBy(c => c.Address).ToList();
+        check(spans.Zip(spans.Skip(1)).All(p => p.First.Address + p.First.Size <= p.Second.Address), $"{id}: none of them overlap");
+        const string req = "Requested Torque (Drive Mode 1, Default)";
+        var two = doc.Table(MapSwitching.NameIn(req, 2))!; var before = (byte[])doc.Work.Clone(); var changed = doc.ChangedTables().ToList();
+        doc.SetValues(two, new[] { (3, doc.Values(two)[3] + 20) }, "test");
+        check(doc.ChangedTables().Except(changed).SequenceEqual(new[] { two.Name }) && Enumerable.Range(0, before.Length).Where(i => before[i] != doc.Work[i]).All(i => i >= two.Codec.Address && i < two.Codec.Address + two.Codec.Size) && doc.StateOf(maps) == FeatureState.On, $"{id}: a table in map 2 can be edited without touching map 1");
+        doc.CopyMap(2, 1);
+        check(V(req).SequenceEqual(doc.Values(two)) && !TuneChecks.Run(doc).Any(w => w.Contains("Monitor")), $"{id}: copying map 2 to map 1 takes the torque monitor's copy with it");
+        doc.Undo(); doc.Undo();
+        check(doc.Work.SequenceEqual(before), $"{id}: and undo takes both back");
+
+        // ---- saved, opened again, and from one to another
+        var again = new TuneDocument("again.bin", doc.BuildTune(), def, null);
+        check(again.MapsOn && again.StateOf(maps) == FeatureState.On && again.RollingWorks && again.StartsOnLastMap, $"{id}: a saved tune opens again with it on");
+        doc.SetMapSwitching(false);
+        check(doc.Work.SequenceEqual(rom), $"{id}: turning map switching off gives back the factory ROM");
+        doc.SetLaunchControl(new(3700, 4600));
+        doc.SetRollingLaunch(doc.Launch!.Read(doc.Work));
+        doc.SetMapSwitching(true, null, true);
+        check(doc.MapsOn && V("Launch RPM").All(v => Math.Abs(v - 3700) < 0.1) && V("Flat-Foot Shift RPM").All(v => Math.Abs(v - 4600) < 0.1), $"{id}: the launch settings go along from launch control to rolling launch to map switching");
+        if (doc.GearLimits is { } gears)
+        {
+            var was = (byte[])doc.Work.Clone();
+            doc.SetValues(gears, new[] { (1, 200.0) }, "test");
+            check(doc.StateOf(maps) == FeatureState.On && Enumerable.Range(1, maps.Maps).All(m => GearTorque.BoostWith(doc, 200, m) != null) && !was.SequenceEqual(doc.Work), $"{id}: boost by gear works with the maps");
+            doc.Undo();
+        }
+
+        // ---- files it won't touch
+        var other = (byte[])rom.Clone(); other[0x100000] ^= 1;
+        var full = (byte[])doc.Work.Clone();
+        doc.SetMapSwitching(false);
+        int at = Enumerable.Range(0, rom.Length).First(i => rom[i] == 0xFF && full[i] != 0xFF && i > 0x8000);
+        var used = (byte[])rom.Clone(); used[at] = 0;
+        check(maps.WhyNot(other) != null && launch.WhyNot(other) != null && rolling.WhyNot(other) != null && maps.WhyNot(used)?.Contains("already stored") == true, $"{id}: a ROM with another program, or with something in the space, is refused");
+        check(rom.Length != 0x280000 || AddedCode.For(rom[..0x200000]).Count == 0, $"{id}: a read that stopped at 2 MB isn't offered any of them");
+    }
+}

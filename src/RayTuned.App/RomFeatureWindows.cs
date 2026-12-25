@@ -131,7 +131,7 @@ public sealed class LaunchControlWindow : LaunchCodeWindow
         Para("Holds the engine at the rpm you pick while you wait to launch. It's for cars with a manual gearbox.", false);
         InTheCar(("Launch", "Stopped, clutch in, foot flat. Let the clutch out to go."),
             ("Flat-foot shift", "If you turn it on: while driving, keep your foot flat and push the clutch in to change gear."));
-        Warn("It has only run in an emulator, never in a real ECU. It adds very little code. " + AddedCode.IfItFails);
+        Warn($"{Code.Tried} It adds very little code. {Code.IfItFails}");
         Fill();
     }
 
@@ -151,7 +151,7 @@ public sealed class RollingLaunchWindow : LaunchCodeWindow
             ("It ends by itself", "When you brake, push the clutch in or lift off. It also ends after 5 seconds, and if your foot is still down then, full power comes back at once. To use it again, let go of Cancel first."),
             ("Launch", "Stopped, clutch in, foot flat. It holds the launch rpm and pulls timing to build boost."),
             ("Flat-foot shift", "If you turn it on: while driving, keep your foot flat and push the clutch in to change gear."));
-        Warn("It has run on one 2020 WRX so far, for one drive. Rolling launch cuts all four cylinders at once while the car is in gear, so it jerks. That's hard on the clutch, gearbox and axles. " + AddedCode.Fault + " Have your backup ready.");
+        Warn($"{Code.Tried} It cuts all four cylinders at once while the car is in gear, so it jerks. That's hard on the clutch, gearbox and axles. {Code.IfItFails}");
         Fill();
     }
 
@@ -168,13 +168,14 @@ public sealed class MapSwitchingWindow : RomFeatureWindow
 
     public MapSwitchingWindow(TuneDocument doc) : base(doc, "Map switching and launch control", 600)
     {
-        Para($"Puts {doc.MapSwitching!.Maps} maps in the ECU, so you can change between them from the driver's seat. It also adds launch control that builds boost, flat-foot shift, and rolling launch if you want it. It's for cars with a manual gearbox.", false);
-        InTheCar(("Change the map", "Stopped, with the engine running and your foot off the gas, hold the cruise Cancel button. The rev counter jumps to the new map's number: 1,000 rpm for map 1, 2,000 for map 2, and so on."),
+        var m = doc.MapSwitching!;
+        Para($"Puts {m.Maps} maps in the ECU, so you can change between them from the driver's seat. It also adds launch control that builds boost, flat-foot shift, and rolling launch if you want it. It's for cars with a manual gearbox.", false);
+        InTheCar(("Change the map", "Stopped, with the engine running and your foot off the gas, hold the cruise Cancel button. The rev counter jumps to the new map's number: 1,000 rpm for map 1, 2,000 for map 2" + (m.Maps > 2 ? ", and so on." : ".")),
             ("See the map", "Tap Cancel while stopped. The engine always starts on map 1, unless you tick the option below."),
             ("Launch", "Stopped, clutch in, foot flat. It holds the launch rpm and pulls timing to build boost."),
             ("Rolling launch", "If you turn it on: in gear between 25 and 110 mph, hold Cancel and floor it to build boost, then let go of Cancel. It ends by itself after 5 seconds, and full power comes back at once. It may jerk hard."),
             ("Flat-foot shift", "While driving, keep your foot flat and push the clutch in to change gear."));
-        Warn(MapSwitching.Tried + AddedCode.Fault + " Have your backup ready.");
+        Warn($"{m.Tried} {m.IfItFails}");
         Fill();
     }
 
@@ -184,7 +185,7 @@ public sealed class MapSwitchingWindow : RomFeatureWindow
         if (!Begin(m)) return;
         if (!Doc.MapsOn)
         {
-            Say($"It's off. Turning it on copies this tune's tables to maps 2 to {m.Maps}, so all {m.Maps} start the same. Ctrl+Z undoes it.");
+            Say($"It's off. Turning it on copies this tune's tables to {m.OtherMaps}, so {(m.Maps == 2 ? "both" : $"all {m.Maps}")} start the same. Ctrl+Z undoes it.");
             if (Doc.Added is LaunchCode now) Say($"It takes the place of the {now.Name.ToLowerInvariant()} that's on now, and keeps its settings.");
             TextBox? rpm = Doc.Launch == null ? null : RpmBox(State, Ui.Text("Launch rpm"), Doc.Added is LaunchCode had ? had.Read(Doc.Work).Rpm : 4000);
             if (rpm != null) Say("Every map starts with this launch rpm. You can change each one later.", "Muted");
@@ -196,7 +197,7 @@ public sealed class MapSwitchingWindow : RomFeatureWindow
             TurnOnButton(() => Doc.SetMapSwitching(true, rpm == null ? null : Rpm(rpm), rolling.IsChecked == true, last.IsChecked == true));
             return;
         }
-        Say($"It's on. The tables you already know are map 1. Maps 2 to {m.Maps} have their own folders in the table list, and the launch settings are under {MapSwitching.Category}.");
+        Say($"It's on. The tables you already know are map 1. {(m.Maps == 2 ? "Map 2 has its own folder" : $"Maps 2 to {m.Maps} have their own folders")} in the table list, and the launch settings are under {MapSwitching.Category}.");
         Say("Each map has its own boost, torque, timing and fuel tables. The rev limit, MAF scaling, injectors and cam timing are shared, and so is what the ECU has learned about knock. Don't use maps for different fuels without allowing for that.", "Muted");
         var roll = new CheckBox { Content = "Rolling launch", IsChecked = Doc.RollingWorks, IsEnabled = Doc.CanEdit, Margin = new Thickness(0, 3, 0, 3) };
         roll.Click += (_, _) => Try(() => Doc.SetMapRolling(roll.IsChecked == true));
@@ -215,7 +216,7 @@ public sealed class MapSwitchingWindow : RomFeatureWindow
         from.SelectionChanged += (_, _) => Check(); to.SelectionChanged += (_, _) => Check();
         copy.Click += (_, _) => Try(() => { Doc.CopyMap(from.SelectedIndex + 1, to.SelectedIndex + 1); done.Text = $"Map {to.SelectedIndex + 1} now matches map {from.SelectedIndex + 1}."; });
         State.Children.Add(row);
-        TurnOffButton("Turn off map switching?", $"Maps 2 to {m.Maps} and the launch settings are removed from this tune. Map 1 stays as it is.", () => Doc.SetMapSwitching(false), Fill);
+        TurnOffButton("Turn off map switching?", $"{(m.Maps == 2 ? "Map 2" : $"Maps 2 to {m.Maps}")} and the launch settings are removed from this tune. Map 1 stays as it is.", () => Doc.SetMapSwitching(false), Fill);
     }
 }
 

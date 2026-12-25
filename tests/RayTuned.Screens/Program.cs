@@ -137,6 +137,7 @@ public static class Program
         if (_part == "launch") { await Maps.Launch(main, doc, rom); return; }
         if (_part == "rolling") { await Maps.Rolling(main, doc, rom); return; }
         if (_part == "gears") { await Maps.Gears(main, doc, rom); return; }
+        if (_part == "old") { await Maps.Older(main, doc, rom); return; }
         if (_part == "chat") { await Chat.Run(main, doc, log); return; }
         if (_part == "beta") { await Beta.Run(main, rom); return; }
         _ign = doc.Definition.Tables.First(t => t.Name.StartsWith("Primary Ignition")).Name;

@@ -13,7 +13,7 @@ static class MapSwitchChecks
         static bool Same(double a, double b) => Math.Abs(a - b) < 0.06;
         var doc = Open(rom);
         var maps = doc.MapSwitching;
-        check(maps is { CalId: "LF9G002T", Maps: 4 } && doc.StateOf(maps) == FeatureState.Off, "maps: LF9G002T has it, and it starts off");
+        check(maps is { Maps: 4 } && maps.CalIds.Contains("LF9G002T") && doc.StateOf(maps) == FeatureState.Off, "maps: LF9G002T has it, and it starts off");
         if (maps == null) return;
         check(maps.WhyNot(rom) == null, $"maps: it can be turned on in the factory ROM ({maps.WhyNot(rom)})");
 
@@ -104,7 +104,7 @@ static class MapSwitchChecks
         doc.Undo(); doc.Undo();
 
         // ---- the checks before saving
-        check(TuneChecks.Run(doc).Contains(MapSwitching.Unproven), "maps: saving says how little it has run on a car");
+        check(TuneChecks.Run(doc).Contains(maps.NotProven) && maps.NotProven.StartsWith("Map switching and launch control are on. Map switching has run on one 2020 WRX so far, for one drive. If "), "maps: saving says how little it has run on a car");
         var target = doc.Table(MapSwitching.NameIn("Target Boost", 2));
         if (target != null && doc.Table(MapSwitching.NameIn("Overboost Limit", 2)) is { } cut)
         {
@@ -177,7 +177,7 @@ static class MapSwitchChecks
         check(maps.StateOf(hook) == FeatureState.Damaged && maps.StateOf(rom) == FeatureState.Off, "maps: so does one with part of it missing");
         var dam = Open(half);
         check(!dam.MapsOn && dam.StateOf(maps) == FeatureState.Damaged && TuneChecks.Run(dam).Contains(MapSwitching.Broken) && Throws(() => dam.SetMapSwitching(true)), "maps: and RayTuned says so and leaves it alone");
-        check(MapSwitching.For("LF9G001T") == null && MapSwitching.For("LF79002P") == null && MapSwitching.For(new byte[0x200000]) == null, "maps: other calibrations don't get it");
+        check(MapSwitching.For("LF9G001T") == null && MapSwitching.For("LF79110N") == null && MapSwitching.For(new byte[0x200000]) == null, "maps: a calibration it hasn't been worked out for doesn't get it");
         check(MapSwitching.For(rom[..0x200000]) == null, "maps: nor does a read that stops after 2 MB");
     }
 

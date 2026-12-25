@@ -203,6 +203,44 @@ internal static class Maps
         main.Close();
     }
 
+    /// <summary>A 2015–2018 ROM: two maps instead of four, and none of it has run on a car with this calibration.</summary>
+    public static async Task Older(MainWindow main, TuneDocument doc, string rom)
+    {
+        var tune = main.Tune;
+        const string untried = "In this ROM it has only run in an emulator, never in a real ECU.";
+        await InDialog<LaunchControlWindow>(() => Click(RowOf(tune, "Launch control")!), async w =>
+        {
+            Check(Says(w, "It has only run in an emulator, never in a real ECU."), "old: launch control says it's untried");
+            await Shot(w, "110-old-launch");
+        });
+        await InDialog<RollingLaunchWindow>(() => Click(RowOf(tune, "Rolling launch")!), async w =>
+        {
+            Check(Says(w, untried) && !Says(w, "so far"), "old: rolling launch says it hasn't run on a car like this");
+            await Shot(w, "111-old-rolling");
+        });
+        await InDialog(main, async w =>
+        {
+            Check(Says(w, "Puts 2 maps in the ECU") && Says(w, "to map 2, so both start the same") && Says(w, untried) && !Says(w, "so far") && !Says(w, "and so on"), "old: map switching offers two maps, and says it hasn't run on a car like this");
+            await Shot(w, "112-old-maps-off");
+            Click(ButtonNamed(w, "Turn on")!);
+        });
+        await Task.Delay(500);
+        Check(doc.MapsOn && ((TreeView)tune.FindName("Tree")).Items.Cast<TreeNode>().Take(3).Select(n => n.Name) is var top && top.Take(2).SequenceEqual(new[] { "Map Switching", "Map 2" }) && top.Last() != "Map 3", "old: it's on, with a folder for map 2 and no map 3");
+        Check(tune.Active is { TableName: MapSwitching.FirstTable, Table.Cells: 2 }, "old: the launch rpm has two rows");
+        foreach (var n in doc.Definition.Tables.Where(t => t.Category?.StartsWith("Map") == true).Select(t => t.Name))
+            if (new TableEditor(tune.Session!, n).Table == null) Check(false, $"old: {n} opens");
+        await Shot(main, "113-old-maps-on");
+        await InDialog(main, async w =>
+        {
+            Check(Says(w, "Map 2 has its own folder") && Find<ComboBox>(w).All(c => c.Items.Count == 2), "old: its dialog offers two maps to copy");
+            await Shot(w, "114-old-maps-dialog");
+        });
+        await ShotDialog(new SaveTuneWindow(doc, TuneChecks.Run(doc)), "115-old-save");
+        while (doc.CanUndo) doc.Undo();
+        doc.MarkSaved();
+        main.Close();
+    }
+
     private const string LastMap = "Start on the last map used";
     private static CheckBox Tick(DependencyObject w, string text) => Find<CheckBox>(w).Single(c => c.Content as string == text);
 

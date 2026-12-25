@@ -9,7 +9,7 @@ it, if you want it.
 > able to write another ROM, but nobody has tried that. [What could go wrong](#if-something-goes-wrong). Try it on a
 > bench ECU first, or have another way to recover the ECU.
 
-It works on **one calibration so far: `LF9G002T`**, the 2020 WRX with a manual gearbox.
+It works on the 2015–2021 WRX with a manual gearbox. [Which calibrations](#which-cars).
 
 ## Which one?
 
@@ -23,7 +23,7 @@ Holds a launch rpm | Yes | Yes | Yes, one for each map
 Flat-foot shift | Yes, off until you turn it on | Yes, off until you turn it on | Yes, one for each map
 Pulls timing to build boost | No | Yes | Yes
 Builds boost in gear | No | Yes | Yes, off until you turn it on
-Maps to change between | No | No | 4
+Maps to change between | No | No | 4, or 2 on the 2015–2018 WRX
 Places in the factory program it changes | 2 | 4 | 16
 What it runs as the ECU starts | Nothing | Nothing | Nothing
 Hands straight back to the factory code below | 1,500 rpm | 500 rpm | 500 rpm
@@ -93,7 +93,25 @@ The [AI helper](ai-helper.md) can read the settings, but can't change them.
 
 Select **Manage…**, then **Turn off…**. The program is the factory one again, byte for byte. The rest of your tune stays as it is.
 
-## Other cars
+## Which cars
 
-The code is made for one calibration at a time, because the program is laid out differently in each. RayTuned offers it only where
-that has been worked out and tested, and refuses a ROM whose program another tool has changed.
+Launch control, [rolling launch](rolling-launch.md) and [map switching](map-switching.md) are there for these calibrations, all US cars with a
+manual gearbox:
+
+Year | Calibrations | Maps
+---|---|---
+2015 | `LF75200S`, `LF75300S`, `LF75404S` | 2
+2016 | `LF75300H`, `LF75404H` | 2
+2017 | `LF79002P`, `LF79100P`, `LF79103P` | 2
+2018 | `LF9C001P`, `LF9C100P`, `LF9C102P` | 2
+2019 | `LF9D010h`, `LF9D012h` | 4
+2020 | `LF9G002T`, `LF9G003T` | 4
+2021 | `LF9K000E` | 4
+
+**Only `LF9G002T` has been tried in a car**, with rolling launch and map switching. On all the others they've only run in an emulator, on
+that calibration's own program. They all passed the same tests, but an emulator isn't a car. If you try one of these, have a way to
+recover the ECU, and [tell us how it went](testing.md).
+
+The code is made for each program separately, because each is laid out differently. RayTuned offers it only where that has been worked
+out and tested, and refuses a ROM whose program another tool has changed. For other calibrations it needs a factory ROM to work from, and we
+don't have one of those. Cars with a CVT aren't offered it.

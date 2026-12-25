@@ -537,7 +537,7 @@ public partial class TuneView : UserControl
         if (Doc.Launch == null && Doc.Rolling == null && Doc.MapSwitching == null && Doc.GearLimits == null && feats.Count == 0)
         {
             var none = Ui.Text("None available for this ROM", "Faint");
-            none.ToolTip = $"Map switching, launch control and rolling launch have to be worked out for each calibration. So far that's {string.Join(", ", MapSwitching.All.Select(m => m.CalId).Union(LaunchControl.All.Select(l => l.CalId)).Union(RollingLaunch.All.Select(l => l.CalId)))}.";
+            none.ToolTip = $"Map switching, launch control and rolling launch have to be worked out for each calibration. So far that's {string.Join(", ", MapSwitching.All.SelectMany(m => m.CalIds).Union(LaunchControl.All.SelectMany(l => l.CalIds)).Union(RollingLaunch.All.SelectMany(l => l.CalIds)).OrderBy(id => id, StringComparer.Ordinal))}.";
             RomDetails.Children.Add(none);
         }
         foreach (var x in feats) { var r = Ui.Row(x.Name, x.IsEnabled(Doc.Work) switch { true => "On", false => "Off", _ => "Unknown" }, "Text", 180); r.ToolTip = x.Description; RomDetails.Children.Add(r); }

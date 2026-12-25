@@ -4,20 +4,18 @@ using System.Text.Json;
 namespace RayTuned.Core;
 
 /// <summary>
-/// Map switching: four sets of boost, torque, timing and fuel tables in one ROM, picked with the cruise Cancel button, plus
+/// Map switching: two or four sets of boost, torque, timing and fuel tables in one ROM, picked with the cruise Cancel button, plus
 /// launch control that builds boost, flat-foot shift, and rolling launch if it's wanted. It adds code to the ROM, so it has to be worked out for each
 /// calibration: Data/map-switching.json holds RayTuned's own code and the addresses for the ones that are done. The tables of
-/// maps 2–4 are copied from the ROM that's open, never shipped with RayTuned.
+/// the other maps are copied from the ROM that's open, never shipped with RayTuned.
+///
+/// The 2.5 MB ROMs (2019–2021) hold four maps. The 2 MB ones (2015–2018) have about 30 KB free, which is room for two, and our
+/// code finds a table in a smaller way there.
 ///
 /// How it works and how it was tested is in RayTuned-Notes, ecu-features/map-switching.md. It worked on one 2020 WRX on 2026-12-25.
 /// </summary>
 public sealed class MapSwitching : AddedCode
 {
-    /// <summary>Said wherever a ROM with it is saved or written, until it has more than one drive behind it.</summary>
-    public const string Unproven = "Map switching and launch control are on. " + Tried + Fault + " Have your backup ready.";
-    /// <summary>How far it has got on a car.</summary>
-    public const string Tried = "Map switching has run on one 2020 WRX so far, for one drive. ";
-
     public const string Broken = "This ROM has map switching from an older version of RayTuned, or only part of it. Don't write it to a car. Start again from a ROM without it.";
 
     public const string Category = "Map Switching";
@@ -31,16 +29,20 @@ public sealed class MapSwitching : AddedCode
 
     public override string Name => "Map switching";
     public override string Folder => Category;
-    public override string NotProven => Unproven;
+    protected override string Contents => "Map switching and launch control are";
     public override string NotWhole => Broken;
 
     public int Maps { get; private init; }
+    /// <summary>The maps after the first, as they're called in a sentence.</summary>
+    public string OtherMaps => Maps == 2 ? "map 2" : $"maps 2 to {Maps}";
     /// <summary>The longest rolling launch, in hundredths of a second. 0 is off, which is how it comes.</summary>
     private const int RollingTimeAt = 0x16, RollingTime = 500;
     private const int LastMapAt = 0x1B;
     /// <summary>1 starts the engine on the map used last, which is kept in the RAM the ECU keeps with the key off. 0, which is how it comes, starts on map 1.</summary>
     public const string LastMapTable = "Start on the Last Map";
     private int _descriptorsFrom, _descriptorsTo, _index, _rows, _data;
+    /// <summary>With two maps: what a descriptor's address is multiplied by to find its place in the index. It's picked so no two of ours land on the same one.</summary>
+    private int _multiplier;
     private Lookup[] _lookups = Array.Empty<Lookup>();
     private (int At, byte[] Bytes)[] _code = Array.Empty<(int, byte[])>(), _settings = Array.Empty<(int, byte[])>();
     private Hook[] _hooks = Array.Empty<Hook>();
@@ -51,10 +53,9 @@ public sealed class MapSwitching : AddedCode
     /// <summary>The calibrations it has been worked out for.</summary>
     public static IReadOnlyList<MapSwitching> All { get; } = Load();
 
-    public static MapSwitching? For(string? calId) => All.FirstOrDefault(m => string.Equals(m.CalId, calId?.Trim(), StringComparison.Ordinal));
+    public static MapSwitching? For(string? calId) => All.FirstOrDefault(m => m.CalIds.Contains(calId?.Trim()));
 
-    /// <summary>For a whole ROM file. A read that stops before the space it needs doesn't count.</summary>
-    public new static MapSwitching? For(byte[] rom) => For(RomLayout.For(rom)?.CalId(rom)) is { } m && m.End <= rom.Length ? m : null;
+    public new static MapSwitching? For(byte[] rom) => For(CalIdOf(rom));
 
     private static MapSwitching[] Load()
     {
@@ -65,15 +66,17 @@ public sealed class MapSwitching : AddedCode
         static (int, byte[])[] Blocks(JsonElement e) => e.EnumerateArray().Select(x => (A(x[0]), B(x[1]))).ToArray();
         return doc.RootElement.GetProperty("roms").EnumerateArray().Select(r => new MapSwitching
         {
-            CalId = r.GetProperty("calId").GetString()!,
+            CalIds = r.GetProperty("calIds").EnumerateArray().Select(x => x.GetString()!).ToArray(),
             Maps = r.GetProperty("maps").GetInt32(),
             Program = (A(r.GetProperty("program")[0]), A(r.GetProperty("program")[1])),
             ProgramSha = r.GetProperty("programSha256").GetString()!,
             _descriptorsFrom = A(r.GetProperty("descriptors")[0]),
             _descriptorsTo = A(r.GetProperty("descriptors")[1]),
+            _multiplier = r.GetProperty("multiplier").GetInt32(),
             _index = A(r.GetProperty("index")),
             _rows = A(r.GetProperty("rows")),
             _data = A(r.GetProperty("data")),
+            Start = A(r.GetProperty("start")),
             End = A(r.GetProperty("end")),
             SettingsAt = A(r.GetProperty("settingsAt")),
             _settings = Blocks(r.GetProperty("settings")),
@@ -96,12 +99,12 @@ public sealed class MapSwitching : AddedCode
     private static int DataAt(Switched t) => t.TwoAxes ? 16 : 8;
 
     /// <summary>The descriptor leads to this table, or to the torque monitor's own copy of it, which is the only other one that shares its entry.</summary>
-    private static bool PointsAt(byte[] rom, Switched t, int descriptor) =>
-        Bytes.U32(rom, descriptor + DataAt(t)) is var a && (descriptor == t.Descriptors[0] ? a == t.Address : a < 0x80000);
+    private bool PointsAt(byte[] rom, Switched t, int descriptor) =>
+        Bytes.U32(rom, descriptor + DataAt(t)) is var a && (descriptor == t.Descriptors[0] ? a == t.Address : a < Program.Start);
 
     // ------------------------------------------------------------ turning it on and off
 
-    /// <summary>Where maps 2 to 4 keep each table's values, in the order they're laid out.</summary>
+    /// <summary>Where the maps after the first keep each table's values, in the order they're laid out.</summary>
     private IEnumerable<(Switched Table, int[] Copies, int Descriptors)> Placed()
     {
         int p = _data;
@@ -112,14 +115,14 @@ public sealed class MapSwitching : AddedCode
             yield return (t, copies, p);
             p += t.Descriptors.Length * copies.Length * (DataAt(t) + 4);
         }
-        if (p != End) throw new InvalidOperationException($"The map switching data for {CalId} doesn't add up.");
+        if (p != End) throw new InvalidOperationException($"The map switching data for {CalIds[0]} doesn't add up.");
     }
 
-    /// <summary>The bytes that are the tuner's: the settings, and the values of maps 2 to 4.</summary>
+    /// <summary>The bytes that are the tuner's: the settings, and the values of the maps after the first.</summary>
     protected override IEnumerable<(int Address, int Length)> TunerBytes() =>
         _settings.Select(s => (s.At, s.Bytes.Length)).Concat(Placed().SelectMany(p => p.Copies.Select(c => (c, p.Table.Size))));
 
-    /// <summary>What to write to turn it on. Maps 2 to 4 start as copies of the tables in <paramref name="rom"/>.</summary>
+    /// <summary>What to write to turn it on. Every map starts as a copy of the tables in <paramref name="rom"/>.</summary>
     public override List<(int Address, byte[] Bytes)> TurnOn(byte[] rom)
     {
         if (WhyNot(rom) is { } no) throw new InvalidOperationException(no);
@@ -141,9 +144,13 @@ public sealed class MapSwitching : AddedCode
             w.Add((h.At, h.Ours));
         }
 
-        var index = new byte[(_descriptorsTo - _descriptorsFrom) / 4];
+        // The index says which row is for a descriptor. With four maps it has a byte for every place a descriptor can be, and a row
+        // holds the descriptors of maps 2 to 4 and the factory one. With two the index is small, and a row holds the factory one, to check, and map 2's.
+        bool two = Maps == 2;
+        int row = two ? 8 : 16;
+        var index = new byte[two ? 1024 : (_descriptorsTo - _descriptorsFrom) / 4];
         Array.Fill(index, (byte)0xFF);
-        var rows = new byte[_tables.Sum(t => t.Descriptors.Length) * 16];
+        var rows = new byte[_tables.Sum(t => t.Descriptors.Length) * row];
         Array.Fill(rows, (byte)0xFF);
         int slot = 0;
         foreach (var (t, copies, first) in Placed())
@@ -152,16 +159,16 @@ public sealed class MapSwitching : AddedCode
             int p = first;
             foreach (var d in t.Descriptors)
             {
-                index[(d - _descriptorsFrom) / 4] = (byte)slot;
+                index[two ? ((d >> 2) * _multiplier & 0xFFFF) >> 6 : (d - _descriptorsFrom) / 4] = (byte)slot;
                 for (int m = 0; m < copies.Length; m++)
                 {
                     var desc = rom[d..(d + DataAt(t) + 4)];
                     Bytes.Put32(desc, DataAt(t), (uint)copies[m]);
                     w.Add((p, desc));
-                    Bytes.Put32(rows, slot * 16 + m * 4, (uint)p);
+                    Bytes.Put32(rows, slot * row + (two ? 4 : m * 4), (uint)p);
                     p += desc.Length;
                 }
-                Bytes.Put32(rows, slot * 16 + 12, (uint)d);
+                Bytes.Put32(rows, slot * row + (two ? 0 : 12), (uint)d);
                 slot++;
             }
         }
@@ -170,7 +177,7 @@ public sealed class MapSwitching : AddedCode
         return w;
     }
 
-    /// <summary>What to write to take it out. Maps 2 to 4 and the launch settings are lost; the other tables stay as they are.</summary>
+    /// <summary>What to write to take it out. The other maps and the launch settings are lost; map 1's tables stay as they are.</summary>
     public override List<(int Address, byte[] Bytes)> TurnOff(byte[] rom)
     {
         var w = new List<(int, byte[])>();
@@ -242,19 +249,20 @@ public sealed class MapSwitching : AddedCode
 
     public static string NameIn(string table, int map) => map == 1 ? table : $"{table} [Map {map}]";
 
-    private const int EveryMap = 4;
+    private Setting[]? _ownTables;
+    protected override IReadOnlyList<Setting> Settings => _ownTables ??= TablesFor(Maps);
 
-    protected override IReadOnlyList<Setting> Settings { get; } = new Setting[]
+    private static Setting[] TablesFor(int maps) => new Setting[]
     {
-        new(FirstTable, 0x40, EveryMap), new("Launch Boost Target", 0x44, EveryMap), new("Launch Timing Pull per kPa", 0x46, EveryMap), new("Launch Timing Pull Limit", 0x47, EveryMap),
-        new("Launch Lowest Timing", 0x48, EveryMap), new("Launch and Flat-Foot Pedal", 0x49, EveryMap), new("Launch Top Speed", 0x4A, EveryMap),
-        new("Flat-Foot Shift RPM", 0x42, EveryMap), new("Flat-Foot Lowest Speed", 0x4B, EveryMap), new(RollingLaunch.BoostTable, 0x4C, EveryMap),
+        new(FirstTable, 0x40, maps), new("Launch Boost Target", 0x44, maps), new("Launch Timing Pull per kPa", 0x46, maps), new("Launch Timing Pull Limit", 0x47, maps),
+        new("Launch Lowest Timing", 0x48, maps), new("Launch and Flat-Foot Pedal", 0x49, maps), new("Launch Top Speed", 0x4A, maps),
+        new("Flat-Foot Shift RPM", 0x42, maps), new("Flat-Foot Lowest Speed", 0x4B, maps), new(RollingLaunch.BoostTable, 0x4C, maps),
         new(RollingLaunch.TimeTable, RollingTimeAt), new("Rolling Launch Pedal", 0x18), new("Rolling Launch Lowest Speed", 0x19), new("Rolling Launch Top Speed", 0x1A),
         new("Rolling Launch Lowest RPM", 0x12), new("Rolling Launch Highest RPM", 0x14),
-        new("Number of Maps", 0x09), new(LastMapTable, LastMapAt), new("Map Change Hold Time", 0x04), new("Launch Timing Pull Time Limit", 0x10), new("Launch Lowest Coolant Temperature", 0x0C),
+        new("Number of Maps", 0x09, Max: maps), new(LastMapTable, LastMapAt), new("Map Change Hold Time", 0x04), new("Launch Timing Pull Time Limit", 0x10), new("Launch Lowest Coolant Temperature", 0x0C),
     };
 
-    /// <summary>The definition with the launch settings and maps 2 to 4 added.</summary>
+    /// <summary>The definition with the launch settings and the other maps added.</summary>
     public override ResolvedDefinition Extend(ResolvedDefinition def)
     {
         var with = WithSettings(def, OwnScaling);

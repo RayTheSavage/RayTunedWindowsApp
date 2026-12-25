@@ -10,7 +10,6 @@ namespace RayTuned.Core;
 /// </summary>
 public sealed class RollingLaunch : LaunchCode
 {
-    public const string Unproven = "Rolling launch is on. It has run on one 2020 WRX so far, for one drive. " + Fault + " Have your backup ready.";
     public const string Broken = "This ROM has part of rolling launch in it, but not as RayTuned writes it. Don't write it to a car. Start again from a ROM without it.";
     public const string Category = "Rolling Launch";
     public const string BoostTable = "Rolling Launch Boost Target", TimeTable = "Rolling Launch Time Limit";
@@ -18,7 +17,6 @@ public sealed class RollingLaunch : LaunchCode
 
     public override string Name => "Rolling launch";
     public override string Folder => Category;
-    public override string NotProven => Unproven;
     public override string NotWhole => Broken;
     protected override int LaunchAt => 4;
 

@@ -14,7 +14,7 @@ static class RollingChecks
         static string Sha(byte[] b) => Convert.ToHexString(SHA256.HashData(b)).ToLowerInvariant();
         var doc = Open(rom);
         var roll = doc.Rolling;
-        check(roll is { CalId: "LF9G002T" } && !doc.RollingOn && !doc.RollingWorks && doc.StateOf(roll) == FeatureState.Off, "rolling: LF9G002T has it, and it starts off");
+        check(roll?.CalIds.Contains("LF9G002T") == true && !doc.RollingOn && !doc.RollingWorks && doc.StateOf(roll) == FeatureState.Off, "rolling: LF9G002T has it, and it starts off");
         if (roll == null) return;
         check(doc.WhyNot(roll) == null && roll.HighestRpm(rom) == 6650, $"rolling: it can be turned on in the factory ROM ({doc.WhyNot(roll)})");
 
@@ -59,7 +59,7 @@ static class RollingChecks
         check(Says(() => doc.SetRollingLaunch(new(1000)))?.Contains("from 2,000 to 6,650") == true, "rolling: a launch rpm that won't work is refused");
 
         // ---- the checks before saving, saved and opened again, and compared
-        check(TuneChecks.Run(doc).Contains(RollingLaunch.Unproven) && !TuneChecks.Run(doc).Contains(LaunchControl.Unproven), "rolling: saving says how much it has been tried");
+        check(TuneChecks.Run(doc).Contains(roll.NotProven) && roll.NotProven.StartsWith("Rolling launch is on. Rolling launch has run on one 2020 WRX so far"), "rolling: saving says how much it has been tried");
         doc.SetValues(doc.Table(RollingLaunch.BoostTable)!, new[] { (0, Boost(197)) }, "test");
         var low = doc.Table("Overboost Limit")!;
         doc.SetValues(low, doc.Values(low).Select((v, i) => (i, v - (psi ? 9 : 62))).ToList(), "test");

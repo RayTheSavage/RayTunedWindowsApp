@@ -15,24 +15,39 @@ public enum FeatureState
 public abstract class AddedCode
 {
     /// <summary>What a fault in the code could do. All of it goes straight back to the factory code while the engine is off, and that's when a car is written.</summary>
-    public const string Fault = "If the added code has a fault, the engine may stall or not start. It sleeps while the engine is off, so you should still be able to write another ROM, but nobody has tried that.";
+    private const string Fault = "If the added code has a fault, the engine may stall or not start. It sleeps while the engine is off, so you should still be able to write another ROM, but nobody has tried that.";
 
-    /// <summary>For the ones that have never run in a real ECU.</summary>
-    public const string IfItFails = Fault + " Test it on a bench ECU first.";
+    /// <summary>The one calibration whose code has run on a car. All the others have only run in an emulator.</summary>
+    private const string OnACar = "LF9G002T";
+    private bool Driven => OnTheRoad && CalIds.Contains(OnACar);
+    /// <summary>Whether it has run on a car at all.</summary>
+    protected virtual bool OnTheRoad => true;
 
-    /// <summary>The factory program, up to the first unused byte after it, and its fingerprint.</summary>
+    /// <summary>How far it has got on a car.</summary>
+    public string Tried => Driven ? $"{Name} has run on one 2020 WRX so far, for one drive."
+        : OnTheRoad ? $"{Name} has run on one 2020 WRX, for one drive. In this ROM it has only run in an emulator, never in a real ECU."
+        : "It has only run in an emulator, never in a real ECU.";
+
+    /// <summary>What a fault could do, and what to have ready for it.</summary>
+    public string IfItFails => Fault + (Driven ? " Have your backup ready." : " Test it on a bench ECU first, and have your backup ready.");
+
+    /// <summary>The factory program, which starts after the last table and ends at the first unused byte after it, and its fingerprint.</summary>
     protected (int Start, int End) Program { get; set; }
     protected string ProgramSha { get; set; } = "";
-    /// <summary>The end of the space it uses.</summary>
+    /// <summary>The unused space it goes in: after the program, or before the tables in the 2015–2017 ROMs, which have none left after it.</summary>
+    protected int Start { get; set; }
     protected int End { get; set; }
     protected int SettingsAt { get; set; }
 
-    public string CalId { get; protected set; } = "";
+    /// <summary>The calibrations it's for. Some have the same program, and differ only in their tables.</summary>
+    public IReadOnlyList<string> CalIds { get; protected set; } = Array.Empty<string>();
     public abstract string Name { get; }
     /// <summary>The folder its settings are in.</summary>
     public abstract string Folder { get; }
     /// <summary>Said wherever a ROM with it is saved or written: how much it has been tried, and what a fault could do.</summary>
-    public abstract string NotProven { get; }
+    public string NotProven => $"{Contents} on. {Tried} {IfItFails}";
+    /// <summary>What's in the ROM when it's on, up to the "is" or "are".</summary>
+    protected virtual string Contents => Name + " is";
     /// <summary>Said when only part of it is in the ROM.</summary>
     public abstract string NotWhole { get; }
 
@@ -54,6 +69,9 @@ public abstract class AddedCode
     /// </summary>
     public abstract byte[] ToCompare(byte[] rom);
 
+    /// <summary>The calibration of a whole ROM file, or null. A read that stopped early isn't the size its calibration has.</summary>
+    protected static string? CalIdOf(byte[] rom) => RomLayout.For(rom) is { } size && size.CalId(rom) is { } id && CalFamily.For(id)?.Layout == size ? id : null;
+
     /// <summary>Everything there is for this ROM.</summary>
     public static IReadOnlyList<AddedCode> For(byte[] rom) => new AddedCode?[] { MapSwitching.For(rom), RollingLaunch.For(rom), LaunchControl.For(rom) }.OfType<AddedCode>().ToList();
 
@@ -67,7 +85,7 @@ public abstract class AddedCode
 
     /// <summary>All the places it changes are changed, but not to this version of it, and its space isn't empty: another version of RayTuned put it there.</summary>
     protected abstract bool OtherVersion(byte[] rom);
-    protected bool OtherVersion(byte[] rom, IEnumerable<(int At, byte[] Factory)> calls) => rom.AsSpan(Program.End, End - Program.End).IndexOfAnyExcept((byte)0xFF) >= 0 && calls.All(c => !Has(rom, c.At, c.Factory));
+    protected bool OtherVersion(byte[] rom, IEnumerable<(int At, byte[] Factory)> calls) => rom.AsSpan(Start, End - Start).IndexOfAnyExcept((byte)0xFF) >= 0 && calls.All(c => !Has(rom, c.At, c.Factory));
 
     /// <summary>True for a table that's only there because one of them is on.</summary>
     public static bool Adds(TableDef t) => MapSwitching.Adds(t) || RollingLaunch.Adds(t) || LaunchControl.Adds(t);
@@ -80,14 +98,14 @@ public abstract class AddedCode
         try { Write(again, TurnOff(rom)); if (WhyNot(again) != null) return FeatureState.Damaged; Write(again, TurnOn(again)); }
         catch (InvalidOperationException) { return FeatureState.Damaged; }
         foreach (var (a, n) in TunerBytes()) Array.Copy(rom, a, again, a, n);
-        return again.AsSpan(Program.Start, End - Program.Start).SequenceEqual(rom.AsSpan(Program.Start, End - Program.Start)) ? FeatureState.On : FeatureState.Damaged;
+        return again.AsSpan().SequenceEqual(rom) ? FeatureState.On : FeatureState.Damaged;
     }
 
     public static void Write(byte[] rom, IEnumerable<(int Address, byte[] Bytes)> writes) { foreach (var (a, b) in writes) b.CopyTo(rom, a); }
 
     protected static bool Has(byte[] rom, int at, ReadOnlySpan<byte> bytes) => at >= 0 && at + bytes.Length <= rom.Length && rom.AsSpan(at, bytes.Length).SequenceEqual(bytes);
 
-    /// <summary>What they all need: the factory program, and room for ours after it.</summary>
+    /// <summary>What they all need: the factory program, and room for ours.</summary>
     protected string? NoRoom(byte[] rom, int from)
     {
         if (Present(rom)) return "It's already in this ROM.";
@@ -100,7 +118,7 @@ public abstract class AddedCode
     // ------------------------------------------------------------ the settings, as tables
 
     /// <summary>One setting: the table it shows up as, and where it is after <see cref="SettingsAt"/>. With more than one row it's one for each map, 16 bytes apart.</summary>
-    protected sealed record Setting(string Name, int At, int Rows = 1);
+    protected sealed record Setting(string Name, int At, int Rows = 1, double? Max = null);
 
     protected abstract IReadOnlyList<Setting> Settings { get; }
 
@@ -123,6 +141,7 @@ public abstract class AddedCode
         foreach (var s in Settings)
         {
             var (scale, description) = Meaning(s.Name, def);
+            if (s.Max != null) scale = scale with { Max = s.Max };
             bool perMap = s.Rows > 1;
             var key = ownScaling + s.Name;
             scalings[key] = scale with { Name = key, Endian = "big" };

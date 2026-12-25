@@ -3,12 +3,12 @@
 RayTuned can add a rolling launch to the ROM: it builds boost while you're already moving, then lets it go. Launch control that builds
 boost comes with it, and flat-foot shift if you want it.
 
-> **It has run on one 2020 WRX so far, for one drive** on December 24, 2026. Rolling launch and launch control both worked. Flat-foot shift
-> has only run in an emulator. Unlike a change to a table, it adds code. If that code has a fault, the engine may stall or not start.
+> **It has run on one 2020 WRX so far, for one drive** on December 24, 2026. Rolling launch and launch control both worked. That car has
+> calibration `LF9G002T`. On the others, and for flat-foot shift, it has only run in an emulator. Unlike a change to a table, it adds code. If that code has a fault, the engine may stall or not start.
 > The code sleeps while the engine is off, so you should still be able to write another ROM, but nobody has tried that.
 > [What could go wrong](launch-control.md#if-something-goes-wrong). Have your backup ready, and another way to recover the ECU if you can.
 
-It works on **one calibration so far: `LF9G002T`**, the 2020 WRX with a manual gearbox.
+It works on the 2015–2021 WRX with a manual gearbox. [Which calibrations](launch-control.md#which-cars).
 
 [Map switching](map-switching.md) can have rolling launch too. A ROM has [launch control](launch-control.md), rolling launch or map
 switching, one at a time, so they can't get in each other's way. [What each one does](launch-control.md#which-one).
@@ -86,8 +86,3 @@ use auto-tune. The [AI helper](ai-helper.md) can read the settings, but can't ch
 ## Turn it off
 
 Select **Manage…**, then **Turn off…**. The program is the factory one again, byte for byte. The rest of your tune stays as it is.
-
-## Other cars
-
-The code is made for one calibration at a time, because the program is laid out differently in each. RayTuned offers it only where
-that has been worked out and tested, and refuses a ROM whose program another tool has changed.

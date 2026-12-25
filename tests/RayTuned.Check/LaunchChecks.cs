@@ -13,7 +13,7 @@ static class LaunchChecks
         static bool Same(double a, double b) => Math.Abs(a - b) < 0.1;
         var doc = Open(rom);
         var launch = doc.Launch;
-        check(launch is { CalId: "LF9G002T" } && !doc.LaunchOn && doc.StateOf(launch) == FeatureState.Off, "launch: LF9G002T has it, and it starts off");
+        check(launch?.CalIds.Contains("LF9G002T") == true && !doc.LaunchOn && doc.StateOf(launch) == FeatureState.Off, "launch: LF9G002T has it, and it starts off");
         if (launch == null) return;
         check(doc.WhyNot(launch) == null && launch.RevLimit(rom) == 6700 && launch.HighestRpm(rom) == 6650, $"launch: it can be turned on in the factory ROM, up to the rev limit ({doc.WhyNot(launch)} {launch.RevLimit(rom)} {launch.HighestRpm(rom)})");
 
@@ -58,7 +58,7 @@ static class LaunchChecks
         }
 
         // ---- the checks before saving, saved and opened again, and compared
-        check(TuneChecks.Run(doc).Contains(LaunchControl.Unproven) && !TuneChecks.Run(doc).Contains(MapSwitching.Unproven), "launch: saving says it hasn't run in a real ECU");
+        check(TuneChecks.Run(doc).Contains(launch.NotProven) && launch.NotProven.StartsWith("Launch control is on. It has only run in an emulator"), "launch: saving says it hasn't run in a real ECU");
         var dir = Path.Combine(Path.GetTempPath(), "raytuned-launch-" + Guid.NewGuid().ToString("N"));
         try
         {

@@ -70,7 +70,7 @@ It goes with all of them.
 - **[Launch control](launch-control.md) and [rolling launch](rolling-launch.md):** the launch uses **Stopped**, and a rolling launch uses
   the gear you're in. If that limit is too low for the launch boost target, boost may never get there, and timing stays pulled until
   the time limit. RayTuned warns you about that when you save.
-- **[Map switching](map-switching.md):** all four maps share the same limits. The boost can still differ, because each map has its own
+- **[Map switching](map-switching.md):** all the maps share the same limits. The boost can still differ, because each map has its own
   Target Boost table.
 
 ## Check it in a log

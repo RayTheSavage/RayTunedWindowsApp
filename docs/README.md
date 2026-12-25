@@ -16,9 +16,9 @@ New here? Read [Getting started](getting-started.md), then the page for your cab
 | Guide | What's in it |
 |---|---|
 | [Editing a tune](tuning.md) | Tables, editing tools, comparing ROMs, saving, the checks before a save |
-| [Launch control](launch-control.md) | Holding a launch rpm, and flat-foot shift, for one 2020 WRX calibration so far |
-| [Rolling launch](rolling-launch.md) | Building boost while you're moving, with launch control and flat-foot shift, for one 2020 WRX calibration so far |
-| [Map switching and launch control](map-switching.md) | Four maps in one ROM, launch control and flat-foot shift, for one 2020 WRX calibration so far |
+| [Launch control](launch-control.md) | Holding a launch rpm, and flat-foot shift, for the 2015–2021 WRX with a manual gearbox |
+| [Rolling launch](rolling-launch.md) | Building boost while you're moving, with launch control and flat-foot shift, for the same cars |
+| [Map switching and launch control](map-switching.md) | Four maps in one ROM, or two on the 2015–2018 WRX, with launch control and flat-foot shift |
 | [Boost by gear](boost-by-gear.md) | Less boost in the gears you pick, for the 2015–2021 WRX with a manual gearbox |
 | [Live data and logging](logging.md) | Channels, graphs, the knock panel, alarms, recording, wideband |
 | [Reviewing a log](log-review.md) | Automatic checks, charts, power, acceleration times, comparing pulls, math channels |

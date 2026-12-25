@@ -21,9 +21,8 @@ public abstract class LaunchCode : AddedCode
     /// <summary>Where the launch rpm is in the settings. The flat-foot rpm comes right after it.</summary>
     protected abstract int LaunchAt { get; }
 
-    /// <summary>For a whole ROM file. A read that stops before the space it needs doesn't count.</summary>
-    protected static T? Pick<T>(IEnumerable<T> all, byte[] rom) where T : LaunchCode => RomLayout.For(rom)?.CalId(rom) is { } id && Pick(all, id) is { } m && m.End <= rom.Length ? m : null;
-    protected static T? Pick<T>(IEnumerable<T> all, string? calId) where T : LaunchCode => all.FirstOrDefault(m => string.Equals(m.CalId, calId?.Trim(), StringComparison.Ordinal));
+    protected static T? Pick<T>(IEnumerable<T> all, byte[] rom) where T : LaunchCode => Pick(all, CalIdOf(rom));
+    protected static T? Pick<T>(IEnumerable<T> all, string? calId) where T : LaunchCode => all.FirstOrDefault(m => m.CalIds.Contains(calId?.Trim()));
 
     protected static T[] Load<T>(string file) where T : LaunchCode, new()
     {
@@ -33,9 +32,10 @@ public abstract class LaunchCode : AddedCode
         static byte[] B(JsonElement e) => Convert.FromHexString(e.GetString()!);
         return doc.RootElement.GetProperty("roms").EnumerateArray().Select(r => new T
         {
-            CalId = r.GetProperty("calId").GetString()!,
+            CalIds = r.GetProperty("calIds").EnumerateArray().Select(x => x.GetString()!).ToArray(),
             Program = (A(r.GetProperty("program")[0]), A(r.GetProperty("program")[1])),
             ProgramSha = r.GetProperty("programSha256").GetString()!,
+            Start = A(r.GetProperty("start")),
             End = A(r.GetProperty("end")),
             SettingsAt = A(r.GetProperty("settingsAt")),
             _revLimit = A(r.GetProperty("revLimit")),
@@ -51,7 +51,7 @@ public abstract class LaunchCode : AddedCode
 
     protected override bool OtherVersion(byte[] rom) => OtherVersion(rom, _calls.Select(c => (c.At, c.Factory)));
 
-    public override string? WhyNot(byte[] rom) => NoRoom(rom, Program.End) ?? (_calls.All(c => c.At >= Program.Start && c.At < Program.End && Has(rom, c.At, c.Factory)) ? null : NotFactory);
+    public override string? WhyNot(byte[] rom) => NoRoom(rom, Start) ?? (_calls.All(c => c.At >= Program.Start && c.At < Program.End && Has(rom, c.At, c.Factory)) ? null : NotFactory);
 
     protected override IEnumerable<(int Address, int Length)> TunerBytes() => new[] { (SettingsAt, _settings.Length) };
 
@@ -64,9 +64,9 @@ public abstract class LaunchCode : AddedCode
     public override List<(int Address, byte[] Bytes)> TurnOff(byte[] rom)
     {
         if (!_calls.All(c => Has(rom, c.At, c.Ours))) throw new InvalidOperationException($"{Name} isn't all there in this ROM, so it can't be taken out. Start again from a ROM without it.");
-        var empty = new byte[End - Program.End];
+        var empty = new byte[End - Start];
         Array.Fill(empty, (byte)0xFF);
-        return _calls.Select(c => (c.At, c.Factory)).Append((Program.End, empty)).ToList();
+        return _calls.Select(c => (c.At, c.Factory)).Append((Start, empty)).ToList();
     }
 
     public override byte[] ToCompare(byte[] rom)

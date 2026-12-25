@@ -2,10 +2,12 @@
 # every screen. Each part runs from its own copy with its own data folder, so your settings, logs and ROMs aren't touched.
 #   tests\run-screens.ps1 -Rom stock.bin -Defs <definitions folder> [-Log pull.csv] [-Out <pictures folder>]
 #     [-BrzRom ZA1....bin -BrzDefs <folder>]   also runs an FR-S / BRZ / 86 from opening its ROM to writing a tune
+#     [-OldRom LF75300H.bin]   also sets the features up on a 2015-2018 WRX ROM, which has two maps instead of four
 #     -Parts docs -Scale 1.5 -Out docs\screenshots   retakes the pictures in the documentation, and nothing else
 param([Parameter(Mandatory)][string]$Rom, [Parameter(Mandatory)][string]$Defs, [string]$Log, [string]$Out = (Join-Path ([IO.Path]::GetTempPath()) 'raytuned-screens'),
-      [string[]]$Parts = @('edit', 'live', 'logs', 'history', 'flash', 'small', 'ai', 'chat', 'beta', 'maps', 'launch', 'rolling', 'gears'), [string]$BrzRom, [string]$BrzDefs, [double]$Scale = 1)
+      [string[]]$Parts = @('edit', 'live', 'logs', 'history', 'flash', 'small', 'ai', 'chat', 'beta', 'maps', 'launch', 'rolling', 'gears'), [string]$BrzRom, [string]$BrzDefs, [string]$OldRom, [double]$Scale = 1)
 if ($BrzRom -and $BrzDefs -and $Parts -notcontains 'brz') { $Parts += 'brz' }
+if ($OldRom -and $Parts -notcontains 'old') { $Parts += 'old' }
 $ErrorActionPreference = 'Stop'
 $proj = Join-Path $PSScriptRoot 'RayTuned.Screens'
 dotnet build $proj -c Release -v q --nologo
@@ -16,7 +18,7 @@ $runs = foreach ($part in $Parts) {
     $dir = Join-Path $work $part
     New-Item -ItemType Directory -Force $dir | Out-Null
     Copy-Item (Join-Path $proj 'bin\Release\net8.0-windows\*') $dir -Recurse -Exclude RayTuned, shots
-    $r = if ($part -eq 'brz') { $BrzRom, $BrzDefs } else { $Rom, $Defs }
+    $r = if ($part -eq 'brz') { $BrzRom, $BrzDefs } elseif ($part -eq 'old') { $OldRom, $Defs } else { $Rom, $Defs }
     $a = "--part=$part", "`"--rom=$($r[0])`"", "`"--defs=$($r[1])`"", "`"--out=$Out`""
     if ($Scale -ne 1) { $a += "--scale=$($Scale.ToString([cultureinfo]::InvariantCulture))" }
     if ($Log) { $a += "`"--log=$Log`"" }

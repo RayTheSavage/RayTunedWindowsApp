@@ -10,7 +10,6 @@ namespace RayTuned.Core;
 /// </summary>
 public sealed class LaunchControl : LaunchCode
 {
-    public const string Unproven = "Launch control is on. It has only run in an emulator, never in a real ECU. " + IfItFails;
     public const string Broken = "This ROM has part of launch control in it, but not as RayTuned writes it. Don't write it to a car. Start again from a ROM without it.";
     public const string Category = "Launch Control";
     /// <summary>The table to look at first once it's on.</summary>
@@ -19,7 +18,7 @@ public sealed class LaunchControl : LaunchCode
 
     public override string Name => "Launch control";
     public override string Folder => Category;
-    public override string NotProven => Unproven;
+    protected override bool OnTheRoad => false;
     public override string NotWhole => Broken;
     protected override int LaunchAt => 0;
 

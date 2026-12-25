@@ -48,11 +48,11 @@ you only open the tune.
 
 ## Launch control, rolling launch, map switching and boost by gear
 
-On a 2020 WRX with calibration `LF9G002T`, RayTuned can add [launch control](launch-control.md), a
-[rolling launch](rolling-launch.md), or [four maps in one ROM](map-switching.md) with both of those included. They're under
-**ROM features**, at the bottom left, and a ROM has one of the three.
+On a 2015–2021 WRX with a manual gearbox, RayTuned can add [launch control](launch-control.md), a [rolling launch](rolling-launch.md), or
+[more maps in one ROM](map-switching.md) with both of those included. They're under **ROM features**, at the bottom left, and a ROM has
+one of the three. [Which calibrations](launch-control.md#which-cars).
 
-[Boost by gear](boost-by-gear.md) is there too, for every 2015–2021 WRX with a manual gearbox. It's a factory table that lowers boost in the
+[Boost by gear](boost-by-gear.md) is there too. It's a factory table that lowers boost in the
 gears you pick, and it goes with any of them.
 
 ## Compare with another ROM
