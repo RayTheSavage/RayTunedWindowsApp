@@ -133,11 +133,12 @@ public sealed class TuneDocument
     }
 
     /// <summary>The tune with <paramref name="code"/> in place of what was added before. The settings both of them have go along.</summary>
-    private byte[] With(AddedCode code)
+    /// <param name="phone">Whether a phone may set the launch rpm. Null leaves that as it was.</param>
+    private byte[] With(AddedCode code, bool? phone = null)
     {
         if (WhyNot(code) is { } no) throw new InvalidOperationException(no);
         var rom = Without();
-        AddedCode.Write(rom, code.TurnOn(rom));
+        AddedCode.Write(rom, code.TurnOn(rom, phone ?? (PhoneRpm && code.CanHavePhone)));
         if (Added is { } had) AddedCode.Write(rom, code.Carry(had, Work));
         return rom;
     }
@@ -145,13 +146,14 @@ public sealed class TuneDocument
     /// <summary>Turns map switching on or off. Launch control or rolling launch on its own gives way to it, and its settings go along. Throws with a plain reason if it can't be done.</summary>
     /// <param name="launchRpm">The launch rpm for every map.</param>
     /// <param name="rolling">Whether it comes with rolling launch. Null leaves that as it is.</param>
-    public void SetMapSwitching(bool on, double? launchRpm = null, bool? rolling = null, bool lastMap = false)
+    /// <param name="phone">Whether a phone may set the launch rpm. Null leaves that as it is.</param>
+    public void SetMapSwitching(bool on, double? launchRpm = null, bool? rolling = null, bool lastMap = false, bool? phone = null)
     {
         if (!CanEdit) throw new InvalidOperationException("This ROM is view-only.");
         if (MapSwitching is not { } m) throw new InvalidOperationException("Map switching hasn't been worked out for this ROM yet.");
         if (on == MapsOn) return;
         if (!on) { Become(Without(), "Turn off map switching", m); return; }
-        var rom = With(m);
+        var rom = With(m, phone);
         if (launchRpm is { } r) { Launch?.Check(Work, new(r)); AddedCode.Write(rom, m.SetLaunch(r)); }
         if (rolling is { } roll && roll != m.RollingIn(rom)) AddedCode.Write(rom, m.SetRolling(roll));
         if (lastMap) AddedCode.Write(rom, m.SetLastMap(true));
@@ -183,21 +185,36 @@ public sealed class TuneDocument
         Become(rom, on ? "Start on the last map" : "Always start on map 1", MapSwitching);
     }
 
+    /// <summary>Whether a phone may set the launch rpm, with rolling launch or map switching on. The ROM's own is used until one does.</summary>
+    public bool PhoneRpm => Added?.PhoneIn(Work) == true;
+    /// <summary>The phone's launch rpm goes for all maps in this tune, as it did at first. <see cref="SetPhoneRpm"/> gives each map its own.</summary>
+    public bool OnePhoneRpm => Added?.OneForAllIn(Work) == true;
+
+    public void SetPhoneRpm(bool on)
+    {
+        if (!CanEdit || Added is not { } a) throw new InvalidOperationException("Rolling launch or map switching has to be on in this tune for that.");
+        if (on != PhoneRpm || (on && OnePhoneRpm)) Become(a.WithPhone(Work, on), OnePhoneRpm && on ? "Give each map its own launch rpm from a phone" : PhoneText(on), a);
+    }
+
+    private static string PhoneText(bool on) => on ? "Let a phone set the launch rpm" : "Stop a phone setting the launch rpm";
+
     /// <summary>Turns launch control on its own on with these speeds, changes them if it's on, or turns it off with null. Throws with a plain reason if it can't be done.</summary>
     public void SetLaunchControl(LaunchSettings? settings) => SetLaunch(Launch, "Launch control", settings);
 
     /// <summary>The same for rolling launch, which takes the place of launch control on its own.</summary>
-    public void SetRollingLaunch(LaunchSettings? settings) => SetLaunch(Rolling, "Rolling launch", settings);
+    /// <param name="phone">Whether a phone may set the launch rpm. Null leaves that as it is.</param>
+    public void SetRollingLaunch(LaunchSettings? settings, bool? phone = null) => SetLaunch(Rolling, "Rolling launch", settings, phone);
 
-    private void SetLaunch(LaunchCode? code, string name, LaunchSettings? settings)
+    private void SetLaunch(LaunchCode? code, string name, LaunchSettings? settings, bool? phone = null)
     {
         if (!CanEdit) throw new InvalidOperationException("This ROM is view-only.");
         if (code is not { } l) throw new InvalidOperationException($"{name} hasn't been worked out for this ROM yet.");
         bool on = Added == l;
         if (settings == null) { if (on) Become(Without(), $"Turn off {name.ToLowerInvariant()}", l); return; }
-        var rom = on ? (byte[])Work.Clone() : With(l);
+        var rom = !on ? With(l, phone) : phone is { } p && p != PhoneRpm ? l.WithPhone(Work, p) : (byte[])Work.Clone();
+        bool only = on && l.Read(rom) == settings;
         AddedCode.Write(rom, l.Set(rom, settings));
-        Become(rom, on ? $"Set launch rpm to {settings.Rpm:N0}" : $"Turn on {name.ToLowerInvariant()}", l);
+        Become(rom, !on ? $"Turn on {name.ToLowerInvariant()}" : only ? PhoneText(phone == true) : $"Set launch rpm to {settings.Rpm:N0}", l);
     }
 
     /// <summary>Makes one map's tables the same as another's. Maps count from 1.</summary>

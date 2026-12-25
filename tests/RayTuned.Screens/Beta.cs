@@ -38,6 +38,41 @@ internal static class Beta
     private static bool Shows(DependencyObject root, string text) => Find<TextBlock>(root).Any(x => x.IsVisible && x.Text.Contains(text));
     private static ReportWindow? Report => Application.Current.Windows.OfType<ReportWindow>().SingleOrDefault();
 
+    private const string NotWritten = "hasn't written to this kind of ECU";
+
+    /// <summary>The note about a kind of ECU that hasn't been written in a real car. Needs the ROM of one.</summary>
+    public static async Task Note(MainWindow main, string rom)
+    {
+        var bytes = File.ReadAllBytes(rom);
+        var cable = (ComboBox)main.FindName("CmbCable");
+        var pretend = new AdapterChoice { Name = "Test cable (COM9)", Detail = "", Wired = true, Create = () => new SimulatedTransport(new SimulatedEcu(() => bytes) { EngineRpm = 0 }) };
+        cable.ItemsSource = new[] { pretend, Adapters.Simulator }; cable.SelectedItem = pretend;
+        await main.ConnectAsync();
+        main.Go("flash");
+        await Until(() => Shows(main.Flash, NotWritten), "note: the Flash page says writing isn't proven on this kind of ECU", 10);
+        Check(Shows(main.Flash, "hasn't read this kind of ECU"), "note: nor reading");
+        main.Flash.LoadBackupFile(rom);
+        main.Flash.UseFile(rom);
+        var write = ButtonNamed(main.Flash, "Write to the car")!;
+        await Until(() => write.IsEnabled, "note: it doesn't block the write", 10);
+        await Shot(main, "81-beta-write");
+        foreach (var button in new[] { "Write to the car", "Write the backup back" })
+        {
+            var said = Press("Cancel");
+            Click(ButtonNamed(main.Flash, button)!);
+            await Until(() => said() != null, $"note: {button} asks first", 10);
+            Check(said()!.Contains("Beta: RayTuned hasn't written") && said()!.Contains("This erases the engine computer") && !main.Connection.Writing, $"note: {button} starts with the same note, and Cancel writes nothing");
+        }
+        await main.ConnectAsync();   // connected, so this disconnects
+        Check(!Shows(main.Flash, NotWritten), "note: it goes when the car does");
+        main.SelectSimulator();
+        await main.ConnectAsync();
+        await Task.Delay(300);
+        Check(main.Connection.IsConnected && !Shows(main.Flash, NotWritten), "note: the simulator doesn't get it");
+        await main.ConnectAsync();
+        main.Go("tune");
+    }
+
     public static async Task Run(MainWindow main, string rom)
     {
         var cable = (ComboBox)main.FindName("CmbCable");
@@ -69,21 +104,20 @@ internal static class Beta
         await main.ConnectAsync();
         Check(main.Connection.IsConnected && !main.Connection.Simulated, "the pretend car connects as a real one");
         main.Go("flash");
-        await Until(() => Shows(main.Flash, "hasn't written to a real car yet"), "the Flash page says writing isn't proven", 10);
-        Check(!Shows(main.Flash, "hasn't read"), "it doesn't say so about reading this one, which has been read in a real car");
+        await Until(() => ButtonNamed(main.Flash, "Write to the car") != null, "the Flash page opens", 10);
         main.Flash.LoadBackupFile(rom);
         main.Flash.UseFile(rom);
         var write = ButtonNamed(main.Flash, "Write to the car")!;
-        await Until(() => write.IsEnabled, "the note doesn't block the write", 10);
-        await Shot(main, "81-beta-write");
+        await Until(() => write.IsEnabled, "the car can be written", 10);
+        Check(!Shows(main.Flash, "Beta: RayTuned"), "there's no note about this one, which has been read and written in a real car");
         said = Press("Cancel");
         Click(write);
         await Until(() => said() != null, "the write asks first", 10);
-        Check(said()!.Contains("Beta: RayTuned hasn't written") && said()!.Contains("This erases the engine computer") && !main.Connection.Writing, "the question starts with the same note, and Cancel writes nothing");
+        Check(!said()!.Contains("Beta: RayTuned") && said()!.Contains("This erases the engine computer") && !main.Connection.Writing, "nor in the question, and Cancel writes nothing");
         said = Press("Cancel");
         Click(ButtonNamed(main.Flash, "Write the backup back")!);
         await Until(() => said() != null, "writing the backup back asks too", 10);
-        Check(said()!.Contains("Beta: RayTuned hasn't written"), "with the note as well");
+        Check(!said()!.Contains("Beta: RayTuned") && !main.Connection.Writing, "without a note as well");
 
         // ---- the ECU refuses
         Check(ButtonNamed(main.Flash, "Report a problem") == null, "there's no report button before anything has gone wrong");
@@ -107,11 +141,9 @@ internal static class Beta
         ReportWindow.Open(main);
         Check(Report!.Report.Contains("connected earlier") && Report.Report.Contains("Calibration: "), "after disconnecting, the report still knows the car");
         Report.Close();
-        Check(!Shows(main.Flash, "hasn't written to a real car yet"), "the note goes when the car does");
         main.SelectSimulator();
         await main.ConnectAsync();
         await Task.Delay(300);
-        Check(!Shows(main.Flash, "hasn't written to a real car yet"), "the simulator doesn't get it");
         await main.ConnectAsync();
         Plug(new AdapterChoice { Name = "Test cable (COM9)", Detail = "", Wired = true, Create = () => throw new IOException("COM9 is already in use.") });
         said = Press("OK");

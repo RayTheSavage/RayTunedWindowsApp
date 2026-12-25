@@ -7,8 +7,7 @@ The ECU already has what this needs: a **torque limit for each gear**. The facto
 definitions have it since December 2026. If yours are older, RayTuned finds it in the ROM. Nothing is added to the program, so it's no
 riskier than a change to any other table.
 
-> **It hasn't been tried on a car yet.** It has only run in an emulator, on the real program from the ROM. Start with one gear, and check
-> it in a log.
+> **It has worked on one car so far, a 2020 WRX**, going by the owner's logs. Start with one gear, and check it in a log.
 
 It works on the **2015–2021 WRX with a manual gearbox**. The ECU doesn't use the table with an automatic.
 

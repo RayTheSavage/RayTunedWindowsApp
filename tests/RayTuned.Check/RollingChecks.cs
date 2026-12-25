@@ -59,7 +59,7 @@ static class RollingChecks
         check(Says(() => doc.SetRollingLaunch(new(1000)))?.Contains("from 2,000 to 6,650") == true, "rolling: a launch rpm that won't work is refused");
 
         // ---- the checks before saving, saved and opened again, and compared
-        check(TuneChecks.Run(doc).Contains(roll.NotProven) && roll.NotProven.StartsWith("Rolling launch is on. Rolling launch has run on one 2020 WRX so far"), "rolling: saving says how much it has been tried");
+        check(TuneChecks.Run(doc).Contains(roll.NotProven) && roll.NotProven.StartsWith("Rolling launch is on. Rolling launch has only run on one 2020 WRX so far"), "rolling: saving says how much it has been tried");
         doc.SetValues(doc.Table(RollingLaunch.BoostTable)!, new[] { (0, Boost(197)) }, "test");
         var low = doc.Table("Overboost Limit")!;
         doc.SetValues(low, doc.Values(low).Select((v, i) => (i, v - (psi ? 9 : 62))).ToList(), "test");

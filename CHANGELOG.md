@@ -2,6 +2,8 @@
 
 ## Next version
 
+- **Writing has worked on a real car**, a 2020 WRX, with an OBDX Pro VX over USB. The Flash page no longer shows its amber note for the
+  2019–2021 WRX. It still does for every other kind of ECU. See [what's been proven](docs/supported-cars.md#whats-been-proven).
 - **Launch control** for the 2015–2021 WRX with a manual gearbox, on [16 calibrations](docs/launch-control.md#which-cars): pick the launch
   rpm as you turn it on under **ROM features**, with flat-foot shift if you want it. See [Launch control](docs/launch-control.md).
 - **Rolling launch** for the same cars: in gear, hold cruise Cancel and floor it to build boost, then let go. Launch control that
@@ -9,14 +11,18 @@
 - **Map switching** for the same cars: four maps in one ROM, or two on the 2015–2018 WRX, changed with the cruise Cancel button, plus launch
   control that builds boost, flat-foot shift, and rolling launch if you want it. It starts on map 1, or on the last map used if you tick
   that. See [Map switching and launch control](docs/map-switching.md).
+- **The launch rpm from a phone**, for rolling launch and map switching: tick it, write the ROM once, and a phone app that supports it can change
+  the launch rpm without another write. With map switching, each map has its own. It's off until you tick it. One number for all maps has
+  worked on one 2020 WRX. One for each map has only run in an emulator. See [The launch rpm from a phone](docs/rolling-launch.md#the-launch-rpm-from-a-phone).
 - **Boost by gear** for every 2015–2021 WRX with a manual gearbox. It uses the ECU's own torque limit for each gear, a
   table Jengacat found, and says what boost each gear gets. No code is added. See
   [Boost by gear](docs/boost-by-gear.md).
+- A window with a lot in it is never taller than the screen. It scrolls, and its buttons stay in view.
 - Graphs of a table whose rows have names, like the gears, show the names instead of counting them.
 - The code that launch control, rolling launch and map switching add sleeps while the engine is off, so a fault in it shouldn't stop you from writing another ROM.
 - A ROM has launch control, rolling launch or map switching, one at a time, so they can't get in each other's way. Boost by gear goes with
   any of them. **Rolling launch with its launch control, and map switching, have worked on one 2020 WRX** (`LF9G002T`).
-  On every other calibration, and for launch control by itself and boost by gear on all of them, they've only run in an emulator so far.
+  So has boost by gear. On every other calibration, and for launch control by itself, they've only run in an emulator so far.
 
 ## 0.1.0
 

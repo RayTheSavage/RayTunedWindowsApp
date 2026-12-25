@@ -10,7 +10,8 @@ public static class Proven
     /// <summary>A 2020 WRX, LF9G002T, on 23 December 2026.</summary>
     public static IReadOnlyList<RomLayout> Read { get; } = new[] { RomLayout.Wrx2_5Mb };
 
-    public static IReadOnlyList<RomLayout> Written { get; } = Array.Empty<RomLayout>();
+    /// <summary>The same car on 25 December 2026, with an OBDX Pro VX over USB: 2,536 KB in just over 3 minutes, and the ECU's checksum was right.</summary>
+    public static IReadOnlyList<RomLayout> Written { get; } = new[] { RomLayout.Wrx2_5Mb };
 
     /// <summary>What to know before reading this kind of ECU, or null if a real one has been read.</summary>
     public static string? ReadNote(RomLayout? ecu) => ReadNote(ecu, Read);

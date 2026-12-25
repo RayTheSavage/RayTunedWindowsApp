@@ -1,7 +1,7 @@
 # Testing RayTuned
 
-Thanks for helping. RayTuned is in beta. Reading and logging have worked on a real 2020 WRX. **Writing hasn't been tried on a real
-car yet.** [What's been proven](supported-cars.md#whats-been-proven) has the details.
+Thanks for helping. RayTuned is in beta. Reading, logging and writing have worked on one real car, a 2020 WRX. **Writing hasn't been
+tried on a car with any other kind of ECU yet.** [What's been proven](supported-cars.md#whats-been-proven) has the details.
 
 Go through the stages in order, and stop at any stage you like. A result from stage 1 alone is worth a lot, and so is hearing that
 everything worked.

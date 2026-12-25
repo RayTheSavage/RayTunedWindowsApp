@@ -22,12 +22,12 @@ public sealed class MapSwitching : AddedCode
     /// <summary>The table to look at first once it's on.</summary>
     public const string FirstTable = "Launch RPM";
 
-    private sealed record Hook(int At, byte[] Factory, byte[] Ours);
     /// <summary>A table lookup in the factory code. Its first 8 bytes move into <see cref="Code"/>, which carries them out and then goes back.</summary>
     private sealed record Lookup(int At, byte[] Jump, int CodeAt, byte[] Code);
     private sealed record Switched(int Address, int Size, bool TwoAxes, int[] Descriptors);
 
     public override string Name => "Map switching";
+    public override string PhoneTried => Driven ? "One launch rpm for all maps, set from a phone, has worked on one 2020 WRX. One for each map has only run in an emulator, never in a real ECU." : base.PhoneTried;
     public override string Folder => Category;
     protected override string Contents => "Map switching and launch control are";
     public override string NotWhole => Broken;
@@ -44,8 +44,6 @@ public sealed class MapSwitching : AddedCode
     /// <summary>With two maps: what a descriptor's address is multiplied by to find its place in the index. It's picked so no two of ours land on the same one.</summary>
     private int _multiplier;
     private Lookup[] _lookups = Array.Empty<Lookup>();
-    private (int At, byte[] Bytes)[] _code = Array.Empty<(int, byte[])>(), _settings = Array.Empty<(int, byte[])>();
-    private Hook[] _hooks = Array.Empty<Hook>();
     private Switched[] _tables = Array.Empty<Switched>();
 
     // ------------------------------------------------------------ which ROMs
@@ -61,37 +59,34 @@ public sealed class MapSwitching : AddedCode
     {
         using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("map-switching.json") ?? throw new InvalidOperationException("map-switching.json is missing from the build");
         using var doc = JsonDocument.Parse(s);
-        static int A(JsonElement e) => Convert.ToInt32(e.GetString(), 16);
-        static byte[] B(JsonElement e) => Convert.FromHexString(e.GetString()!);
-        static (int, byte[])[] Blocks(JsonElement e) => e.EnumerateArray().Select(x => (A(x[0]), B(x[1]))).ToArray();
-        return doc.RootElement.GetProperty("roms").EnumerateArray().Select(r => new MapSwitching
+        return doc.RootElement.GetProperty("roms").EnumerateArray().Select(r =>
         {
-            CalIds = r.GetProperty("calIds").EnumerateArray().Select(x => x.GetString()!).ToArray(),
-            Maps = r.GetProperty("maps").GetInt32(),
-            Program = (A(r.GetProperty("program")[0]), A(r.GetProperty("program")[1])),
-            ProgramSha = r.GetProperty("programSha256").GetString()!,
-            _descriptorsFrom = A(r.GetProperty("descriptors")[0]),
-            _descriptorsTo = A(r.GetProperty("descriptors")[1]),
-            _multiplier = r.GetProperty("multiplier").GetInt32(),
-            _index = A(r.GetProperty("index")),
-            _rows = A(r.GetProperty("rows")),
-            _data = A(r.GetProperty("data")),
-            Start = A(r.GetProperty("start")),
-            End = A(r.GetProperty("end")),
-            SettingsAt = A(r.GetProperty("settingsAt")),
-            _settings = Blocks(r.GetProperty("settings")),
-            _code = Blocks(r.GetProperty("code")),
-            _lookups = r.GetProperty("lookups").EnumerateArray().Select(l => new Lookup(A(l.GetProperty("at")), B(l.GetProperty("jump")), A(l.GetProperty("code")), B(l.GetProperty("bytes")))).ToArray(),
-            _hooks = r.GetProperty("calls").EnumerateArray().Select(c => new Hook(A(c[0]), B(c[1]), B(c[2]))).ToArray(),
-            _tables = r.GetProperty("tables").EnumerateArray().Select(t => new Switched(A(t[0]), t[1].GetInt32() * t[2].GetInt32() * t[3].GetInt32(), t[2].GetInt32() > 1, t[4].EnumerateArray().Select(A).ToArray())).ToArray(),
+            var m = new MapSwitching
+            {
+                CalIds = r.GetProperty("calIds").EnumerateArray().Select(x => x.GetString()!).ToArray(),
+                Maps = r.GetProperty("maps").GetInt32(),
+                Program = (Hex(r.GetProperty("program")[0]), Hex(r.GetProperty("program")[1])),
+                ProgramSha = r.GetProperty("programSha256").GetString()!,
+                _descriptorsFrom = Hex(r.GetProperty("descriptors")[0]),
+                _descriptorsTo = Hex(r.GetProperty("descriptors")[1]),
+                _multiplier = r.GetProperty("multiplier").GetInt32(),
+                _index = Hex(r.GetProperty("index")),
+                _rows = Hex(r.GetProperty("rows")),
+                _data = Hex(r.GetProperty("data")),
+                Start = Hex(r.GetProperty("start")),
+                End = Hex(r.GetProperty("end")),
+                SettingsAt = Hex(r.GetProperty("settingsAt")),
+                _lookups = r.GetProperty("lookups").EnumerateArray().Select(l => new Lookup(Hex(l.GetProperty("at")), Blob(l.GetProperty("jump")), Hex(l.GetProperty("code")), Blob(l.GetProperty("bytes")))).ToArray(),
+                _tables = r.GetProperty("tables").EnumerateArray().Select(t => new Switched(Hex(t[0]), t[1].GetInt32() * t[2].GetInt32() * t[3].GetInt32(), t[2].GetInt32() > 1, t[4].EnumerateArray().Select(Hex).ToArray())).ToArray(),
+            };
+            m.ReadParts(r, Blocks(r.GetProperty("settings")));
+            return m;
         }).ToArray();
     }
 
     // ------------------------------------------------------------ on, off, or neither
 
-    public override bool Present(byte[] rom) => _hooks.Any(h => Has(rom, h.At, h.Ours)) || _lookups.Any(l => Has(rom, l.At, l.Jump));
-
-    protected override bool OtherVersion(byte[] rom) => OtherVersion(rom, _hooks.Select(h => (h.At, h.Factory)));
+    public override bool Present(byte[] rom) => base.Present(rom) || _lookups.Any(l => Has(rom, l.At, l.Jump));
 
     public override string? WhyNot(byte[] rom) => NoRoom(rom, _lookups[0].CodeAt)
         ?? (_lookups.All(l => l.At >= Program.Start && l.At < Program.End) && _tables.All(t => t.Descriptors.All(d => PointsAt(rom, t, d))) ? null : NotFactory);
@@ -120,10 +115,10 @@ public sealed class MapSwitching : AddedCode
 
     /// <summary>The bytes that are the tuner's: the settings, and the values of the maps after the first.</summary>
     protected override IEnumerable<(int Address, int Length)> TunerBytes() =>
-        _settings.Select(s => (s.At, s.Bytes.Length)).Concat(Placed().SelectMany(p => p.Copies.Select(c => (c, p.Table.Size))));
+        base.TunerBytes().Concat(Placed().SelectMany(p => p.Copies.Select(c => (c, p.Table.Size))));
 
     /// <summary>What to write to turn it on. Every map starts as a copy of the tables in <paramref name="rom"/>.</summary>
-    public override List<(int Address, byte[] Bytes)> TurnOn(byte[] rom)
+    protected override List<(int Address, byte[] Bytes)> TurnOn(byte[] rom, Parts parts)
     {
         if (WhyNot(rom) is { } no) throw new InvalidOperationException(no);
         var w = new List<(int, byte[])>();
@@ -136,9 +131,9 @@ public sealed class MapSwitching : AddedCode
             w.Add((l.CodeAt, code));
             w.Add((l.At, l.Jump));
         }
-        w.AddRange(_code);
-        w.AddRange(_settings);
-        foreach (var h in _hooks)
+        w.AddRange(parts.Code);
+        w.AddRange(parts.Settings);
+        foreach (var h in parts.Calls)
         {
             if (!Has(rom, h.At, h.Factory)) throw new InvalidOperationException($"The factory code at {Bytes.Addr(h.At)} isn't what it should be.");
             w.Add((h.At, h.Ours));
@@ -187,7 +182,7 @@ public sealed class MapSwitching : AddedCode
             int end = l.CodeAt + l.Code.Length;
             w.Add((l.At, rom[(end - 10)..(end - 4)].Concat(rom[(end - 2)..end]).ToArray()));
         }
-        foreach (var h in _hooks) w.Add((h.At, h.Factory));
+        foreach (var h in PartsIn(rom).Calls) w.Add((h.At, h.Factory));
         var empty = new byte[End - _lookups[0].CodeAt];
         Array.Fill(empty, (byte)0xFF);
         w.Add((_lookups[0].CodeAt, empty));
@@ -202,7 +197,7 @@ public sealed class MapSwitching : AddedCode
     {
         if (Present(rom)) return rom;
         var r = (byte[])rom.Clone();
-        Write(r, _settings.Select(s => (s.At, s.Bytes)));
+        Write(r, Plain.Settings);
         foreach (var (t, copies, _) in Placed())
             foreach (var c in copies) Array.Copy(rom, t.Address, r, c, t.Size);
         return r;

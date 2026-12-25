@@ -24,7 +24,7 @@ public static class TuneChecks
     {
         var before = doc.Comparable(against != null && against.Length == doc.Work.Length ? against : doc.Stock);
         var warnings = new List<string>();
-        if ((doc.Added?.NotProven ?? doc.Damaged?.NotWhole) is { } added) warnings.Add(added);
+        if ((doc.Added?.NotProvenIn(doc.Work) ?? doc.Damaged?.NotWhole) is { } added) warnings.Add(added);
         var changed = new List<RomTable>();
         foreach (var def in doc.Definition.Tables.GroupBy(t => t.Name).Select(g => g.First()))
             if (!doc.IsSwitch(def) && doc.Table(def.Name) is { } t && Differs(t.Codec, doc.Work, before)) changed.Add(t);
@@ -234,7 +234,9 @@ public static class TuneChecks
                 if (KpaAbs(asked, t.Codec.Units) is { } w && KpaAbs(limit, o.Codec.Units) is { } l && w > l)
                     warnings.Add($"{t.Name}: {(want.Length > 1 ? $"map {i + 1} asks for" : "is")} {Psi(w)}, but {(want.Length > 1 ? "its" : "the")} overboost limit at {at:N0} rpm is {Psi(l)}. The ECU will cut power before it gets there.");
             }
-            Look(target, want[i], new[] { rpm[i] });
+            // A phone can pick any of its speeds on a map whose launch control is on, so the lowest limit among them counts too.
+            const double from = AddedCode.LowestPhoneRpm, to = AddedCode.HighestPhoneRpm;
+            Look(target, want[i], doc.PhoneRpm && rpm[i] < doc.Launch?.RevLimit(doc.Work) ? axis.Where(a => a > from && a < to).Append(from).Append(to).Append(rpm[i]) : new[] { rpm[i] });
             if (rolling != null && high >= low) Look(rolling, doc.Values(rolling)[i], axis.Where(a => a > low && a < high).Append(low).Append(high));
         }
     }

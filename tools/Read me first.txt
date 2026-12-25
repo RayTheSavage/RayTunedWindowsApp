@@ -13,7 +13,7 @@ Read the tester guide. It says what to try, in which order:
 https://github.com/RayTheSavage/RayTunedWindowsApp/blob/main/docs/testing.md
 
 Connecting, logging, reading and the test write don't change the program in the ECU. A real write does, and
-RayTuned hasn't written to a real car yet. Please don't write to yours without asking first.
+RayTuned has only written to one real car so far, a 2020 WRX. Please don't write to yours without asking first.
 
 IF SOMETHING GOES WRONG
 Open Help, Report a problem. It shows you the whole report before you share it.

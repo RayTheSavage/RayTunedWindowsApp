@@ -104,12 +104,15 @@ internal static class Maps
         {
             var boxes = Find<TextBox>(w).ToList();
             Check(boxes.Count == 2 && boxes[0].Text == "3700" && boxes[1].Text == "5200" && Find<CheckBox>(w).First().IsChecked == true && Says(w, "takes the place of the launch control"), "rolling: its dialog starts with the speeds launch control had");
-            Check(Says(w, "one 2020 WRX so far") && Says(w, "hard on the clutch") && Says(w, "full power comes back at once") && !Says(w, "never in a real ECU"), "rolling: and says how much it has been tried, and what happens when the time is up");
+            Check(Says(w, "one 2020 WRX so far") && Says(w, "hard on the clutch") && Says(w, "full power comes back at once") && !Says(w, "In this ROM it has only run"), "rolling: and says how much it has been tried, and what happens when the time is up");
             await Shot(w, "95-rolling-dialog-off");
+            Check(Tick(w, Phone).IsChecked == false && Says(w, "from 2,000 to 6,000 rpm, without writing the ROM again. With rolling launch, setting the launch rpm from a phone has only run in an emulator, never in a real ECU."), "rolling: a phone can't set the launch rpm unless it's ticked, and it says that part is untried");
             boxes[0].Text = "3900";
+            Set(Tick(w, Phone), true);
             Click(ButtonNamed(w, "Turn on")!);
         });
         await Task.Delay(500);
+        Check(doc.PhoneRpm, "rolling: with it ticked, a phone can");
         Check(doc.RollingOn && !doc.LaunchOn && doc.Rolling!.Read(doc.Work) is { } s && Math.Round(s.Rpm) == 3900 && Math.Round(s.FlatFootRpm ?? 0) == 5200, "rolling: it's on in place of launch control, at the rpm that was typed");
         Check(Row("Launch control")?.Content as string == "Manage…" && Says(tune, "With rolling") && Row("Map switching")?.Content as string == "Set up…", "rolling: launch control's row says it's part of that now");
         Check(((TreeView)tune.FindName("Tree")).Items.Cast<TreeNode>().First().Name == RollingLaunch.Category && tune.Active?.TableName == LaunchControl.FirstTable, "rolling: its folder is at the top");
@@ -118,18 +121,27 @@ internal static class Maps
         await InDialog<RollingLaunchWindow>(() => Click(Row("Launch control")!), async w =>
         {
             Check(Find<TextBox>(w).First().Text == "3900" && ButtonNamed(w, "Turn off") != null && ButtonNamed(w, "Apply") != null, "rolling: launch control's button opens rolling launch, to change it or turn it off");
+            Check(Tick(w, Phone).IsChecked == true, "rolling: and the tick is still there");
             await Shot(w, "97-rolling-dialog-on");
+            Set(Tick(w, Phone), false);
+            Click(ButtonNamed(w, "Apply")!);
         });
+        await Task.Delay(300);
+        Check(doc.RollingOn && !doc.PhoneRpm && doc.UndoText == "Stop a phone setting the launch rpm" && tune.Active?.TableName == RollingLaunch.BoostTable, "rolling: Apply without the tick takes it out, and leaves the rest and the open table alone");
+        doc.Undo();
+        Check(doc.PhoneRpm, "rolling: undo brings it back");
         var file = Path.Combine(AppPaths.DataRoot, "my_rolling.bin");
         File.WriteAllBytes(file, doc.BuildTune());
 
         await InDialog(main, async w =>
         {
             Check(Tick(w, "Rolling launch").IsChecked == true && Tick(w, LastMap).IsChecked == false && Find<TextBox>(w).Single().Text == "3900" && Says(w, "takes the place of the rolling launch"), "rolling: map switching offers to take over, with rolling launch ticked");
+            Check(Tick(w, Phone).IsChecked == true, "rolling: and the phone");
             await Shot(w, "98-rolling-to-maps");
             Click(ButtonNamed(w, "Turn on")!);
         });
         await Task.Delay(500);
+        Check(doc.PhoneRpm, "rolling: a phone can set the launch rpm there too");
         Check(doc.MapsOn && doc.RollingWorks && Row("Rolling launch")?.Content as string == "Manage…" && Find<TextBlock>(tune).Count(x => x.IsVisible && x.Text == "With maps") == 2, "rolling: with map switching on, both rows say they're part of that");
         await InDialog(main, async w =>
         {
@@ -157,7 +169,7 @@ internal static class Maps
         Check(Row("Boost by gear")?.Content as string == "Set up…" && doc.GearLimits != null, "gears: ROM features offers it");
         await InDialog<BoostByGearWindow>(() => Click(Row("Boost by gear")!), async w =>
         {
-            Check(Says(w, "No code is added") && Says(w, "hasn't been tried on a car yet") && Says(w, "Highest boost target") && Says(w, "Stopped"), "gears: its dialog says how it works, what each gear gets, and that it's not been on a car");
+            Check(Says(w, "No code is added") && Says(w, "has worked on one 2020 WRX so far") && Says(w, "Highest boost target") && Says(w, "Stopped"), "gears: its dialog says how it works, what each gear gets, and how far it's been on a car");
             await Shot(w, "100-gears-dialog-off");
             Click(ButtonNamed(w, "Open the table")!);
         });
@@ -241,7 +253,8 @@ internal static class Maps
         main.Close();
     }
 
-    private const string LastMap = "Start on the last map used";
+    private const string LastMap = "Start on the last map used", Phone = "Let a phone set the launch rpm", EachMap = "Give each map its own";
+    private static void Set(CheckBox box, bool on) { box.IsChecked = on; box.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); }
     private static CheckBox Tick(DependencyObject w, string text) => Find<CheckBox>(w).Single(c => c.Content as string == text);
 
     public static async Task Run(MainWindow main, TuneDocument doc, string rom)
@@ -254,7 +267,17 @@ internal static class Maps
         await InDialog(main, async w =>
         {
             await Shot(w, "81-maps-dialog-off");
-            Check(Find<TextBlock>(w).Any(x => x.Text.Contains("has run on one 2020 WRX so far, for one drive")), "maps: the dialog says how little it has run on a car");
+            Check(Says(w, "Map switching has only run on one 2020 WRX so far.") && Says(w, "can then pick another one for each map, from 2,000 to 6,000 rpm, without writing the ROM again. One launch rpm for all maps, set from a phone, has worked on one 2020 WRX. One for each map has only run in an emulator, never in a real ECU."), "maps: the dialog says how little it has run on a car, and that a phone can set each map");
+            // On a small screen the text scrolls and the buttons stay.
+            Check(w.MaxHeight == SystemParameters.WorkArea.Height, "maps: the dialog can't be taller than the screen");
+            double most = w.MaxHeight;
+            w.MaxHeight = 640;
+            await Shot(w, "81-maps-dialog-small-screen");
+            var turnOn = ButtonNamed(w, "Turn on")!; var room = (FrameworkElement)w.Content; var scroll = Find<ScrollViewer>(w).First();
+            Check(room.ActualHeight <= 640 && turnOn.TranslatePoint(new Point(0, turnOn.ActualHeight), room).Y <= room.ActualHeight && scroll.ScrollableHeight > 100, $"maps: on a small screen it scrolls, and its buttons stay in reach ({room.ActualHeight:0}, {scroll.ScrollableHeight:0})");
+            w.MaxHeight = most;
+            await Task.Delay(100);
+            Check(scroll.ScrollableHeight == 0 || most < 860, "maps: and on a big one nothing scrolls");
             Click(ButtonNamed(w, "Turn on")!);
         });
         Check(doc.MapsOn && tune.Active?.TableName == MapSwitching.FirstTable, "maps: turning it on opens the launch rpm");
@@ -284,7 +307,12 @@ internal static class Maps
             Check(last.IsChecked == false && !doc.StartsOnLastMap && Says(w, "after you change fuel"), "maps: it starts on map 1 until you tick the last map");
             last.IsChecked = true;
             last.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            Check(Tick(w, Phone).IsChecked == false && !doc.PhoneRpm, "maps: a phone can't set the launch rpm unless it's ticked");
+            Set(Tick(w, Phone), true);
+            Check(doc.PhoneRpm && doc.UndoText == Phone && doc.StartsOnLastMap && doc.StateOf(doc.MapSwitching) == FeatureState.On, "maps: ticking it lets one, and leaves the rest alone");
             await Shot(w, "84-maps-dialog-on");
+            Set(Tick(w, Phone), false);
+            Check(!doc.PhoneRpm && doc.StartsOnLastMap && ButtonNamed(w, EachMap) == null, "maps: and it can be unticked");
         });
         Check(doc.StartsOnLastMap && doc.Values(doc.Table(MapSwitching.LastMapTable)!)[0] == 1, "maps: ticking it writes the setting");
         Check(doc.Values(doc.Table(MapSwitching.NameIn(ign, 3))!).SequenceEqual(doc.Values(second.Table!)), "maps: map 2 is copied to map 3");
@@ -297,6 +325,22 @@ internal static class Maps
         await Task.Delay(500);
         Check(!doc.MapsOn && tune.Active == null && Row()?.Content as string == "Set up…", "maps: undoing it closes its tables");
         await Shot(main, "86-maps-undone");
+
+        // A tune from when the phone's number went for all maps
+        var one = PhoneBefore.In(File.ReadAllBytes(file));
+        RomLayout.Wrx2_5Mb.Checksum.Fix(one);
+        var before = new TuneDocument("before.bin", one, doc.Definition, null);
+        var old = new MapSwitchingWindow(before) { Owner = main };
+        old.Show();
+        await Task.Delay(400);
+        await Shot(old, "88-maps-one-number");
+        Check(Tick(old, Phone).IsChecked == true && Says(old, "In this tune the phone sets one launch rpm for all maps.") && !Says(old, "can then pick another one"), "maps: a tune with one number for all maps says so");
+        if (ButtonNamed(old, EachMap) is not { IsEnabled: true } each) { Check(false, "maps: and offers one for each map"); return; }
+        Click(each);
+        await Task.Delay(300);
+        await Shot(old, "89-maps-each-its-own");
+        Check(before.PhoneRpm && !before.OnePhoneRpm && before.StateOf(before.MapSwitching) == FeatureState.On && Tick(old, Phone).IsChecked == true && ButtonNamed(old, EachMap) == null && Says(old, "can then pick another one for each map"), "maps: one click gives each map its own");
+        old.Close();
         while (doc.CanRedo) doc.Redo();
         await Task.Delay(400);
         Check(doc.MapsOn && tune.OpenTable(MapSwitching.NameIn(ign, 3)) != null, "maps: redo brings them back");
@@ -325,6 +369,7 @@ internal static class Maps
         await Until(() => Box() != null, what + ": the Flash page asks about recovering the ECU", 10);
         await Task.Delay(500);
         await Shot(main, $"87-{what}-flash");
+        Check(Says(main.Flash, "setting the launch rpm from a phone has only run in an emulator") == (what == "rolling"), what + ": it says so if a phone can set the launch rpm, which hasn't run in a real ECU");
         Check(!write.IsEnabled, what + ": it can't be written until that's ticked");
         Box()!.IsChecked = true;
         Box()!.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));

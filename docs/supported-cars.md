@@ -46,15 +46,15 @@ RayTuned is at version 0.1.0. Here is exactly how far it has been tested.
 | Opening, editing and saving ROMs | Checked with real ROM files for the 2014–2021 WRX and the BRZ, FR-S and 86. Checked with made-up ROMs for the rest |
 | Live data and logging | **Worked on a real 2020 WRX** with the engine off. Not yet tried with the engine running. Checked against simulated ECUs for every other car |
 | Reading the ECU | **Worked on a real 2020 WRX.** The whole ROM came out byte for byte the same as the tune in the car. Every other ECU follows FastECU's method and passes every check against a simulated one |
-| [Rolling launch](rolling-launch.md), with its launch control | **Worked on a real 2020 WRX**, on one drive, with calibration `LF9G002T`. Flat-foot shift hasn't been tried in the car. On the [other 2015–2021 calibrations](launch-control.md#which-cars) it has only run in an emulator |
-| [Map switching](map-switching.md) | **Worked on a real 2020 WRX**, on one drive: the log shows it using map 2's boost and wastegate tables. Starting on the last map used hasn't been tried in the car. That's calibration `LF9G002T` too: on the others it has only run in an emulator |
+| [Rolling launch](rolling-launch.md), with its launch control | **Worked on a real 2020 WRX**, on one drive, with calibration `LF9G002T`. Flat-foot shift hasn't been tried in the car, nor the launch rpm from a phone without map switching. On the [other 2015–2021 calibrations](launch-control.md#which-cars) it has only run in an emulator |
+| [Map switching](map-switching.md) | **Worked on a real 2020 WRX**: the logs show it using map 2's boost and wastegate tables, and holding a launch rpm set from a phone, back when one number went for all maps. A launch rpm for each map from a phone, and starting on the last map used, haven't been confirmed in the car. That's calibration `LF9G002T` too: on the others it has only run in an emulator |
 | [Launch control](launch-control.md) by itself | **Never run in a real ECU.** It passes every test in an emulator that runs each ROM's own program |
-| [Boost by gear](boost-by-gear.md) | **Not tried on a car yet.** For the 2015–2021 WRX with a manual gearbox. It's a factory table, with no code added. It worked in an emulator that runs the 2020 ROM's own program, and the other years' programs use the table the same way |
-| Writing the ECU | **Not confirmed on a real car yet, on any model.** Follows FastECU's method for each ECU, and passes every check against a simulated one |
+| [Boost by gear](boost-by-gear.md) | **Worked on a real 2020 WRX**, going by the owner's logs. For the 2015–2021 WRX with a manual gearbox. It's a factory table, with no code added. The other years haven't been tried on a car, but their programs use the table the same way |
+| Writing the ECU | **Worked on a real 2020 WRX.** A whole tune went in over USB in just over three minutes, and the ECU's own checksum was right. It hasn't been tried on a car with any other kind of ECU. Those follow FastECU's method, and pass every check against a simulated one |
 
 The 2020 WRX has calibration `LF9G002T`. It was read and logged on December 23, 2026. The log used an OBDX Pro VX through
-OBDX Pro's own J2534 driver. An earlier version logged the same car with RayTuned's direct USB mode for that adapter. This
-version hasn't been confirmed on a car that way yet.
+OBDX Pro's own J2534 driver. It was written on December 25, 2026, with the same adapter in RayTuned's direct USB mode. Writing through
+a J2534 driver, such as a Tactrix OpenPort 2.0's, hasn't been tried on a car yet.
 
 The simulated ECUs copy how the real ones answer, including refusals, dropped messages and interrupted writes. That finds a lot
 of mistakes, but it isn't the same as a car.

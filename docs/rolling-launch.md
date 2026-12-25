@@ -20,7 +20,8 @@ switching, one at a time, so they can't get in each other's way. [What each one 
 2. On the left, under **ROM details**, **ROM features**, select **Set up…** beside **Rolling launch**.
 3. Type the **launch rpm**, for a launch from a stop.
 4. For flat-foot shift, tick it and type its rpm.
-5. Select **Turn on**. `Ctrl+Z` takes it out again.
+5. To set the launch rpm from a phone later, tick that. [How it works](#the-launch-rpm-from-a-phone).
+6. Select **Turn on**. `Ctrl+Z` takes it out again.
 
 ![Rolling launch](screenshots/rolling-launch.png)
 
@@ -72,6 +73,34 @@ Launch Lowest Coolant Temperature | 158 °F (70 °C) | No timing is pulled on an
 The timing settings are used by rolling launch and launch control. They're starting points, not a tune: what they make depends on the car.
 On the one it ran on, five rolling launches of 1 to 2.5 seconds reached 8 to 11 psi, and a 1.6 second launch reached 5.7 psi. Watch knock
 correction in your logs: it went to −1.4° in two of the five.
+
+## The launch rpm from a phone
+
+Tick **Let a phone set the launch rpm**, and write the ROM once. A phone app that supports it can then change the launch rpm without
+writing the ROM again. [Map switching](map-switching.md) has the same tick. It's off until you tick it, and you can change it later under
+**Manage…**.
+
+- **From 2,000 to 6,000 rpm**, in steps of 50. The ECU ignores anything else, and a number that came in only halfway.
+- **The rpm in the tune is used until a phone sets one**, and again when the phone takes its number back.
+- **With map switching, each map has its own**, and the phone can see which map is in use. A map the phone hasn't set uses the rpm from the
+  **Launch RPM** table.
+- A new number never counts in the middle of a launch. It waits until the launch is over.
+- It changes the launch from a stop, and nothing else. Rolling launch, flat-foot shift, boost and the rev limit stay as they are. A map whose
+  launch control is off stays off.
+- The ECU keeps the numbers with the key off, next to what it has learned. It forgets them when the battery is disconnected, and when you
+  write a tune with another launch rpm on any map.
+
+> **One number for all maps has worked on a real 2020 WRX** (`LF9G002T`): the phone set 3,200 rpm, and the log shows the engine
+> held just above that. RayTuned gives each map its own now. That, the option with rolling launch, and every other calibration
+> have only run in an emulator.
+
+A phone app has to know about the maps to set them. One that only knows a single launch rpm finds nothing to set in a ROM with map
+switching, so it can't change the wrong map.
+
+**If your tune has one number for all maps**, it still works. Under **Manage…** it says so, and **Give each map its own** changes it.
+Every table stays as it is. Update the phone app, then write the tune.
+
+Anything plugged into the OBD port can send that number, not just your phone.
 
 ## Before you write it
 

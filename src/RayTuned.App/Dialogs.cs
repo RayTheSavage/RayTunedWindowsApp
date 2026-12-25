@@ -23,11 +23,15 @@ public class RtDialog : Window
         ShowInTaskbar = false;
         Style = (Style)Application.Current.Resources["RtWindow"];
         DarkTitle.Apply(this);
-        var wrap = new StackPanel();
-        wrap.Children.Add(Body);
+        // Never taller than the screen: what doesn't fit scrolls, and the buttons stay where they can be reached.
+        MaxHeight = SystemParameters.WorkArea.Height;
+        var wrap = new DockPanel();
+        var foot = new Border { Child = Buttons, Margin = new Thickness(22, 0, 22, 20) };
+        DockPanel.SetDock(foot, Dock.Bottom);
+        wrap.Children.Add(foot);
+        wrap.Children.Add(new ScrollViewer { Content = Body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false });
         Body.Children.Add(new TextBlock { Text = title, Style = (Style)Application.Current.Resources["H2"], Margin = new Thickness(0, 0, 0, 10) });
         Content = wrap;
-        wrap.Children.Add(new Border { Child = Buttons, Margin = new Thickness(22, 0, 22, 20) });
     }
 
     protected TextBlock Para(string text, bool muted = true)

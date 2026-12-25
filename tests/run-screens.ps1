@@ -2,7 +2,7 @@
 # every screen. Each part runs from its own copy with its own data folder, so your settings, logs and ROMs aren't touched.
 #   tests\run-screens.ps1 -Rom stock.bin -Defs <definitions folder> [-Log pull.csv] [-Out <pictures folder>]
 #     [-BrzRom ZA1....bin -BrzDefs <folder>]   also runs an FR-S / BRZ / 86 from opening its ROM to writing a tune
-#     [-OldRom LF75300H.bin]   also sets the features up on a 2015-2018 WRX ROM, which has two maps instead of four
+#     [-OldRom LF75300H.bin]   also sets the features up on a 2015-2018 WRX ROM, which has two maps instead of four, and has the note about an ECU nobody has written yet
 #     -Parts docs -Scale 1.5 -Out docs\screenshots   retakes the pictures in the documentation, and nothing else
 param([Parameter(Mandatory)][string]$Rom, [Parameter(Mandatory)][string]$Defs, [string]$Log, [string]$Out = (Join-Path ([IO.Path]::GetTempPath()) 'raytuned-screens'),
       [string[]]$Parts = @('edit', 'live', 'logs', 'history', 'flash', 'small', 'ai', 'chat', 'beta', 'maps', 'launch', 'rolling', 'gears'), [string]$BrzRom, [string]$BrzDefs, [string]$OldRom, [double]$Scale = 1)

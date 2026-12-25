@@ -14,7 +14,7 @@ public static class RomCompare
         var list = new List<TableDifference>();
         foreach (var code in new[] { tune.Added, other.Added }.OfType<AddedCode>().DistinctBy(c => c.Name))
         {
-            string On(TuneDocument d) => d.Added?.Name == code.Name ? "On" : "Off";
+            string On(TuneDocument d) => d.Added?.Name != code.Name ? "Off" : d.OnePhoneRpm ? "On (one launch rpm for all maps from a phone)" : d.PhoneRpm ? "On (launch rpm from a phone)" : "On";
             if (On(tune) != On(other)) list.Add(new(code.Name, code.Folder, true, 1, 1, 0, "", false, $"{On(tune)} here, {On(other)} there"));
         }
         var theirs = other.Definition.Tables.GroupBy(t => t.Name).ToDictionary(g => g.Key, g => g.First());

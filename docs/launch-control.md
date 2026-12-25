@@ -23,8 +23,9 @@ Holds a launch rpm | Yes | Yes | Yes, one for each map
 Flat-foot shift | Yes, off until you turn it on | Yes, off until you turn it on | Yes, one for each map
 Pulls timing to build boost | No | Yes | Yes
 Builds boost in gear | No | Yes | Yes, off until you turn it on
+Launch rpm from a phone | No | [Yes](rolling-launch.md#the-launch-rpm-from-a-phone), off until you tick it | Yes, off until you tick it
 Maps to change between | No | No | 4, or 2 on the 2015–2018 WRX
-Places in the factory program it changes | 2 | 4 | 16
+Places in the factory program it changes | 2 | 4, or 5 with the phone | 16, or 17 with the phone
 What it runs as the ECU starts | Nothing | Nothing | Nothing
 Hands straight back to the factory code below | 1,500 rpm | 500 rpm | 500 rpm
 

@@ -194,7 +194,7 @@ public static class AiLimits
         private IEnumerable<string> Unsaved()
         {
             var saved = _doc.Comparable(_doc.Saved);
-            if (_doc.Added is { } added && !added.Present(_doc.Saved)) yield return added.Name.ToLowerInvariant();
+            if (_doc.Added is { } added && (!added.Present(_doc.Saved) || added.PhoneIn(_doc.Saved) != _doc.PhoneRpm || added.OneForAllIn(_doc.Saved) != _doc.OnePhoneRpm)) yield return added.Name.ToLowerInvariant();
             foreach (var d in _doc.Definition.Tables.GroupBy(t => t.Name).Select(g => g.First()))
             {
                 if (_doc.IsSwitch(d)) { if (_doc.Switch(d.Name) is { } s && s.Address >= 0 && s.Address + s.Length <= _doc.Work.Length && !_doc.Work.AsSpan(s.Address, s.Length).SequenceEqual(_doc.Saved.AsSpan(s.Address, s.Length))) yield return d.Name; }

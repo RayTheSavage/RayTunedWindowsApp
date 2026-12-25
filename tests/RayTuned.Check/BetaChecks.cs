@@ -62,13 +62,15 @@ static class BetaChecks
         check(Proven.ReadNote(RomLayout.Wrx2_5Mb) == null, "proven: a 2019–2021 WRX's ECU has been read in a real car");
         var others = RomLayout.All.Where(l => l != RomLayout.Wrx2_5Mb && l.Method != EcuMethod.None).ToList();
         check(others.Count == 6 && others.All(l => Proven.ReadNote(l)!.Contains(l.Name)), "proven: every other kind says it hasn't been read, by name");
+        check(Proven.WriteNote(RomLayout.Wrx2_5Mb) == null && others.All(l => Proven.WriteNote(l)!.Contains(l.Name)), "proven: a 2019–2021 WRX's ECU has been written in a real car, and every other kind says it hasn't");
         check(Proven.ReadNote(null) != null && Proven.WriteNote(null) != null, "proven: an ECU that isn't recognized isn't taken for a proven one");
         check(RomLayout.All.All(l => Proven.WriteNote(l, Array.Empty<RomLayout>())!.Contains("a real car yet, on any model")), "proven: with nothing written yet, every kind says so");
         var one = new[] { RomLayout.Wrx2_5Mb };
         check(Proven.WriteNote(RomLayout.Wrx2_5Mb, one) == null && Proven.WriteNote(RomLayout.Sh72531, one) is { } n && n.Contains("SH72531") && !n.Contains("any model"), "proven: once one kind is written, only the others still warn");
         // The page testers read has to say the same as the program.
         var page = Repo() is { } root ? File.ReadAllText(Path.Combine(root, "docs", "supported-cars.md")) : null;
-        check(page != null && page.Contains("Not confirmed on a real car yet, on any model") == (Proven.Written.Count == 0), "proven: the documentation agrees about writing");
+        var writing = page?.Split('\n').FirstOrDefault(l => l.StartsWith("| Writing the ECU |"));
+        check(writing != null && writing.Contains("**Worked on a real 2020 WRX.**") == Proven.Written.Contains(RomLayout.Wrx2_5Mb) && writing.Contains("on any model") == (Proven.Written.Count == 0), "proven: the documentation agrees about writing");
     }
 
     private static string? Repo()

@@ -3,9 +3,9 @@
 RayTuned can put four maps in one ROM, or two on the 2015–2018 WRX, so you can change between them from the driver's seat. The same
 feature adds launch control that builds boost, flat-foot shift, and a [rolling launch](rolling-launch.md) if you want it.
 
-> **It has run on one 2020 WRX so far, for one drive** on December 25, 2026. The map changed from the driver's seat, and the log shows the
-> car using map 2's boost and wastegate tables. That car has calibration `LF9G002T`. On the others, and for flat-foot shift, a different
-> launch rpm for each map, and **Start on the last map used**, it has only run in an emulator. Unlike a change to a table, map switching adds code. If that code has a fault, the engine may stall or not
+> **It has run on one 2020 WRX so far**, on two drives on December 25, 2026. The map changed from the driver's seat, and the logs show the
+> car using map 2's boost and wastegate tables, and holding a launch rpm set from a phone. That car has calibration `LF9G002T`. On the others, and for flat-foot shift, a different
+> launch rpm for each map (from the tune or a phone), and **Start on the last map used**, it has only run in an emulator. Unlike a change to a table, map switching adds code. If that code has a fault, the engine may stall or not
 > start. The code sleeps while the engine is off, so you should still be able to write another ROM, but nobody has tried that.
 > [What could go wrong](launch-control.md#if-something-goes-wrong). Have your backup ready, and another way to recover the ECU if you can.
 
@@ -23,7 +23,8 @@ and is the same for every map.
 3. Set the **launch rpm**. Every map starts with it, and you can change each one later.
 4. For a rolling launch, tick it.
 5. To start the engine on the map you used last, tick **Start on the last map used**. [What to know first](#which-map-it-starts-on).
-6. Select **Turn on**. You can change both ticks later, under **Manage…**.
+6. To set each map's launch rpm from a phone later, tick that. [How it works](rolling-launch.md#the-launch-rpm-from-a-phone).
+7. Select **Turn on**. You can change the ticks later, under **Manage…**.
 
 ![Map switching](screenshots/map-switching.png)
 

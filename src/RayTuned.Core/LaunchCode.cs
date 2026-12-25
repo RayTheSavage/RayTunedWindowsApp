@@ -13,9 +13,6 @@ public sealed record LaunchSettings(double Rpm, double? FlatFootRpm = null);
 /// </summary>
 public abstract class LaunchCode : AddedCode
 {
-    private byte[] _settings = Array.Empty<byte>();
-    private (int At, byte[] Bytes)[] _code = Array.Empty<(int, byte[])>();
-    private (int At, byte[] Factory, byte[] Ours)[] _calls = Array.Empty<(int, byte[], byte[])>();
     private int _revLimit;
 
     /// <summary>Where the launch rpm is in the settings. The flat-foot rpm comes right after it.</summary>
@@ -28,52 +25,47 @@ public abstract class LaunchCode : AddedCode
     {
         using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(file) ?? throw new InvalidOperationException(file + " is missing from the build");
         using var doc = JsonDocument.Parse(s);
-        static int A(JsonElement e) => Convert.ToInt32(e.GetString(), 16);
-        static byte[] B(JsonElement e) => Convert.FromHexString(e.GetString()!);
-        return doc.RootElement.GetProperty("roms").EnumerateArray().Select(r => new T
+        return doc.RootElement.GetProperty("roms").EnumerateArray().Select(r =>
         {
-            CalIds = r.GetProperty("calIds").EnumerateArray().Select(x => x.GetString()!).ToArray(),
-            Program = (A(r.GetProperty("program")[0]), A(r.GetProperty("program")[1])),
-            ProgramSha = r.GetProperty("programSha256").GetString()!,
-            Start = A(r.GetProperty("start")),
-            End = A(r.GetProperty("end")),
-            SettingsAt = A(r.GetProperty("settingsAt")),
-            _revLimit = A(r.GetProperty("revLimit")),
-            _settings = B(r.GetProperty("settings")),
-            _code = r.GetProperty("code").EnumerateArray().Select(x => (A(x[0]), B(x[1]))).ToArray(),
-            _calls = r.GetProperty("calls").EnumerateArray().Select(c => (A(c[0]), B(c[1]), B(c[2]))).ToArray(),
+            var t = new T
+            {
+                CalIds = r.GetProperty("calIds").EnumerateArray().Select(x => x.GetString()!).ToArray(),
+                Program = (Hex(r.GetProperty("program")[0]), Hex(r.GetProperty("program")[1])),
+                ProgramSha = r.GetProperty("programSha256").GetString()!,
+                Start = Hex(r.GetProperty("start")),
+                End = Hex(r.GetProperty("end")),
+                SettingsAt = Hex(r.GetProperty("settingsAt")),
+                _revLimit = Hex(r.GetProperty("revLimit")),
+            };
+            t.ReadParts(r, new[] { (t.SettingsAt, Blob(r.GetProperty("settings"))) });
+            return t;
         }).ToArray();
     }
 
     // ------------------------------------------------------------ turning it on and off
 
-    public override bool Present(byte[] rom) => _calls.Any(c => Has(rom, c.At, c.Ours));
+    public override string? WhyNot(byte[] rom) => NoRoom(rom, Start) ?? ((WithAPhone ?? Plain).Calls.All(c => c.At >= Program.Start && c.At < Program.End && Has(rom, c.At, c.Factory)) ? null : NotFactory);
 
-    protected override bool OtherVersion(byte[] rom) => OtherVersion(rom, _calls.Select(c => (c.At, c.Factory)));
-
-    public override string? WhyNot(byte[] rom) => NoRoom(rom, Start) ?? (_calls.All(c => c.At >= Program.Start && c.At < Program.End && Has(rom, c.At, c.Factory)) ? null : NotFactory);
-
-    protected override IEnumerable<(int Address, int Length)> TunerBytes() => new[] { (SettingsAt, _settings.Length) };
-
-    public override List<(int Address, byte[] Bytes)> TurnOn(byte[] rom)
+    protected override List<(int Address, byte[] Bytes)> TurnOn(byte[] rom, Parts parts)
     {
         if (WhyNot(rom) is { } no) throw new InvalidOperationException(no);
-        return _code.Append((SettingsAt, _settings)).Concat(_calls.Select(c => (c.At, c.Ours))).ToList();
+        return parts.Code.Concat(parts.Settings).Concat(parts.Calls.Select(c => (c.At, c.Ours))).ToList();
     }
 
     public override List<(int Address, byte[] Bytes)> TurnOff(byte[] rom)
     {
-        if (!_calls.All(c => Has(rom, c.At, c.Ours))) throw new InvalidOperationException($"{Name} isn't all there in this ROM, so it can't be taken out. Start again from a ROM without it.");
+        var calls = PartsIn(rom).Calls;
+        if (!calls.All(c => Has(rom, c.At, c.Ours))) throw new InvalidOperationException($"{Name} isn't all there in this ROM, so it can't be taken out. Start again from a ROM without it.");
         var empty = new byte[End - Start];
         Array.Fill(empty, (byte)0xFF);
-        return _calls.Select(c => (c.At, c.Factory)).Append((Start, empty)).ToList();
+        return calls.Select(c => (c.At, c.Factory)).Append((Start, empty)).ToList();
     }
 
     public override byte[] ToCompare(byte[] rom)
     {
         if (Present(rom)) return rom;
         var r = (byte[])rom.Clone();
-        _settings.CopyTo(r, SettingsAt);
+        Write(r, Plain.Settings);
         return r;
     }
 

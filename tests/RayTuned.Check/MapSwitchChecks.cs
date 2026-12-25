@@ -104,7 +104,7 @@ static class MapSwitchChecks
         doc.Undo(); doc.Undo();
 
         // ---- the checks before saving
-        check(TuneChecks.Run(doc).Contains(maps.NotProven) && maps.NotProven.StartsWith("Map switching and launch control are on. Map switching has run on one 2020 WRX so far, for one drive. If "), "maps: saving says how little it has run on a car");
+        check(TuneChecks.Run(doc).Contains(maps.NotProven) && maps.NotProven.StartsWith("Map switching and launch control are on. Map switching has only run on one 2020 WRX so far. If "), "maps: saving says how little it has run on a car");
         var target = doc.Table(MapSwitching.NameIn("Target Boost", 2));
         if (target != null && doc.Table(MapSwitching.NameIn("Overboost Limit", 2)) is { } cut)
         {

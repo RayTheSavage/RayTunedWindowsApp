@@ -83,6 +83,16 @@ public abstract class RomFeatureWindow : RtDialog
         return box;
     }
 
+    /// <summary>The tick that lets a phone set the launch rpm, and what it means.</summary>
+    protected CheckBox PhoneTick(StackPanel into)
+    {
+        var tick = new CheckBox { Content = "Let a phone set the launch rpm", IsChecked = Doc.PhoneRpm, IsEnabled = Doc.CanEdit, Margin = new Thickness(0, 5, 0, 3) };
+        into.Children.Add(tick);
+        return tick;
+    }
+
+    protected static string PhoneNote(AddedCode code) => $"A phone app that supports it can then pick another one{(code is MapSwitching ? " for each map" : "")}, from {AddedCode.LowestPhoneRpm:N0} to {AddedCode.HighestPhoneRpm:N0} rpm, without writing the ROM again. {code.PhoneTried}";
+
     /// <summary>What's in the box. Anything that isn't a number comes back as 0, which is out of range.</summary>
     protected static double Rpm(TextBox box) => double.TryParse(box.Text, NumberStyles.Number, CultureInfo.InvariantCulture, out var v) ? v : 0;
 }
@@ -93,7 +103,7 @@ public abstract class LaunchCodeWindow : RomFeatureWindow
     protected LaunchCodeWindow(TuneDocument doc, string title, double width) : base(doc, title, width) { }
 
     protected abstract LaunchCode Code { get; }
-    protected abstract void Set(LaunchSettings? settings);
+    protected abstract void Set(LaunchSettings? settings, bool phone);
     /// <summary>Said under the boxes before it's turned on.</summary>
     protected abstract string Before { get; }
     protected abstract string OffWarning { get; }
@@ -109,16 +119,18 @@ public abstract class LaunchCodeWindow : RomFeatureWindow
         void Show() => flatRpm.IsEnabled = Doc.CanEdit && flat.IsChecked == true;
         flat.Checked += (_, _) => Show(); flat.Unchecked += (_, _) => Show();
         Show();
+        var phone = Code.CanHavePhone ? PhoneTick(State) : null;
+        if (phone != null) Say(PhoneNote(Code), "Muted");
         LaunchSettings Wanted() => new(Rpm(rpm), flat.IsChecked == true ? Rpm(flatRpm) : null);
         if (!on)
         {
             Say(Before, "Muted");
-            TurnOnButton(() => Set(Wanted()));
+            TurnOnButton(() => Set(Wanted(), phone?.IsChecked == true));
             return;
         }
         Say($"It's on. The other settings are in the {Code.Folder} folder in the table list.", "Muted");
-        TurnOffButton($"Turn off {Code.Name.ToLowerInvariant()}?", OffWarning, () => Set(null), Fill);
-        var save = AddButton("Apply", () => Try(() => { Set(Wanted()); DialogResult = true; }), primary: true);
+        TurnOffButton($"Turn off {Code.Name.ToLowerInvariant()}?", OffWarning, () => Set(null, false), Fill);
+        var save = AddButton("Apply", () => Try(() => { Set(Wanted(), phone?.IsChecked == true); DialogResult = true; }), primary: true);
         save.IsDefault = true; save.IsEnabled = Doc.CanEdit;
     }
 }
@@ -136,7 +148,7 @@ public sealed class LaunchControlWindow : LaunchCodeWindow
     }
 
     protected override LaunchCode Code => Doc.Launch!;
-    protected override void Set(LaunchSettings? settings) => Doc.SetLaunchControl(settings);
+    protected override void Set(LaunchSettings? settings, bool phone) => Doc.SetLaunchControl(settings);
     protected override string Before => "This cuts fuel to hold the rpm and doesn't build extra boost. The launch control in rolling launch and in map switching does.";
     protected override string OffWarning => "The launch settings are removed from this tune. Everything else stays as it is.";
 }
@@ -156,7 +168,7 @@ public sealed class RollingLaunchWindow : LaunchCodeWindow
     }
 
     protected override LaunchCode Code => Doc.Rolling!;
-    protected override void Set(LaunchSettings? settings) => Doc.SetRollingLaunch(settings);
+    protected override void Set(LaunchSettings? settings, bool phone) => Doc.SetRollingLaunch(settings, phone);
     protected override string Before => (Doc.LaunchOn ? "It takes the place of the launch control that's on now, and keeps its settings. " : "") + "The boost targets, speeds and time limits are tables you can change once it's on.";
     protected override string OffWarning => "Rolling launch, launch control and their settings are removed from this tune. Everything else stays as it is.";
 }
@@ -194,7 +206,9 @@ public sealed class MapSwitchingWindow : RomFeatureWindow
             var last = new CheckBox { Content = LastMap, IsEnabled = Doc.CanEdit, Margin = new Thickness(0, 3, 0, 5) };
             State.Children.Add(last);
             Say(LastMapNote, "Muted");
-            TurnOnButton(() => Doc.SetMapSwitching(true, rpm == null ? null : Rpm(rpm), rolling.IsChecked == true, last.IsChecked == true));
+            var app = m.CanHavePhone ? PhoneTick(State) : null;
+            if (app != null) Say(PhoneNote(m), "Muted");
+            TurnOnButton(() => Doc.SetMapSwitching(true, rpm == null ? null : Rpm(rpm), rolling.IsChecked == true, last.IsChecked == true, app?.IsChecked == true));
             return;
         }
         Say($"It's on. The tables you already know are map 1. {(m.Maps == 2 ? "Map 2 has its own folder" : $"Maps 2 to {m.Maps} have their own folders")} in the table list, and the launch settings are under {MapSwitching.Category}.");
@@ -206,6 +220,19 @@ public sealed class MapSwitchingWindow : RomFeatureWindow
         start.Click += (_, _) => Try(() => Doc.SetStartOnLastMap(start.IsChecked == true));
         State.Children.Add(start);
         Say(LastMapNote, "Muted");
+        if (m.CanHavePhone)
+        {
+            var phone = PhoneTick(State);
+            phone.Click += (_, _) => { bool before = Doc.OnePhoneRpm; Try(() => Doc.SetPhoneRpm(phone.IsChecked == true)); if (before) Fill(); };
+            if (Doc.OnePhoneRpm)
+            {
+                Say("In this tune the phone sets one launch rpm for all maps. It can have one for each map now. The phone app has to support that too, so update it first.", "Muted");
+                var each = new Button { Content = "Give each map its own", IsEnabled = Doc.CanEdit, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 8) };
+                each.Click += (_, _) => { Try(() => Doc.SetPhoneRpm(true)); Fill(); };
+                State.Children.Add(each);
+            }
+            else Say(PhoneNote(m), "Muted");
+        }
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 4) };
         ComboBox Pick(int at) { var c = new ComboBox { Width = 90, IsEnabled = Doc.CanEdit }; for (int i = 1; i <= m.Maps; i++) c.Items.Add($"Map {i}"); c.SelectedIndex = at; return c; }
         var from = Pick(0); var to = Pick(1);
@@ -251,7 +278,7 @@ public sealed class BoostByGearWindow : RtDialog
         Body.Children.Add(g);
         Para((maps > 1 ? "The boost is the highest each map's Target Boost table asks for with that torque. All maps share the torque limits. " : "The boost is the highest your Target Boost table asks for with that torque. ")
             + "The ECU still adjusts it for intake temperature and altitude, as it always does. Stopped also counts while you pull away, and for a launch.");
-        Para("It worked in the emulator, and hasn't been tried on a car yet. To see it work, log Target Boost, Engine Speed and Vehicle Speed.");
+        Para("It has worked on one 2020 WRX so far. To see it work, log Target Boost, Engine Speed and Vehicle Speed.");
         AddButton("Close", () => DialogResult = false).IsCancel = true;
         AddButton("Open the table", () => DialogResult = true, primary: true).IsDefault = true;
     }
