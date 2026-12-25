@@ -9,8 +9,8 @@
 - **Map switching** for the same calibration: four maps in one ROM, changed with the cruise Cancel button, plus launch control that builds
   boost, flat-foot shift, and rolling launch if you want it. It starts on map 1, or on the last map used if you tick that. See
   [Map switching and launch control](docs/map-switching.md).
-- **Boost by gear** for every 2015–2021 WRX with a manual gearbox. The ECU has a torque limit for each gear that the definitions don't list.
-  RayTuned finds it, shows it as a table, and says what boost each gear gets. No code is added. Thanks to Jengacat for the tip. See
+- **Boost by gear** for every 2015–2021 WRX with a manual gearbox. It uses the ECU's own torque limit for each gear, a
+  table Jengacat found, and says what boost each gear gets. No code is added. See
   [Boost by gear](docs/boost-by-gear.md).
 - Graphs of a table whose rows have names, like the gears, show the names instead of counting them.
 - The code that launch control, rolling launch and map switching add sleeps while the engine is off, so a fault in it shouldn't stop you from writing another ROM.

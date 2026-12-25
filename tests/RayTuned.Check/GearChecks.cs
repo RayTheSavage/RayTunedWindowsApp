@@ -10,7 +10,7 @@ static class GearChecks
         TuneDocument Open(byte[] r, StockStore? store = null) => new("gears.bin", (byte[])r.Clone(), def, store);
         static int Nm(byte[] r, int cell) => (int)Math.Round(Bytes.U16(r, At + 2 * cell) / 80.0 - 200);
         var doc = Open(rom);
-        check(GearTorque.Find(rom) == At && doc.GearLimits is { Rows: 7, Cols: 1, X: null } && doc.Definition.Tables.Count == def.Tables.Count + 1 && def.Tables.All(t => t.Name != GearTorque.Table), "gears: the table is found in the ROM and added to the definition's");
+        check(GearTorque.Find(rom) == At && doc.GearLimits is { Rows: 7, Cols: 1, X: null } && doc.Definition.Tables.Count(x => x.Name == GearTorque.Table || x.Address == At) == 1, "gears: the table is found in the ROM, and the definition has it once");
         if (doc.GearLimits is not { } t) return;
         check(t.Y!.Labels(rom).SequenceEqual(new[] { "Stopped", "1st", "2nd", "3rd", "4th", "5th", "6th" }) && t.Codec.Units == doc.Table("Maximum Torque (DAM)")!.Codec.Units, $"gears: a row for each gear, in the units of the table beside it ({t.Codec.Units})");
         check(doc.Values(t).All(v => Math.Abs(v - 258.1) < 0.1) && Enumerable.Range(0, 8).All(i => Nm(rom, i) == 350) && !doc.IsChanged(t) && doc.ChangedTables().Count == 0, "gears: it's 350 Nm in every gear from the factory, and nothing counts as changed");
@@ -84,8 +84,26 @@ static class GearChecks
         check(new[] { "CVT", "AT/CVT", "", null }.All(b => GearTorque.AddTo(For(b), rom) is (_, null)) && new[] { "MT", "6MT" }.All(b => GearTorque.AddTo(For(b), rom) is (_, GearTorque.Table)), "gears: only for a manual gearbox, because the ECU doesn't use it for others");
         ResolvedDefinition Newer(string id) => new() { RomId = def.RomId with { InternalIdString = id }, Scalings = def.Scalings, Tables = def.Tables, MissingIncludes = def.MissingIncludes, SourceFile = def.SourceFile, Format = def.Format };
         check(new[] { "LHBH000A", "LV9N101C", "ZA1JK00G" }.All(id => GearTorque.AddTo(Newer(id), rom) is (_, null)), "gears: only for the calibrations whose program was read, so not for a 2022 or newer WRX");
+        // Jengacat's definitions have it since December 2026, with eight rows numbered 0 to 7. The window counted on seven and crashed.
+        var listed = new ResolvedDefinition
+        {
+            RomId = def.RomId, MissingIncludes = def.MissingIncludes, SourceFile = def.SourceFile, Format = def.Format,
+            Scalings = new(def.Scalings) { ["listed"] = new() { Name = "listed", Units = "ft-lb", ToExpr = "(x/80-200)*0.7375621", FromExpr = "(x/0.7375621+200)*80", Format = "0.0", StorageType = "uint16", Endian = "big" },
+                ["gear"] = new() { Name = "gear", Units = "gear", ToExpr = "x", FromExpr = "x", Format = "0", StorageType = "uint8", Endian = "big" } },
+            Tables = def.Tables.Where(x => x.Name != GearTorque.Table).Append(new()
+            {
+                Name = GearTorque.Table, Type = "2D", Level = 3, Scaling = "listed", Address = At, Category = "Torque & Throttle//Torque Limits & Engine Protection",
+                Axes = new() { new TableDef { Name = "Gear", Type = "Y Axis", Elements = 8, Scaling = "gear", Address = At + 16 } },
+            }).ToList(),
+        };
+        var theirs = new TuneDocument("gears.bin", (byte[])rom.Clone(), listed, null);
+        check(theirs.GearLimits is { Rows: 7, Cols: 1 } g && g.Y!.Labels(rom).SequenceEqual(GearTorque.Rows) && g.Codec.Address == At && theirs.Definition.Tables.Count(x => x.Name == GearTorque.Table) == 1, "gears: a definition that has the table already gets the same seven named rows, once");
+        theirs.SetMapSwitching(true, null, true, true);
+        theirs.SetValues(theirs.GearLimits!, Enumerable.Range(0, 7).Select(i => (i, 200 * Lb)).ToArray(), "test");
+        check(About(theirs).Count > 0 && theirs.Definition.Tables.Count(x => x.Name == GearTorque.Table) == 1, "gears: and saving works there with every gear lowered");
+        check(GearTorque.AddTo(theirs.Definition, rom) is (var twice, GearTorque.Table) && twice.Tables.Count == theirs.Definition.Tables.Count, "gears: opening a tune with a definition that already went through this doesn't add it twice");
         var named = new List<TableDef>(def.Tables) { new() { Name = "Torque Limit (Gear)", Type = "2D", Scaling = def.Tables.First(x => x.Name == "Maximum Torque (DAM)").Scaling, Address = At, Axes = new() { new TableDef { Name = "Gear", Type = "Static Y Axis", StaticData = GearTorque.Rows.ToList() } } } };
-        check(GearTorque.AddTo(For("MT", named), rom) is ({ } same, "Torque Limit (Gear)") && same.Tables.Count == named.Count, "gears: once the definitions have the table themselves, that one is used");
+        check(GearTorque.AddTo(For("MT", named), rom) is ({ } same, GearTorque.Table) && same.Tables.Count(x => x.Address == At) == 1, "gears: one that has it under another name doesn't show it twice");
         var moved = (byte[])rom.Clone(); moved[At + 16] = 9;
         check(GearTorque.Find(moved) == null && Open(moved).GearLimits == null && GearTorque.Find(new byte[0x280000]) == null && GearTorque.Find(rom[..0x20000]) == null, "gears: a ROM without it, or part of one, doesn't get it");
     }

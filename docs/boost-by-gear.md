@@ -3,8 +3,9 @@
 Less boost in the gears you pick, so the car doesn't just spin its tires in 1st and 2nd, and all of it higher up.
 
 The ECU already has what this needs: a **torque limit for each gear**. The factory set it as high as the car ever asks for, 350 Nm
-(258 lb-ft) in every gear, so it does nothing. RayTuned finds that table in your ROM and shows it as **Maximum Torque by Gear**.
-Nothing is added to the program, so it's no riskier than a change to any other table.
+(258 lb-ft) in every gear, so it does nothing. The table is called **Transmission Torque Limit by Gear (Manual)**, and Jengacat's
+definitions have it since December 2026. If yours are older, RayTuned finds it in the ROM. Nothing is added to the program, so it's no
+riskier than a change to any other table.
 
 > **It hasn't been tried on a car yet.** It has only run in an emulator, on the real program from the ROM. Start with one gear, and check
 > it in a log.
@@ -56,6 +57,9 @@ once you're rolling. Lower it too if the tires already spin as you pull away.
 
 The ECU works out the gear from the car's speed and the engine speed, so it expects the factory gear ratios and tire size. If you changed
 either by a lot, it can pick the wrong row.
+
+If your tune raises the other torque limits past 258 lb-ft, raise this one too in the gears that should get it. It holds torque there
+otherwise.
 
 If the ECU finds certain faults, it stops using the table, and every gear gets full torque again.
 

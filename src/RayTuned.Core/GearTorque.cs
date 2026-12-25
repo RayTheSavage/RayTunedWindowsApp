@@ -5,16 +5,21 @@ namespace RayTuned.Core;
 /// <summary>
 /// Boost by gear, with a table the factory left in the 2015–2021 WRX: the most torque a manual car may ask for in each gear. The ECU looks
 /// up its boost target and wastegate duty with the torque it's asking for, so a gear that gets less torque gets less boost. The factory
-/// has 350 Nm in every gear, which changes nothing. The definitions don't have the table, so it's found in the ROM and added.
+/// has 350 Nm in every gear, which changes nothing. Jengacat's definitions have the table since December 2026. For older ones it's found in
+/// the ROM and added under the same name.
 /// </summary>
 public static class GearTorque
 {
-    public const string Name = "Boost by gear", Table = "Maximum Torque by Gear";
-    /// <summary>The first row counts while the car stands still or is only just moving. The ECU has an eighth, for a 7th gear these cars don't have.</summary>
+    public const string Name = "Boost by gear", Table = "Transmission Torque Limit by Gear (Manual)";
+    /// <summary>
+    /// The rows. The first counts while the car stands still or is only just moving. The ECU has an eighth, for a 7th gear these cars don't have.
+    /// The definitions number them 0 to 7; here they always have these names, and the eighth is left out.
+    /// </summary>
     public static readonly IReadOnlyList<string> Rows = new[] { "Stopped", "1st", "2nd", "3rd", "4th", "5th", "6th" };
     /// <summary>The table next to it, which the definitions do have. It gives the units and the folder.</summary>
     private const string Neighbor = "Maximum Torque (DAM)";
     private const int Cells = 8;
+    private const string OwnScaling = "RayTuned gear torque limit";
     /// <summary>The 2015–2021 WRX. The code that uses the table was read in these. Newer cars may have it too, but nobody has looked.</summary>
     private static readonly string[] Known = { "LF7", "LF9" };
 
@@ -36,29 +41,28 @@ public static class GearTorque
         return both.Count == 1 ? both[0].Key : null;
     }
 
-    /// <summary>The definition with the table in it, and the name it has there. The same definition and null if the ROM hasn't got it, or the car isn't a manual 2015–2021 WRX: the ECU only uses it with a manual gearbox.</summary>
+    /// <summary>The definition with the table in it once, its gears by name, and what the table is called. The same definition and null if the ROM hasn't got it, or the car isn't a manual 2015–2021 WRX: the ECU only uses it with a manual gearbox.</summary>
     public static (ResolvedDefinition Definition, string? Table) AddTo(ResolvedDefinition def, byte[] rom)
     {
         if (def.IsForTunerRom || !Known.Any(k => def.RomId.InternalIdString?.StartsWith(k, StringComparison.Ordinal) == true)) return (def, null);
         if (def.RomId.Transmission?.Trim().EndsWith("MT", StringComparison.OrdinalIgnoreCase) != true) return (def, null);
         if (def.Tables.FirstOrDefault(t => t.Name == Neighbor) is not { } beside || Find(rom) is not { } at) return (def, null);
-        if (def.Tables.FirstOrDefault(t => t.Address == at) is { } known) return (def, known.Name);
+        // If the definition has it, this takes its place: same bytes, but with names for the gears.
+        var others = def.Tables.Where(t => t.Name != Table && t.Address != at);
         def.Scalings.TryGetValue(beside.Scaling ?? "", out var scale);
         // The ECU stores torque as (Nm + 200) x 80. If the definition reads it some other way than Nm or lb-ft, Nm is used.
         if (scale is not { StorageType: "uint16", ToExpr: not null, FromExpr: not null } || Nm(new ScalingExpr(scale.ToExpr).Eval(Raw(350)), scale.Units) is not (> 349 and < 351))
             scale = new Scaling { Name = "", Units = "Nm", ToExpr = "x/80-200", FromExpr = "(x+200)*80", Format = "%0.0f", StorageType = "uint16", Endian = "big" };
         double Shown(double nm) => Math.Round(new ScalingExpr(scale.ToExpr!).Eval(Raw(nm)));
-        var scalings = new Dictionary<string, Scaling>(def.Scalings) { [Table] = scale with { Name = Table, Min = Shown(100), Max = Shown(600), Step = 5 } };
-        var tables = new List<TableDef>(def.Tables)
-        {
+        var scalings = new Dictionary<string, Scaling>(def.Scalings) { [OwnScaling] = scale with { Name = OwnScaling, Min = Shown(100), Max = Shown(600), Step = 5 } };
+        var tables = others.Append(
             new()
             {
-                Name = Table, Category = beside.Category, Level = 1, Type = "2D", Scaling = Table, Address = at,
+                Name = Table, Category = beside.Category, Level = 1, Type = "2D", Scaling = OwnScaling, Address = at,
                 Description = "Boost by gear. The most torque the ECU may ask for in each gear. It looks up its boost target with that torque, so a lower number means less boost in that gear, and a little less throttle. "
-                    + "The factory has the same number in every gear, as high as the car ever asks for. Stopped also counts while you pull away, and for a launch. Manual cars only. There's no Monitor copy to match.",
+                    + "The factory has the same number in every gear, as high as the car ever asks for. If you raise the other torque limits past it, raise it too. Stopped also counts while you pull away, and for a launch. Manual cars only. There's no Monitor copy to match.",
                 Axes = new() { new TableDef { Name = "Gear", Type = "Static Y Axis", StaticData = Rows.ToList() } },
-            },
-        };
+            }).ToList();
         return (new ResolvedDefinition { RomId = def.RomId, Scalings = scalings, Tables = tables, MissingIncludes = def.MissingIncludes, SourceFile = def.SourceFile, Format = def.Format }, Table);
     }
 
