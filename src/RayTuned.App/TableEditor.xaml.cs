@@ -149,10 +149,11 @@ public partial class TableEditor : UserControl
         else if (curve)
         {
             var axis = t.Rows > 1 ? t.Y : t.X;
+            var named = axis?.Values(Doc.Work) == null && axis?.FixedLabels is { } l && l.Length == t.Cells ? l : null;
             var x = axis?.Values(Doc.Work) is { } av && av.Length == t.Cells ? av : Enumerable.Range(1, t.Cells).Select(i => (double)i).ToArray();
             double[]? sug = null;
             if (Suggestion?.HasChanges == true && SuggestionsOn) { sug = (double[])v.Clone(); foreach (var c in Suggestion.Changes) sug[t.Index(c.Row, c.Col)] = c.Suggested; }
-            Curve.Show(x, shown, View == GridView.Tune ? refv : null, View == GridView.Tune ? sug : null, AxisName(axis), t.Codec.Units, _s.RefName, t.Codec.Format);
+            Curve.Show(x, shown, View == GridView.Tune ? refv : null, View == GridView.Tune ? sug : null, AxisName(axis), t.Codec.Units, _s.RefName, t.Codec.Format, named);
         }
     }
 

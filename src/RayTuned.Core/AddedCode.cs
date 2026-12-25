@@ -1,0 +1,187 @@
+namespace RayTuned.Core;
+
+public enum FeatureState
+{
+    Off,
+    On,
+    /// <summary>Part of it is there, but it isn't all as RayTuned writes it, so it's left alone.</summary>
+    Damaged,
+}
+
+/// <summary>
+/// A feature that needs code of RayTuned's own in the ROM, with settings that show up as tables. They change the same
+/// places in the factory program, so a ROM has one of them at most. It has to be worked out for each calibration.
+/// </summary>
+public abstract class AddedCode
+{
+    /// <summary>What a fault in the code could do. All of it goes straight back to the factory code while the engine is off, and that's when a car is written.</summary>
+    public const string Fault = "If the added code has a fault, the engine may stall or not start. It sleeps while the engine is off, so you should still be able to write another ROM, but nobody has tried that.";
+
+    /// <summary>For the ones that have never run in a real ECU.</summary>
+    public const string IfItFails = Fault + " Test it on a bench ECU first.";
+
+    /// <summary>The factory program, up to the first unused byte after it, and its fingerprint.</summary>
+    protected (int Start, int End) Program { get; set; }
+    protected string ProgramSha { get; set; } = "";
+    /// <summary>The end of the space it uses.</summary>
+    protected int End { get; set; }
+    protected int SettingsAt { get; set; }
+
+    public string CalId { get; protected set; } = "";
+    public abstract string Name { get; }
+    /// <summary>The folder its settings are in.</summary>
+    public abstract string Folder { get; }
+    /// <summary>Said wherever a ROM with it is saved or written: how much it has been tried, and what a fault could do.</summary>
+    public abstract string NotProven { get; }
+    /// <summary>Said when only part of it is in the ROM.</summary>
+    public abstract string NotWhole { get; }
+
+    /// <summary>A quick look: the factory code calls ours. <see cref="StateOf"/> checks all of it.</summary>
+    public abstract bool Present(byte[] rom);
+    /// <summary>Why it can't be turned on in this ROM, or null if it can.</summary>
+    public abstract string? WhyNot(byte[] rom);
+    /// <summary>What to write to turn it on, with its settings as they come.</summary>
+    public abstract List<(int Address, byte[] Bytes)> TurnOn(byte[] rom);
+    /// <summary>What to write to take it out.</summary>
+    public abstract List<(int Address, byte[] Bytes)> TurnOff(byte[] rom);
+    /// <summary>The bytes that are the tuner's to change.</summary>
+    protected abstract IEnumerable<(int Address, int Length)> TunerBytes();
+    /// <summary>The definition with its tables added.</summary>
+    public abstract ResolvedDefinition Extend(ResolvedDefinition def);
+    /// <summary>
+    /// A ROM without it, with its tables filled in as they come. Only for comparing tables with a tune that has it: the code
+    /// isn't in there. A ROM that has it is returned as it is.
+    /// </summary>
+    public abstract byte[] ToCompare(byte[] rom);
+
+    /// <summary>Everything there is for this ROM.</summary>
+    public static IReadOnlyList<AddedCode> For(byte[] rom) => new AddedCode?[] { MapSwitching.For(rom), RollingLaunch.For(rom), LaunchControl.For(rom) }.OfType<AddedCode>().ToList();
+
+    /// <summary>What's in this ROM, and whether all of it is.</summary>
+    public static (AddedCode? Code, FeatureState State) In(byte[] rom)
+    {
+        var all = For(rom);
+        if (all.FirstOrDefault(c => c.Present(rom)) is { } c) return (c, c.StateOf(rom));
+        return all.FirstOrDefault(c => c.OtherVersion(rom)) is { } other ? (other, FeatureState.Damaged) : (null, FeatureState.Off);
+    }
+
+    /// <summary>All the places it changes are changed, but not to this version of it, and its space isn't empty: another version of RayTuned put it there.</summary>
+    protected abstract bool OtherVersion(byte[] rom);
+    protected bool OtherVersion(byte[] rom, IEnumerable<(int At, byte[] Factory)> calls) => rom.AsSpan(Program.End, End - Program.End).IndexOfAnyExcept((byte)0xFF) >= 0 && calls.All(c => !Has(rom, c.At, c.Factory));
+
+    /// <summary>True for a table that's only there because one of them is on.</summary>
+    public static bool Adds(TableDef t) => MapSwitching.Adds(t) || RollingLaunch.Adds(t) || LaunchControl.Adds(t);
+
+    public FeatureState StateOf(byte[] rom)
+    {
+        if (!Present(rom)) return FeatureState.Off;
+        // Take it out, put it back, and see whether the same code comes out. Only the settings and the tables themselves may differ.
+        var again = (byte[])rom.Clone();
+        try { Write(again, TurnOff(rom)); if (WhyNot(again) != null) return FeatureState.Damaged; Write(again, TurnOn(again)); }
+        catch (InvalidOperationException) { return FeatureState.Damaged; }
+        foreach (var (a, n) in TunerBytes()) Array.Copy(rom, a, again, a, n);
+        return again.AsSpan(Program.Start, End - Program.Start).SequenceEqual(rom.AsSpan(Program.Start, End - Program.Start)) ? FeatureState.On : FeatureState.Damaged;
+    }
+
+    public static void Write(byte[] rom, IEnumerable<(int Address, byte[] Bytes)> writes) { foreach (var (a, b) in writes) b.CopyTo(rom, a); }
+
+    protected static bool Has(byte[] rom, int at, ReadOnlySpan<byte> bytes) => at >= 0 && at + bytes.Length <= rom.Length && rom.AsSpan(at, bytes.Length).SequenceEqual(bytes);
+
+    /// <summary>What they all need: the factory program, and room for ours after it.</summary>
+    protected string? NoRoom(byte[] rom, int from)
+    {
+        if (Present(rom)) return "It's already in this ROM.";
+        if (rom.AsSpan(from, End - from).IndexOfAnyExcept((byte)0xFF) >= 0) return "Something is already stored in the part of the ROM it needs. If this tune came from an older version of RayTuned, save it, open it again and then turn this on.";
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.AsSpan(Program.Start, Program.End - Program.Start))).Equals(ProgramSha, StringComparison.OrdinalIgnoreCase) ? null : NotFactory;
+    }
+
+    protected string NotFactory => $"The program in this ROM isn't the factory one, so another tool has changed more than its tables. {Name} is only safe on the factory program.";
+
+    // ------------------------------------------------------------ the settings, as tables
+
+    /// <summary>One setting: the table it shows up as, and where it is after <see cref="SettingsAt"/>. With more than one row it's one for each map, 16 bytes apart.</summary>
+    protected sealed record Setting(string Name, int At, int Rows = 1);
+
+    protected abstract IReadOnlyList<Setting> Settings { get; }
+
+    /// <summary>What to write to give this one the settings <paramref name="from"/> has in <paramref name="rom"/>, wherever both have the same one. Every map gets them.</summary>
+    public List<(int Address, byte[] Bytes)> Carry(AddedCode from, byte[] rom)
+    {
+        var w = new List<(int, byte[])>();
+        foreach (var s in Settings)
+            if (from.Settings.FirstOrDefault(x => x.Name == s.Name) is { } old)
+                for (int i = 0; i < s.Rows; i++) w.Add((SettingsAt + s.At + 16 * i, rom.AsSpan(from.SettingsAt + old.At, Meaning(s.Name, null).Scale.StorageType!.EndsWith("16") ? 2 : 1).ToArray()));
+        return w;
+    }
+
+    /// <summary>The definition with the settings added as tables.</summary>
+    protected ResolvedDefinition WithSettings(ResolvedDefinition def, string ownScaling)
+    {
+        var scalings = new Dictionary<string, Scaling>(def.Scalings);
+        var tables = new List<TableDef>(def.Tables);
+        bool maps = Settings.Any(s => s.Rows > 1);
+        foreach (var s in Settings)
+        {
+            var (scale, description) = Meaning(s.Name, def);
+            bool perMap = s.Rows > 1;
+            var key = ownScaling + s.Name;
+            scalings[key] = scale with { Name = key, Endian = "big" };
+            tables.Add(new TableDef
+            {
+                Name = s.Name, Category = Folder, Level = 1, Scaling = key, Address = SettingsAt + s.At, Description = description + (maps && !perMap ? " The same on every map." : ""),
+                Type = perMap ? "2D" : "1D", SizeY = perMap ? s.Rows : null, Stride = perMap ? 16 : null,
+                Axes = perMap ? new() { new TableDef { Name = "Map number", Type = "Static Y Axis", StaticData = Enumerable.Range(1, s.Rows).Select(i => $"Map {i}").ToList() } } : new(),
+            });
+        }
+        return new ResolvedDefinition { RomId = def.RomId, Scalings = scalings, Tables = tables, MissingIncludes = def.MissingIncludes, SourceFile = def.SourceFile, Format = def.Format };
+    }
+
+    /// <summary>How a setting reads and what it does. A setting means the same in all of them.</summary>
+    private static (Scaling Scale, string Description) Meaning(string name, ResolvedDefinition? def)
+    {
+        // Boost reads the way the definition writes Target Boost, which the ECU stores the same way.
+        Scaling? boost = null;
+        def?.Scalings.TryGetValue(def.Tables.FirstOrDefault(t => t.Name == "Target Boost")?.Scaling ?? "", out boost);
+        if (boost is not { StorageType: "uint16", ToExpr: not null, FromExpr: not null }) boost = new Scaling { Name = "", Units = "kPa abs", ToExpr = "(x+3404)/256", FromExpr = "x*256-3404", StorageType = "uint16", Step = 1 };
+        bool us = boost.Units?.StartsWith("psi", StringComparison.OrdinalIgnoreCase) == true;
+        double Kpa(double k) => us ? k * 0.1450377 - (boost.Units!.Contains("gauge") ? 101.325 * 0.1450377 : 0) : k;
+        var pressure = boost with { Min = Kpa(100), Max = Kpa(200), Format = us ? "%0.1f" : "%0.0f" };
+        var pedal = Scale("%", "x/2.56", "x*2.56", "uint8", 0, 20, 99, 5);
+        Scaling Speed(double min, double max, double step) => Scale("km/h", "x", "x", "uint8", 0, min, max, step);
+        Scaling Seconds(double min, double max, double step) => Scale("seconds", "x/100", "x*100", "uint16", 1, min, max, step);
+        return name switch
+        {
+            LaunchControl.FirstTable => (Rpm(), "The engine speed launch control holds with the clutch in, the pedal down and the car stopped. Above the rev limit it's off."),
+            "Launch Boost Target" => (pressure, "Launch control pulls timing to build boost until it gets here, then timing goes back to normal. It's a starting point: how much boost it really makes hasn't been tested."),
+            "Launch Timing Pull per kPa" => (Scale("degrees", "x/32", "x*32", "uint8", 2, 0, 2, 0.125), "How much timing comes out for each kPa (0.145 psi) that boost is under the target. Rolling launch uses it too."),
+            "Launch Timing Pull Limit" => (Scale("degrees", "x/2", "x*2", "uint8", 1, 0, 30, 1), "The most timing launch control and rolling launch may take out. 0 turns boost building off and keeps the rpm limit."),
+            "Launch Lowest Timing" => (Scale("degrees", "x/2", "x*2", "int8", 1, -20, 20, 1), "Launch control and rolling launch never pull timing below this. Late timing is hard on the turbo and the catalytic converter."),
+            "Launch and Flat-Foot Pedal" => (pedal, "The least accelerator pedal for launch control and flat-foot shift."),
+            "Launch Top Speed" => (Speed(0, 20, 1), "Launch control works up to this speed."),
+            "Flat-Foot Shift RPM" => (Rpm(12799), "The engine speed held when the clutch goes in while driving with the pedal down, so you can shift without lifting. Above the rev limit it's off, and 12,800 is how it's switched off."),
+            "Flat-Foot Lowest Speed" => (Speed(10, 250, 5), "Flat-foot shift works from this speed up."),
+            "Launch Timing Pull Time Limit" => (Seconds(1, 15, 1), "The longest launch control and rolling launch may pull timing at a stretch. After that it needs as long again to cool down. The rpm limit keeps working."),
+            "Launch Lowest Coolant Temperature" => (us ? Scale("F", "x/409.6*1.8-40", "(x+40)/1.8*409.6", "uint16", 0, 104, 212, 5) : Scale("C", "x/409.6-40", "(x+40)*409.6", "uint16", 0, 40, 100, 5), "Launch control pulls no timing while the engine is colder than this, though the rpm limit still works. Rolling launch doesn't work at all below it."),
+            RollingLaunch.BoostTable => (pressure, "Rolling launch pulls timing to build boost until it gets here, then timing goes back to normal. It's a starting point: how much boost it really makes hasn't been tested."),
+            RollingLaunch.TimeTable => (Seconds(0, 10, 0.5), "The longest rolling launch holds the engine. After that full power comes back by itself, even with Cancel still held. 0 turns rolling launch off."),
+            "Rolling Launch Pedal" => (pedal, "The least accelerator pedal for rolling launch. Lifting off below it ends the hold."),
+            "Rolling Launch Lowest Speed" => (Speed(20, 250, 5), "Rolling launch works from this speed up."),
+            "Rolling Launch Top Speed" => (Speed(20, 250, 5), "Rolling launch works up to this speed."),
+            "Rolling Launch Lowest RPM" => (Rpm(), "Rolling launch can start from this engine speed up. It holds the speed the engine was at."),
+            "Rolling Launch Highest RPM" => (Rpm(), "Rolling launch can start up to this engine speed. It does nothing at or above the rev limit."),
+            "Number of Maps" => (Scale("", "x", "x", "uint8", 0, 1, 4, 1), "How many maps the Cancel button goes through."),
+            MapSwitching.LastMapTable => (Scale("", "x", "x", "uint8", 0, 0, 1, 1), "1 starts the engine on the map used last. 0 always starts on map 1. If the ECU has lost its memory, as when the battery was off, it starts on map 1."),
+            "Map Change Hold Time" => (Seconds(0.5, 5, 0.5), "How long to hold cruise Cancel for the next map. The car has to be stopped, with the engine running and your foot off the pedal."),
+            _ => throw new ArgumentException(name),
+        };
+    }
+
+    /// <summary>A scaling for one of the settings, which are all our own.</summary>
+    protected static Scaling Scale(string units, string to, string from, string storage, int decimals, double min, double max, double step) =>
+        new() { Name = "", Units = units, ToExpr = to, FromExpr = from, StorageType = storage, Format = $"%0.{decimals}f", Min = min, Max = max, Step = step };
+
+    protected const double RpmPerCount = 0.1953125;
+    public const double LowestLaunchRpm = 2000, HighestLaunchRpm = 9000;
+    protected static Scaling Rpm(double max = HighestLaunchRpm) => Scale("rpm", "x*0.1953125", "x/0.1953125", "uint16", 0, LowestLaunchRpm, max, 50);
+    protected static byte[] RpmBytes(double rpm) { var b = new byte[2]; System.Buffers.Binary.BinaryPrimitives.WriteUInt16BigEndian(b, (ushort)Math.Clamp(Math.Round(rpm / RpmPerCount), 0, 65535)); return b; }
+}

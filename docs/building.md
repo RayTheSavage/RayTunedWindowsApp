@@ -38,7 +38,7 @@ powershell -ExecutionPolicy Bypass -File tests\run-screens.ps1 -Rom stock.bin -D
 ```
 
 It uses its own data folder, so your settings, logs and ROMs aren't touched. To retake the pictures in this documentation, add
-`-Parts docs -Scale 1.5 -Out docs\screenshots`, and use the folder with Jengacat's `…_RomRaider.xml` files.
+`-Parts docs -Scale 1.5 -Out docs\screenshots`, and use the folder with Jengacat's `…_RomRaider.xml` files, or the ones RayTuned has installed in `%AppData%\RayTuned\definitions\jengacat`.
 
 ## If you share a build
 

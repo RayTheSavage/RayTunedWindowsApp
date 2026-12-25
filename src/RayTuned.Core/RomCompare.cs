@@ -12,6 +12,11 @@ public static class RomCompare
     public static List<TableDifference> Differences(TuneDocument tune, TuneDocument other)
     {
         var list = new List<TableDifference>();
+        foreach (var code in new[] { tune.Added, other.Added }.OfType<AddedCode>().DistinctBy(c => c.Name))
+        {
+            string On(TuneDocument d) => d.Added?.Name == code.Name ? "On" : "Off";
+            if (On(tune) != On(other)) list.Add(new(code.Name, code.Folder, true, 1, 1, 0, "", false, $"{On(tune)} here, {On(other)} there"));
+        }
         var theirs = other.Definition.Tables.GroupBy(t => t.Name).ToDictionary(g => g.Key, g => g.First());
         foreach (var def in tune.Definition.Tables.GroupBy(t => t.Name).Select(g => g.First()))
         {

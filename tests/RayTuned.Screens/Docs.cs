@@ -28,6 +28,11 @@ internal static class Docs
     {
         var tmp = Path.Combine(AppPaths.DataRoot, "staged");
         var files = Directory.GetFiles(from, "*RomRaider.xml");
+        if (files.Length == 0)   // definitions RayTuned has already installed
+        {
+            foreach (var p in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories)) { var to = Path.Combine(DefinitionsDownloader.DefaultTargetDir, Path.GetRelativePath(from, p)); Directory.CreateDirectory(Path.GetDirectoryName(to)!); File.Copy(p, to, true); }
+            return;
+        }
         Parallel.ForEach(files, p => { using var s = File.OpenRead(p); DefinitionsDownloader.SplitStreamAsync(s, Path.Combine(tmp, Path.GetFileName(p))).GetAwaiter().GetResult(); });
         foreach (var p in files) DefinitionsDownloader.InstallPlatform(Path.Combine(tmp, Path.GetFileName(p)), Path.GetFileName(p), DefinitionsDownloader.DefaultTargetDir);
         File.WriteAllText(Path.Combine(DefinitionsDownloader.DefaultTargetDir, "versions.json"), "{}");
@@ -73,6 +78,24 @@ internal static class Docs
         await Shot(main, "tune-compare");
         main.Tune.CloseActive();
         await ShotDialog(new SaveTuneWindow(doc, TuneChecks.Run(doc)), "tune-save");
+
+        // ---- launch control, rolling launch, map switching and boost by gear, and back to the tune without them
+        await ShotDialog(new LaunchControlWindow(doc), "launch-control");
+        await ShotDialog(new RollingLaunchWindow(doc), "rolling-launch");
+        await ShotDialog(new MapSwitchingWindow(doc), "map-switching");
+        doc.SetMapSwitching(true);
+        var launch = doc.Table(MapSwitching.FirstTable)!;
+        doc.SetValues(launch, new[] { (1, 3500.0), (2, 4500.0), (3, 8000.0) }, "docs");
+        main.Tune.ShowAdded();
+        await Task.Delay(700);
+        await Shot(main, "map-switching-on");
+        while (doc.MapsOn) doc.Undo();
+        doc.SetValues(doc.GearLimits!, new[] { (1, 200.0), (2, 220.0), (3, 240.0) }, "docs");
+        await ShotTable(main, main.Tune.OpenTable(GearTorque.Table)!, "boost-by-gear-on");
+        await ShotDialog(new BoostByGearWindow(doc), "boost-by-gear");
+        main.Tune.CloseActive();
+        doc.Undo();
+        await Task.Delay(500);
 
         // ---- a saved drive
         var drive = Path.Combine(AppPaths.Logs, "raytuned_2026-12-20_18-04-11.csv");

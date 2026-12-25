@@ -133,6 +133,10 @@ public static class Program
         var doc = session.Doc;
         if (_part == "brz") { await Brz(main, doc); return; }
         if (_part == "ai") { await Ai.Run(main, doc); return; }
+        if (_part == "maps") { await Maps.Run(main, doc, rom); return; }
+        if (_part == "launch") { await Maps.Launch(main, doc, rom); return; }
+        if (_part == "rolling") { await Maps.Rolling(main, doc, rom); return; }
+        if (_part == "gears") { await Maps.Gears(main, doc, rom); return; }
         if (_part == "chat") { await Chat.Run(main, doc, log); return; }
         if (_part == "beta") { await Beta.Run(main, rom); return; }
         _ign = doc.Definition.Tables.First(t => t.Name.StartsWith("Primary Ignition")).Name;

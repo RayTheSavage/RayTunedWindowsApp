@@ -5,7 +5,7 @@ using RayTuned.Core;
 // "--part flash" (or roms, logging, features and so on) runs one group; the groups share nothing, so tests/run-checks.ps1 runs them side by side.
 int partAt = Array.IndexOf(args, "--part");
 string? partName = partAt >= 0 ? args[partAt + 1] : null;
-if (partName is not (null or "flash" or "flash2" or "roms" or "logging" or "rest" or "brz" or "brz2" or "cars" or "cars15" or "cars40" or "defs" or "features" or "ai")) { Console.WriteLine($"Unknown part {partName}"); return 2; }
+if (partName is not (null or "flash" or "flash2" or "roms" or "logging" or "rest" or "brz" or "brz2" or "cars" or "cars15" or "cars40" or "defs" or "features" or "ai" or "maps")) { Console.WriteLine($"Unknown part {partName}"); return 2; }
 bool Part(string name) => partName == null || partName == name;
 var rootArg = args.Where((_, i) => partAt < 0 || (i != partAt && i != partAt + 1)).FirstOrDefault();
 var root = rootArg ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "GT86 Files");
@@ -1224,6 +1224,18 @@ if (Part("rest"))
     Check(afr > 0 && boost > 0 && Math.Abs(log.At(2, afr) - 11.8) < 1e-9, "viewer resolves AFR/Boost channels by role");
     int row = LogSeries.NearestRow(log.TimeS, 0.09);
     Check(row == 1 && Math.Abs(log.At(row, boost) - 10.5) < 1e-9, "scrub to 0.09 s reads the 100 ms sample's boost");
+}
+
+// ---- map switching, launch control, rolling launch and boost by gear, on the owner's real LF9G002T ROM ----
+if (Part("maps"))
+{
+    string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "ROM_LF9G002T_2026-11-28_14-29-44.bin");
+    string folder = Path.Combine(root, "wrx-2015-2021", "subaru-dit-defs", "definitions", "ecuflash", "Imperial");
+    var lib = new DefinitionLibrary();
+    if (Directory.Exists(folder)) { lib.Folders.Add(folder); lib.Refresh(); }
+    if (!File.Exists(file)) Console.WriteLine($"SKIP  {file} not found");
+    else if (File.ReadAllBytes(file) is var rom && lib.MatchesFor(rom).FirstOrDefault() is { } match) { MapSwitchChecks.Run(Check, rom, lib.Resolve(match)); LaunchChecks.Run(Check, rom, lib.Resolve(match)); RollingChecks.Run(Check, rom, lib.Resolve(match)); GearChecks.Run(Check, rom, lib.Resolve(match)); GearChecks.Others(Check, lib, new[] { wrxRoms, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "party pack") }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, "*.bin", SearchOption.AllDirectories))); }
+    else Console.WriteLine($"SKIP  no LF9G002T definition in {folder}");
 }
 
 // ---- 2.5 MB tune editing (2019–2021 WRX): the owner's real LF9G002T ROM through the full editor ----

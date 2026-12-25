@@ -59,6 +59,8 @@ public sealed record TableDef
     public int? Elements { get; init; }
     public int? SizeX { get; init; }
     public int? SizeY { get; init; }
+    /// <summary>Bytes from one value to the next, if they aren't side by side. No definition file has this; it's for tables RayTuned adds itself.</summary>
+    public int? Stride { get; init; }
     public string? Scaling { get; init; }
     public int? Level { get; init; }
     public string? Description { get; init; }
@@ -453,6 +455,7 @@ public static class DefinitionResolver
             Elements = o.Elements ?? b.Elements,
             SizeX = o.SizeX ?? b.SizeX,
             SizeY = o.SizeY ?? b.SizeY,
+            Stride = o.Stride ?? b.Stride,
             Scaling = o.Scaling ?? b.Scaling,
             Level = o.Level ?? b.Level,
             Description = o.Description ?? b.Description,

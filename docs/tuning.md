@@ -46,6 +46,15 @@ value and the change for the selected cell.
 RayTuned keeps a copy of each factory ROM you open. That's how it can show a tune against its own stock ROM later, even if
 you only open the tune.
 
+## Launch control, rolling launch, map switching and boost by gear
+
+On a 2020 WRX with calibration `LF9G002T`, RayTuned can add [launch control](launch-control.md), a
+[rolling launch](rolling-launch.md), or [four maps in one ROM](map-switching.md) with both of those included. They're under
+**ROM features**, at the bottom left, and a ROM has one of the three.
+
+[Boost by gear](boost-by-gear.md) is there too, for every 2015–2021 WRX with a manual gearbox. It's a factory table that lowers boost in the
+gears you pick, and it goes with any of them.
+
 ## Compare with another ROM
 
 **File**, **Compare with another ROM…** lists every table that differs, how many cells, and the largest difference.
@@ -77,6 +86,8 @@ RayTuned looks through what you changed and warns you about:
 - a boost target higher than the ECU can read, or above the overboost cut
 - a MAF curve that stops rising
 - a torque table that no longer matches its *Monitor* copy, which can make the ECU cut power
+- [launch control](launch-control.md), [rolling launch](rolling-launch.md) and [map switching](map-switching.md), because they add code, and have run on one car at most
+- a launch boost target that [boost by gear](boost-by-gear.md) may not let the car reach
 
 These are warnings, and you can still save. The same checks run again on the Flash page. They catch common slips; they can't
 tell whether a tune is right for your engine.

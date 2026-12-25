@@ -13,12 +13,15 @@ public sealed class ValueCodec
     public int Address { get; }
     public int BytesPer { get; }
     public int Count { get; }
-    public int Size => Count * BytesPer;
+    /// <summary>Bytes from one value to the next. The same as <see cref="BytesPer"/> unless something else sits in between.</summary>
+    public int Stride { get; }
+    /// <summary>Bytes from the first value to the end of the last.</summary>
+    public int Size => (Count - 1) * Stride + BytesPer;
     public int Decimals { get; }
     public string Units { get; }
     public Scaling Scaling { get; }
 
-    public ValueCodec(string name, int? address, Scaling? scaling, int count)
+    public ValueCodec(string name, int? address, Scaling? scaling, int count, int? stride = null)
     {
         Name = name;
         Address = address ?? throw new InvalidDataException($"{name} has no address in this definition");
@@ -42,14 +45,26 @@ public sealed class ValueCodec
         _toReal = new ScalingExpr(scaling.ToExpr);
         _toRaw = new ScalingExpr(scaling.FromExpr);
         Count = count;
+        Stride = stride ?? BytesPer;
         Units = scaling.Units ?? "";
         var m = Regex.Match(scaling.Format ?? "", @"\.(\d+)f");
         Decimals = m.Success ? Math.Min(6, int.Parse(m.Groups[1].Value)) : 2;
     }
 
-    public int CellAddress(int i) => Address + i * BytesPer;
+    public int CellAddress(int i) => Address + i * Stride;
 
-    private double RawAt(byte[] rom, int i) => RawFrom(rom, Address + i * BytesPer);
+    /// <summary>True if one value's bytes are the same in two ROMs.</summary>
+    public bool SameCell(byte[] a, byte[] b, int i) => a.AsSpan(CellAddress(i), BytesPer).SequenceEqual(b.AsSpan(CellAddress(i), BytesPer));
+
+    /// <summary>True if every value's bytes are the same in two ROMs.</summary>
+    public bool Same(byte[] a, byte[] b)
+    {
+        if (Stride == BytesPer) return a.AsSpan(Address, Size).SequenceEqual(b.AsSpan(Address, Size));
+        for (int i = 0; i < Count; i++) if (!SameCell(a, b, i)) return false;
+        return true;
+    }
+
+    private double RawAt(byte[] rom, int i) => RawFrom(rom, CellAddress(i));
 
     private double RawFrom(byte[] rom, int a)
     {
@@ -297,7 +312,7 @@ public sealed class RomTable
             Def = t,
             Rows = rows,
             Cols = cols,
-            Codec = new ValueCodec(name, t.Address, scaling, rows * cols),
+            Codec = new ValueCodec(name, t.Address, scaling, rows * cols, t.Stride),
             X = Axis(xa, cols),
             Y = Axis(ya, rows),
         };

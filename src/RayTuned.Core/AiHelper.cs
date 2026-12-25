@@ -334,6 +334,11 @@ public sealed class AiHelper
         b.AppendLine(s.NotesFile != null ? "The owner shares a notes file: read it with owner_notes." : "The owner hasn't shared a notes file.");
         b.AppendLine();
 
+        if (d.MapsOn) b.AppendLine($"Map switching is on. The driver picks one of {d.MapSwitching!.Maps} maps by holding the cruise Cancel button. The plain table names are map 1; names that end in [Map 2] and so on belong to the other maps. You can read those but not change them, or the launch control settings. A log doesn't say which map it was driven on, so ask before you use one.\n");
+        if (d.LaunchOn) b.AppendLine($"Launch control is on: stopped, with the clutch in and the pedal down, it cuts cylinders to hold {d.Launch!.Read(d.Work).Rpm:N0} rpm. Don't read those parts of a log as a pull. You can read its settings but not change them.\n");
+        if (d.RollingOn) b.AppendLine($"Launch control is on: stopped, with the clutch in and the pedal down, it cuts cylinders to hold {d.Rolling!.Read(d.Work).Rpm:N0} rpm and pulls timing to build boost. You can read its settings but not change them.\n");
+        if (d.RollingWorks) b.AppendLine("Rolling launch is on: in gear, with the pedal down and the cruise Cancel button held, it cuts cylinders to hold the rpm the engine was at, and pulls timing to build boost. That lasts a few seconds at most. In a log it looks like a full-throttle pull whose rpm stops climbing, with very late timing. Don't read those parts as a pull, or as knock.\n");
+        if (d.GearLimits is { } gears && d.IsChanged(gears)) b.AppendLine($"Boost by gear is in use: {gears.Name} holds torque, and with it the boost target, lower in some gears. Read that table before you judge a pull, because a target boost under the Target Boost table's full-load numbers can be meant. You can't change it.\n");
         var changed = d.ChangedTables();
         b.AppendLine(changed.Count == 0 ? "No table differs from stock." : $"Tables that differ from stock ({changed.Count}): {string.Join("; ", changed.Take(60))}{(changed.Count > 60 ? "; and more" : "")}.");
         var warn = TuneChecks.Run(d);
@@ -390,13 +395,13 @@ public sealed class AiHelper
         switch (v.ToLowerInvariant())
         {
             case "now": return (d.Work, "now");
-            case "saved": return (d.Saved, "as last saved");
-            case "stock": return (d.Stock, d.Status.Kind == RomKind.Unverified ? "as opened (no factory ROM is known)" : "stock");
+            case "saved": return (d.Comparable(d.Saved), "as last saved");
+            case "stock": return (d.Reference, d.Status.Kind == RomKind.Unverified ? "as opened (no factory ROM is known)" : "stock");
         }
         var e = s.History?.Find(v) ?? throw new Refusal($"There's no version \"{v}\". Use now, saved, stock or an id from car_history.");
         if (e.CalId != Cal(d)) throw new Refusal($"Version {v} is for calibration {e.CalId}, not {Cal(d)}, so its cells don't line up.");
         var rom = s.History!.Rom(e);
-        return rom != null && rom.Length == d.Work.Length ? (rom, $"in {Path.GetFileName(e.File)}, {Stamp(e.When)}") : throw new Refusal($"The copy of version {v} is gone.");
+        return rom != null && rom.Length == d.Work.Length ? (d.Comparable(rom), $"in {Path.GetFileName(e.File)}, {Stamp(e.When)}") : throw new Refusal($"The copy of version {v} is gone.");
     }
 
     private static string ReadTable(AiState s, string name, string version, string? against)

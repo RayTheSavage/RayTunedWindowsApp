@@ -43,6 +43,7 @@ public sealed class CurveChart : ChartBase
 {
     private double[] _x = Array.Empty<double>(), _y = Array.Empty<double>();
     private double[]? _ref, _sug;
+    private string[]? _names;
     private string _xName = "", _yUnits = "", _refName = "Stock";
     private Func<double, string> _fmt = v => v.ToString("0.##", CultureInfo.InvariantCulture);
     private double? _mark;
@@ -64,8 +65,10 @@ public sealed class CurveChart : ChartBase
         MouseLeave += (_, _) => { _hover = -1; InvalidateVisual(); };
     }
 
-    public void Show(double[] x, double[] y, double[]? reference, double[]? suggested, string xName, string yUnits, string refName, Func<double, string> fmt)
+    /// <param name="names">What the points are called, for an axis that isn't numbers, like the gears. <paramref name="x"/> then counts them from 1.</param>
+    public void Show(double[] x, double[] y, double[]? reference, double[]? suggested, string xName, string yUnits, string refName, Func<double, string> fmt, string[]? names = null)
     {
+        _names = names;
         (_x, _y, _ref, _sug, _xName, _yUnits, _refName, _fmt) = (x, y, reference, suggested, xName, yUnits, refName, fmt);
         InvalidateVisual();
     }
@@ -102,10 +105,12 @@ public sealed class CurveChart : ChartBase
             var ft = T(Num(y, ymax - ymin), Faint);
             dc.DrawText(ft, new(_l - ft.Width - 7, p.Y - ft.Height / 2));
         }
-        foreach (var x in Ticks(xmin, xmax, Math.Max(2, (int)((_r - _l) / 90))))
+        // Every name if they fit, or every second or third one.
+        int skip = _names == null ? 1 : Math.Max(1, (int)Math.Ceiling(_x.Length * (_names.Max(n => T(n).Width) + 10) / (_r - _l)));
+        foreach (var x in _names != null ? _x.Where((_, i) => i % skip == 0) : Ticks(xmin, xmax, Math.Max(2, (int)((_r - _l) / 90))))
         {
             var p = P(x, ymin);
-            var ft = T(Num(x, xmax - xmin), Faint);
+            var ft = T(_names != null ? _names[Array.IndexOf(_x, x)] : Num(x, xmax - xmin), Faint);
             dc.DrawText(ft, new(p.X - ft.Width / 2, _b + 4));
         }
         dc.DrawLine(AxisPen, new(_l, _b), new(_r, _b));
@@ -128,7 +133,7 @@ public sealed class CurveChart : ChartBase
             var p = P(_x[_hover], _y[_hover]);
             dc.DrawLine(CursorPen, new(p.X, _t), new(p.X, _b));
             dc.DrawEllipse(Series1, new Pen(Bg, 2), p, 5, 5);
-            var s = $"{Num(_x[_hover], (xmax - xmin) / 50)}   {_fmt(_y[_hover])} {_yUnits}" + (refDiffers ? $"   {_refName.ToLowerInvariant()} {_fmt(_ref![_hover])}" : "") + (_sug != null ? $"   suggested {_fmt(_sug[_hover])}" : "");
+            var s = $"{(_names != null ? _names[_hover] : Num(_x[_hover], (xmax - xmin) / 50))}   {_fmt(_y[_hover])} {_yUnits}" + (refDiffers ? $"   {_refName.ToLowerInvariant()} {_fmt(_ref![_hover])}" : "") + (_sug != null ? $"   suggested {_fmt(_sug[_hover])}" : "");
             var ft = T(s, Ink, 11.5);
             double tx = Math.Clamp(p.X + 10, _l, Math.Max(_l, _r - ft.Width - 12));
             dc.DrawRoundedRectangle(Tip, AxisPen, new(tx - 6, _t + 2, ft.Width + 12, ft.Height + 6), 4, 4);

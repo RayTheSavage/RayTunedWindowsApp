@@ -26,7 +26,7 @@ public sealed class FlashView : ScrollViewer, IWorkspace
     private bool _erased;            // an unfinished write left the ECU without a program
     private IDisposable? _hold;      // keeps logging off an erased ECU
     private CancellationTokenSource? _cts;
-    private bool _okVolts, _okBackup, _okCal;
+    private bool _okVolts, _okBackup, _okCal, _okAdded;
 
     private readonly StackPanel _car = new(), _checks = new(), _recover = new();
     private readonly TextBlock _backupText = Ui.Text("", "Muted", wrap: true), _fileText = Ui.Text("", "Muted", wrap: true), _writeText = Ui.Text("", "Muted", wrap: true);
@@ -135,7 +135,7 @@ public sealed class FlashView : ScrollViewer, IWorkspace
             _lastSession = Conn.Session;
             _volts = Conn.Volts;
             _rpm = null;
-            _okVolts = _okCal = false;
+            _okVolts = _okCal = _okAdded = false;
             if (IsVisible && Conn.IsConnected) _ = ReadStateAsync();
         }
         Update();
@@ -372,6 +372,8 @@ public sealed class FlashView : ScrollViewer, IWorkspace
     private ulong _tuneKey;
     /// <summary>What the tune checks said about the chosen file, or null while they're running.</summary>
     private List<string>? _tuneNotes;
+    /// <summary>Whether the chosen file has map switching, launch control or rolling launch in it. Worked out with the notes.</summary>
+    private (AddedCode? Code, FeatureState State) _tuneAdded;
 
     /// <summary>Runs the same checks as saving does, once per file, away from the screen.</summary>
     private void CheckTune(byte[] file)
@@ -383,6 +385,8 @@ public sealed class FlashView : ScrollViewer, IWorkspace
         if (key == _tuneKey) return;
         _tuneKey = key;
         _tuneNotes = null;
+        _tuneAdded = AddedCode.In(file);
+        _okAdded = false;
         _ = Task.Run(() =>
         {
             var layout = RomLayout.For(file);
@@ -440,9 +444,12 @@ public sealed class FlashView : ScrollViewer, IWorkspace
         void TuneLines(byte[] file)
         {
             CheckTune(file);
+            var (code, state) = _tuneAdded;
+            if (state == FeatureState.On) Line(null, code!.NotProven, Ack("I have a way to recover this ECU if it doesn't start", _okAdded, v => _okAdded = v));
+            else if (state == FeatureState.Damaged) Line(false, code!.NotWhole);
             if (_tuneNotes == null) Line(null, "Looking through the tune…");
-            else if (_tuneNotes.Count == 0) Line(true, "No large change to fuel, timing, rev limit or boost stands out.");
-            else foreach (var w in _tuneNotes) Line(null, w);
+            else if (_tuneNotes.All(w => w == code?.NotProven)) Line(true, "No large change to fuel, timing, rev limit or boost stands out.");
+            else foreach (var w in _tuneNotes.Where(w => w != code?.NotProven && w != code?.NotWhole)) Line(null, w);
         }
 
         if (!on || Conn.Session is not { } session) { Line(false, "Connect to the car at the top right."); return false; }

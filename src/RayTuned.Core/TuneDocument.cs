@@ -16,10 +16,12 @@ public sealed class TuneDocument
     public byte[] Stock { get; }
     public byte[] Work { get; }
     public RomStatus Status { get; }
-    public ResolvedDefinition Definition { get; }
+    /// <summary>The ROM's tables. With map switching or launch control on, the tables that come with it are in here too.</summary>
+    public ResolvedDefinition Definition { get; private set; }
 
     private readonly Stack<Edit> _undo = new(), _redo = new();
     private readonly Dictionary<string, RomTable?> _tables = new();
+    private readonly Dictionary<string, string> _errors = new();
     public event Action? Changed;
 
     /// <param name="stockCopies">This PC's factory ROM copies: a tune of one of them is compared against it.</param>
@@ -27,7 +29,8 @@ public sealed class TuneDocument
     {
         FilePath = filePath;
         Original = rom;
-        Definition = definition;
+        (_plain, _gearTable) = GearTorque.AddTo(definition, rom);
+        Definition = _plain;
         Status = RomCheck.Classify(rom, stockCopies);
         Stock = Status.Kind switch
         {
@@ -37,16 +40,182 @@ public sealed class TuneDocument
         };
         Work = (byte[])rom.Clone();
         Saved = SavedFile = rom;
+        MapSwitching = RayTuned.Core.MapSwitching.For(rom);
+        Launch = LaunchControl.For(rom);
+        Rolling = RollingLaunch.For(rom);
+        if (AddedCode.In(rom) is (var broken, FeatureState.Damaged)) _damaged = broken;
+        CheckAdded();
     }
 
     private TuneDocument(TuneDocument from)
     {
         (FilePath, Original, Stock, Status, Definition, Saved, SavedFile) = (from.FilePath, from.Original, from.Stock, from.Status, from.Definition, from.Saved, from.SavedFile);
+        (_gearTable, _plain, _with, _stockWith, MapSwitching, Launch, Rolling, _damaged, Added) = (from._gearTable, from._plain, new(from._with), new(from._stockWith), from.MapSwitching, from.Launch, from.Rolling, from._damaged, from.Added);
         Work = (byte[])from.Work.Clone();
     }
 
     /// <summary>A separate copy with the edits so far, to try changes on. Nothing done to it reaches this one.</summary>
     public TuneDocument Copy() => new(this);
+
+    private readonly string? _gearTable;
+    /// <summary>The most torque in each gear, which is how boost by gear is set, or null if this car hasn't got it. See <see cref="GearTorque"/>.</summary>
+    public RomTable? GearLimits => _gearTable is { } n ? Table(n) : null;
+
+    // ------------------------------------------------------------ map switching, launch control and rolling launch
+
+    private readonly ResolvedDefinition _plain;
+    private readonly Dictionary<AddedCode, ResolvedDefinition> _with = new();
+    private readonly Dictionary<AddedCode, byte[]> _stockWith = new();
+    private readonly AddedCode? _damaged;
+
+    /// <summary>Map switching for this calibration, or null if it hasn't been worked out for it.</summary>
+    public MapSwitching? MapSwitching { get; }
+    /// <summary>Launch control on its own for this calibration, or null if it hasn't been worked out for it.</summary>
+    public LaunchControl? Launch { get; }
+    /// <summary>Rolling launch for this calibration, with launch control in it, or null if it hasn't been worked out for it.</summary>
+    public RollingLaunch? Rolling { get; }
+    /// <summary>Which of them is on in the tune as it is now. They share the same places in the program, so it's one at most.</summary>
+    public AddedCode? Added { get; private set; }
+    public bool MapsOn => Added != null && Added == MapSwitching;
+    public bool LaunchOn => Added != null && Added == Launch;
+    public bool RollingOn => Added != null && Added == Rolling;
+    /// <summary>One of them is in the ROM, but not all of it.</summary>
+    public AddedCode? Damaged => _damaged?.Present(Work) == true ? _damaged : null;
+
+    /// <summary>What <paramref name="code"/> is in the tune as it is now.</summary>
+    public FeatureState StateOf(AddedCode? code) => code == null ? FeatureState.Off : code == Added ? FeatureState.On : code == Damaged ? FeatureState.Damaged : FeatureState.Off;
+
+    /// <summary>Follows the bytes, so undo and redo bring the tables back and take them away again.</summary>
+    private void CheckAdded()
+    {
+        var now = new AddedCode?[] { MapSwitching, Rolling, Launch }.FirstOrDefault(c => c != null && c != _damaged && c.Present(Work));
+        if (now == Added) return;
+        Added = now;
+        if (now != null && !_with.ContainsKey(now)) _with[now] = now.Extend(_plain);
+        Definition = now == null ? _plain : _with[now];
+        // Forget what was said about the tables that just came or went.
+        var known = _plain.Tables.Select(t => t.Name).ToHashSet();
+        foreach (var n in _tables.Keys.Where(n => !known.Contains(n)).ToList()) _tables.Remove(n);
+        foreach (var n in _errors.Keys.Where(n => !known.Contains(n)).ToList()) _errors.Remove(n);
+    }
+
+    /// <summary>What the tables are compared with to say what's changed: <see cref="Stock"/>, with the tables of what's been added as they come.</summary>
+    public byte[] Reference
+    {
+        get
+        {
+            if (Added is not { } a) return Stock;
+            if (!_stockWith.TryGetValue(a, out var r)) _stockWith[a] = r = a.ToCompare(Stock);
+            return r;
+        }
+    }
+
+    /// <summary>Another ROM of this calibration, with the added tables as they come if the tune has them and the ROM doesn't, so every table has something to be compared with.</summary>
+    public byte[] Comparable(byte[] rom) => ReferenceEquals(rom, Stock) ? Reference : Added != null && rom.Length == Work.Length ? Added.ToCompare(rom) : rom;
+
+    /// <summary>Why <paramref name="code"/> can't be turned on in this tune, or null if it can.</summary>
+    public string? WhyNot(AddedCode code)
+    {
+        if (!CanEdit) return "This ROM is view-only.";
+        if (Damaged is { } d) return d.NotWhole;
+        if (code == Launch && MapsOn) return "Map switching has launch control of its own. To use launch control alone, turn map switching off first.";
+        if (code == Launch && RollingOn) return "Rolling launch has launch control of its own. To use launch control alone, turn rolling launch off first.";
+        if (code == Rolling && MapsOn) return "Map switching has rolling launch of its own. To use rolling launch without the maps, turn map switching off first.";
+        return code.WhyNot(Added == code ? Work : Without());
+    }
+
+    /// <summary>The tune as it is now, with nothing added.</summary>
+    private byte[] Without()
+    {
+        var rom = (byte[])Work.Clone();
+        if (Added is { } a) AddedCode.Write(rom, a.TurnOff(rom));
+        return rom;
+    }
+
+    /// <summary>The tune with <paramref name="code"/> in place of what was added before. The settings both of them have go along.</summary>
+    private byte[] With(AddedCode code)
+    {
+        if (WhyNot(code) is { } no) throw new InvalidOperationException(no);
+        var rom = Without();
+        AddedCode.Write(rom, code.TurnOn(rom));
+        if (Added is { } had) AddedCode.Write(rom, code.Carry(had, Work));
+        return rom;
+    }
+
+    /// <summary>Turns map switching on or off. Launch control or rolling launch on its own gives way to it, and its settings go along. Throws with a plain reason if it can't be done.</summary>
+    /// <param name="launchRpm">The launch rpm for every map.</param>
+    /// <param name="rolling">Whether it comes with rolling launch. Null leaves that as it is.</param>
+    public void SetMapSwitching(bool on, double? launchRpm = null, bool? rolling = null, bool lastMap = false)
+    {
+        if (!CanEdit) throw new InvalidOperationException("This ROM is view-only.");
+        if (MapSwitching is not { } m) throw new InvalidOperationException("Map switching hasn't been worked out for this ROM yet.");
+        if (on == MapsOn) return;
+        if (!on) { Become(Without(), "Turn off map switching", m); return; }
+        var rom = With(m);
+        if (launchRpm is { } r) { Launch?.Check(Work, new(r)); AddedCode.Write(rom, m.SetLaunch(r)); }
+        if (rolling is { } roll && roll != m.RollingIn(rom)) AddedCode.Write(rom, m.SetRolling(roll));
+        if (lastMap) AddedCode.Write(rom, m.SetLastMap(true));
+        Become(rom, "Turn on map switching", m);
+    }
+
+    /// <summary>Whether a rolling launch works in this tune, on its own or as part of map switching. A time limit of 0 turns it off in both.</summary>
+    public bool RollingWorks => Table(RollingLaunch.TimeTable) is { } t && Values(t)[0] > 0;
+
+    /// <summary>Turns map switching's own rolling launch on or off.</summary>
+    public void SetMapRolling(bool on)
+    {
+        if (!CanEdit || !MapsOn) throw new InvalidOperationException("Map switching isn't on in this tune.");
+        if (on == MapSwitching!.RollingIn(Work)) return;
+        var rom = (byte[])Work.Clone();
+        AddedCode.Write(rom, MapSwitching.SetRolling(on));
+        Become(rom, on ? "Turn on rolling launch" : "Turn off rolling launch", MapSwitching);
+    }
+
+    /// <summary>Whether the engine starts on the map used last, instead of always on map 1.</summary>
+    public bool StartsOnLastMap => MapsOn && MapSwitching!.LastMapIn(Work);
+
+    public void SetStartOnLastMap(bool on)
+    {
+        if (!CanEdit || !MapsOn) throw new InvalidOperationException("Map switching isn't on in this tune.");
+        if (on == StartsOnLastMap) return;
+        var rom = (byte[])Work.Clone();
+        AddedCode.Write(rom, MapSwitching!.SetLastMap(on));
+        Become(rom, on ? "Start on the last map" : "Always start on map 1", MapSwitching);
+    }
+
+    /// <summary>Turns launch control on its own on with these speeds, changes them if it's on, or turns it off with null. Throws with a plain reason if it can't be done.</summary>
+    public void SetLaunchControl(LaunchSettings? settings) => SetLaunch(Launch, "Launch control", settings);
+
+    /// <summary>The same for rolling launch, which takes the place of launch control on its own.</summary>
+    public void SetRollingLaunch(LaunchSettings? settings) => SetLaunch(Rolling, "Rolling launch", settings);
+
+    private void SetLaunch(LaunchCode? code, string name, LaunchSettings? settings)
+    {
+        if (!CanEdit) throw new InvalidOperationException("This ROM is view-only.");
+        if (code is not { } l) throw new InvalidOperationException($"{name} hasn't been worked out for this ROM yet.");
+        bool on = Added == l;
+        if (settings == null) { if (on) Become(Without(), $"Turn off {name.ToLowerInvariant()}", l); return; }
+        var rom = on ? (byte[])Work.Clone() : With(l);
+        AddedCode.Write(rom, l.Set(rom, settings));
+        Become(rom, on ? $"Set launch rpm to {settings.Rpm:N0}" : $"Turn on {name.ToLowerInvariant()}", l);
+    }
+
+    /// <summary>Makes one map's tables the same as another's. Maps count from 1.</summary>
+    public void CopyMap(int from, int to)
+    {
+        if (!CanEdit || !MapsOn) throw new InvalidOperationException("Map switching isn't on in this tune.");
+        var rom = (byte[])Work.Clone();
+        AddedCode.Write(rom, MapSwitching!.CopyMap(rom, from, to));
+        Become(rom, $"Copy map {from} to map {to}", MapSwitching);
+    }
+
+    /// <summary>Changes the tune to these bytes, as one edit.</summary>
+    private void Become(byte[] rom, string description, AddedCode code)
+    {
+        var writes = RomCheck.Diff(Work, rom, Array.Empty<(int, int)>()).Select(d => (d.Address, Work[d.Address..(d.Address + d.Bytes.Length)], d.Bytes)).ToList();
+        foreach (var (a, _, b) in writes) if (RomLayoutGuard(a, b.Length)) throw new InvalidOperationException($"{Bytes.Addr(a)} is in a protected part of the ROM.");
+        if (writes.Count > 0) Apply(new Edit(description, code.Folder, writes));
+    }
 
     /// <summary>The ROM as it was opened or last saved: what the edits in hand are measured from.</summary>
     public byte[] Saved { get; private set; }
@@ -107,7 +276,6 @@ public sealed class TuneDocument
         return _tables[name] = t;
     }
 
-    private readonly Dictionary<string, string> _errors = new();
     public string? TableError(string name) => _errors.TryGetValue(name, out var e) ? e : null;
 
     private readonly Dictionary<string, SwitchTable?> _switches = new();
@@ -147,22 +315,12 @@ public sealed class TuneDocument
     }
 
     public double[] Values(RomTable t) => t.Codec.Read(Work);
-    public double[] StockValues(RomTable t) => t.Codec.Read(Stock);
+    public double[] StockValues(RomTable t) => t.Codec.Read(Reference);
 
     /// <summary>True if any byte of the table differs from the factory ROM.</summary>
-    public bool IsChanged(RomTable t)
-    {
-        var c = t.Codec;
-        for (int i = c.Address; i < c.Address + c.Size; i++) if (Work[i] != Stock[i]) return true;
-        return false;
-    }
+    public bool IsChanged(RomTable t) => !t.Codec.Same(Work, Reference);
 
-    public bool IsCellChanged(RomTable t, int index)
-    {
-        int a = t.Codec.CellAddress(index);
-        for (int i = a; i < a + t.Codec.BytesPer; i++) if (Work[i] != Stock[i]) return true;
-        return false;
-    }
+    public bool IsCellChanged(RomTable t, int index) => !t.Codec.SameCell(Work, Reference, index);
 
     /// <summary>Writes new values (all or nothing). Throws with a plain reason if any value can't be stored.</summary>
     public void SetValues(RomTable t, IReadOnlyList<(int Index, double Value)> values, string description) => SetValues(new[] { (t, values) }, description);
@@ -197,6 +355,7 @@ public sealed class TuneDocument
         foreach (var (a, _, nb) in e.Writes) nb.CopyTo(Work, a);
         _undo.Push(e);
         _redo.Clear();
+        CheckAdded();
         Changed?.Invoke();
     }
 
@@ -205,6 +364,7 @@ public sealed class TuneDocument
         if (!_undo.TryPop(out var e)) return null;
         foreach (var (a, old, _) in e.Writes) old.CopyTo(Work, a);
         _redo.Push(e);
+        CheckAdded();
         Changed?.Invoke();
         return e;
     }
@@ -214,6 +374,7 @@ public sealed class TuneDocument
         if (!_redo.TryPop(out var e)) return null;
         foreach (var (a, _, nb) in e.Writes) nb.CopyTo(Work, a);
         _undo.Push(e);
+        CheckAdded();
         Changed?.Invoke();
         return e;
     }

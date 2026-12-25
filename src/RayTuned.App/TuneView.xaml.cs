@@ -93,7 +93,8 @@ public partial class TuneView : UserControl
     {
         CloseAll();
         Session = session;
-        session.Doc.Changed += () => { _preview = null; _afterEdit.Stop(); _afterEdit.Start(); DocStateChanged?.Invoke(); };
+        _shown = session.Doc.Definition;
+        session.Doc.Changed += () => { if (!ReferenceEquals(_shown, session.Doc.Definition)) TablesChanged(); _preview = null; _afterEdit.Stop(); _afterEdit.Start(); DocStateChanged?.Invoke(); };
         session.ReferenceChanged += RenderInspector;
         session.DataChanged += RenderInspector;
         _openPaths.Clear();
@@ -105,6 +106,65 @@ public partial class TuneView : UserControl
         ShowEmpty();
         RenderInspector();
         DocStateChanged?.Invoke();
+    }
+
+    private ResolvedDefinition? _shown;
+
+    /// <summary>Map switching, launch control or rolling launch was turned on or off, or that was undone: its tables come and go with it.</summary>
+    private void TablesChanged()
+    {
+        if (Doc == null) return;
+        // They all have a table called Launch RPM, in different places, so the name alone doesn't make it the same table.
+        var before = (_shown?.Tables ?? new()).ToHashSet(ReferenceEqualityComparer.Instance);
+        _shown = Doc.Definition;
+        var have = Doc.Definition.Tables.Where(before.Contains).Select(t => t.Name).ToHashSet();
+        foreach (var t in _tabs.Where(t => t.Key != CompareKey && !have.Contains(t.Key)).ToList()) Close(t);
+        foreach (var (n, w) in _windows.Where(k => !have.Contains(k.Key)).ToList()) w.Close();
+        _changed = new(Doc.ChangedTables());
+        BuildTree();
+        ShowEmpty();
+    }
+
+    /// <summary>Opens the map switching dialog, and its first table once it's been turned on.</summary>
+    public void OpenMapSwitching()
+    {
+        if (Doc?.MapSwitching == null) return;
+        var w = new MapSwitchingWindow(Doc) { Owner = _main };
+        w.ShowDialog();
+        if (w.TurnedOn) ShowAdded();
+    }
+
+    /// <summary>The same for launch control on its own.</summary>
+    public void OpenLaunchControl()
+    {
+        if (Doc?.Launch == null) return;
+        var w = new LaunchControlWindow(Doc) { Owner = _main };
+        w.ShowDialog();
+        if (w.TurnedOn) ShowAdded();
+    }
+
+    /// <summary>And for rolling launch.</summary>
+    public void OpenRollingLaunch()
+    {
+        if (Doc?.Rolling == null) return;
+        var w = new RollingLaunchWindow(Doc) { Owner = _main };
+        w.ShowDialog();
+        if (w.TurnedOn) ShowAdded();
+    }
+
+    public void OpenBoostByGear()
+    {
+        if (Doc?.GearLimits is not { } t) return;
+        if (new BoostByGearWindow(Doc) { Owner = _main }.ShowDialog() == true) OpenTable(t.Name);
+    }
+
+    /// <summary>Opens the folder with the launch settings, and the launch rpm.</summary>
+    public void ShowAdded()
+    {
+        if (Doc?.Added is not { } added) return;
+        _openPaths.Add("/" + added.Folder);
+        BuildTree();
+        OpenTable(LaunchControl.FirstTable);
     }
 
     public void Close() { CloseAll(); Session = null; _changed = new(); _leaves = new(); _roots = new(); BuildTree(); ShowEmpty(); RenderInspector(); }
@@ -163,8 +223,8 @@ public partial class TuneView : UserControl
             into.Add(n);
             return n;
         }
-        // The definition's own folders and order, so new definitions sort themselves.
-        foreach (var t in pick)
+        // The definition's own folders and order, so new definitions sort themselves. What map switching, launch control or rolling launch adds comes first, where it's seen.
+        foreach (var t in Doc.Added != null ? pick.OrderBy(t => !AddedCode.Adds(t)) : pick.AsEnumerable())
         {
             var parts = (string.IsNullOrWhiteSpace(t.Category) ? "Other" : t.Category!).Split("//", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
             var into = roots;
@@ -347,7 +407,7 @@ public partial class TuneView : UserControl
         if (Session == null) return;
         if (_tabs.FirstOrDefault(t => t.Key == CompareKey) is { } old) Close(old, false);
         Session.SetCompare(other);
-        var v = new ComparePanel(Session, n => OpenTable(n));
+        var v = new ComparePanel(Session, n => { if (OpenTable(n) == null) { if (n == Doc?.Launch?.Name) OpenLaunchControl(); else if (n == Doc?.Rolling?.Name) OpenRollingLaunch(); else OpenMapSwitching(); } });
         Activate(AddTab(CompareKey, "Compare with " + Path.GetFileName(other.FilePath), v));
     }
 
@@ -433,7 +493,7 @@ public partial class TuneView : UserControl
         }
         return st.Kind switch
         {
-            RomKind.Stock when _changed.Count > 0 => ("Tune", "Accent", $"Based on the factory {st.Stock!.RomId}."),
+            RomKind.Stock when _changed.Count > 0 || Doc.Added != null || Doc.Damaged != null => ("Tune", "Accent", $"Based on the factory {st.Stock!.RomId}."),
             RomKind.Stock => ("Factory ROM", "Ok", $"Matches the factory {st.Stock!.RomId}."),
             RomKind.RayTune => ("Tune", "Accent", $"Built on factory {st.Block!.BaseRomId}."),
             RomKind.Tuned => ("Tune", "Accent", $"A tune of factory {st.Stock!.RomId}, compared with the factory copy on this PC."),
@@ -462,8 +522,43 @@ public partial class TuneView : UserControl
 
         RomDetails.Children.Add(Ui.Text("ROM features", "Muted", 11.5, true).With(0, 9, 0, 2));
         var feats = RomFeatures.ForRom(null, cal);
-        if (feats.Count == 0) RomDetails.Children.Add(Ui.Text("None available for this ROM", "Faint"));
+        if (Doc.Launch is { } launch)
+            RomDetails.Children.Add(Doc.MapsOn ? AddedRow(launch.Name, "With maps", "Accent", "Manage…", "Map switching has launch control of its own", OpenMapSwitching)
+                : Doc.RollingOn ? AddedRow(launch.Name, "With rolling", "Accent", "Manage…", "Rolling launch has launch control of its own", OpenRollingLaunch)
+                : AddedRow(Doc, launch, "Holds an rpm you pick for a launch", OpenLaunchControl));
+        if (Doc.Rolling is { } rolling)
+            RomDetails.Children.Add(Doc.MapsOn ? AddedRow(rolling.Name, Doc.RollingWorks ? "With maps" : "Off", Doc.RollingWorks ? "Accent" : "Text", "Manage…", "Map switching has rolling launch of its own", OpenMapSwitching) : AddedRow(Doc, rolling, "Holds the engine in gear and builds boost while you hold cruise Cancel", OpenRollingLaunch));
+        if (Doc.MapSwitching is { } maps) RomDetails.Children.Add(AddedRow(Doc, maps, "Map switching, launch control, rolling launch and flat-foot shift", OpenMapSwitching));
+        if (Doc.GearLimits is { } gears)
+        {
+            bool on = _changed.Contains(gears.Name);
+            RomDetails.Children.Add(AddedRow(GearTorque.Name, on ? "On" : "Off", on ? "Accent" : "Text", on ? "Manage…" : "Set up…", "Less boost in the gears you pick, with a table the ECU already has", OpenBoostByGear));
+        }
+        if (Doc.Launch == null && Doc.Rolling == null && Doc.MapSwitching == null && Doc.GearLimits == null && feats.Count == 0)
+        {
+            var none = Ui.Text("None available for this ROM", "Faint");
+            none.ToolTip = $"Map switching, launch control and rolling launch have to be worked out for each calibration. So far that's {string.Join(", ", MapSwitching.All.Select(m => m.CalId).Union(LaunchControl.All.Select(l => l.CalId)).Union(RollingLaunch.All.Select(l => l.CalId)))}.";
+            RomDetails.Children.Add(none);
+        }
         foreach (var x in feats) { var r = Ui.Row(x.Name, x.IsEnabled(Doc.Work) switch { true => "On", false => "Off", _ => "Unknown" }, "Text", 180); r.ToolTip = x.Description; RomDetails.Children.Add(r); }
+    }
+
+    private static DockPanel AddedRow(TuneDocument doc, AddedCode code, string tip, Action open)
+    {
+        var state = doc.StateOf(code);
+        var (text, tone) = state switch { FeatureState.On => ("On", "Accent"), FeatureState.Damaged => ("Damaged", "Bad"), _ => ("Off", "Text") };
+        return AddedRow(code.Name, text, tone, state == FeatureState.On ? "Manage…" : "Set up…", tip, open);
+    }
+
+    private static DockPanel AddedRow(string name, string text, string tone, string button, string tip, Action act)
+    {
+        var open = new Button { Content = button, Tag = name, Padding = new Thickness(8, 2, 8, 2), ToolTip = tip };
+        open.Click += (_, _) => act();
+        DockPanel.SetDock(open, Dock.Right);
+        var row = new DockPanel { Margin = new Thickness(0, 1, 0, 1) };
+        row.Children.Add(open);
+        row.Children.Add(Ui.Row(name, text, tone, 96));
+        return row;
     }
 
     // ------------------------------------------------------------ inspector: selection, log data, auto-tune
@@ -571,6 +666,8 @@ public partial class TuneView : UserControl
         Insp.Children.Add(Ui.Text(r.Message, "Muted", 12, wrap: true));
         int n = r.Changes.Count(c => c.Changed);
         if (n == 0) return;
+        // A log doesn't say which map the car was on, and only the timing tables differ between maps.
+        if (Doc!.MapsOn && AutoTune.KindOf(ed.Table!) == AutoTuneKind.IgnitionTiming) Insp.Children.Add(Ui.Text("A log doesn't say which map was in use. Apply this only if the whole log was driven on this table's map.", "Warn", 12, wrap: true).With(0, 6, 0, 2));
         Insp.Children.Add(Ui.Row("Cells", $"{n} would change").With(0, 6));
         var ch = r.Changes.Where(c => c.Changed).ToList();
         var f = ed.Table!.Codec.Format;

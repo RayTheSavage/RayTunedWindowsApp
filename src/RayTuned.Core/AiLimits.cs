@@ -141,7 +141,7 @@ public static class AiLimits
         private View Of(string name)
         {
             var t = _after.Table(name)!;
-            return new(t, t.Codec.Read(_doc.Saved), t.Codec.Read(_doc.Work), t.Codec.Read(_after.Work), t.Codec.Read(_doc.Stock));
+            return new(t, t.Codec.Read(_doc.Comparable(_doc.Saved)), t.Codec.Read(_doc.Work), t.Codec.Read(_after.Work), t.Codec.Read(_doc.Reference));
         }
 
         private AiRuling Done(AiKind kind) => new(kind, _problems, _warnings, _adds.Count > 0);
@@ -186,16 +186,19 @@ public static class AiLimits
             _warnings.AddRange(TuneChecks.Run(_after, _doc.Saved).Except(old));
             foreach (var l in _evidence.Where(l => l.CalId == null)) _warnings.Add($"{l.Name} doesn't say which calibration it was recorded on. Make sure it's this car, on this revision.");
             if (_evidence.Count == 0) _warnings.Add("The AI didn't name a log for this change.");
+            else if (_doc.MapsOn) _warnings.Add("Map switching is on, and a log doesn't say which map it was driven on. This changes map 1. Accept it only if the log was driven on map 1.");
             return Done(kind);
         }
 
         /// <summary>Tables with changes that haven't been saved.</summary>
         private IEnumerable<string> Unsaved()
         {
+            var saved = _doc.Comparable(_doc.Saved);
+            if (_doc.Added is { } added && !added.Present(_doc.Saved)) yield return added.Name.ToLowerInvariant();
             foreach (var d in _doc.Definition.Tables.GroupBy(t => t.Name).Select(g => g.First()))
             {
-                var (a, n) = _doc.IsSwitch(d) ? _doc.Switch(d.Name) is { } s ? (s.Address, s.Length) : (0, 0) : _doc.Table(d.Name)?.Codec is { } c ? (c.Address, c.Size) : (0, 0);
-                if (n > 0 && a >= 0 && a + n <= _doc.Work.Length && !_doc.Work.AsSpan(a, n).SequenceEqual(_doc.Saved.AsSpan(a, n))) yield return d.Name;
+                if (_doc.IsSwitch(d)) { if (_doc.Switch(d.Name) is { } s && s.Address >= 0 && s.Address + s.Length <= _doc.Work.Length && !_doc.Work.AsSpan(s.Address, s.Length).SequenceEqual(_doc.Saved.AsSpan(s.Address, s.Length))) yield return d.Name; }
+                else if (_doc.Table(d.Name)?.Codec is { } c && c.Address >= 0 && c.Address + c.Size <= _doc.Work.Length && !c.Same(_doc.Work, saved)) yield return d.Name;
             }
         }
 
