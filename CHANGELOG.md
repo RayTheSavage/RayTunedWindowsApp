@@ -1,6 +1,6 @@
 # Changelog
 
-## Next version
+## 0.2.1
 
 - **Auto-tune on a timing table stops at the lowest value the table can hold.** It could suggest less than that, and then **Apply all** refused
   and changed nothing. It also says when the table can't go low enough to cover the knock in the log.
