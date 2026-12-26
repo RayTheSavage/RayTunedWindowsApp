@@ -50,6 +50,7 @@ RayTuned is at version 0.1.0. Here is exactly how far it has been tested.
 | [Map switching](map-switching.md) | **Worked on a real 2020 WRX**: the logs show it using map 2's boost and wastegate tables, and holding a launch rpm set from a phone, back when one number went for all maps. A launch rpm for each map from a phone, and starting on the last map used, haven't been confirmed in the car. That's calibration `LF9G002T` too: on the others it has only run in an emulator |
 | [Launch control](launch-control.md) by itself | **Never run in a real ECU.** It passes every test in an emulator that runs each ROM's own program |
 | [Boost by gear](boost-by-gear.md) | **Worked on a real 2020 WRX**, going by the owner's logs. For the 2015–2021 WRX with a manual gearbox. It's a factory table, with no code added. The other years haven't been tried on a car, but their programs use the table the same way |
+| [Flex fuel](flex-fuel.md) | **Never run in a real ECU.** It passes every test in an emulator that runs each 2015–2021 WRX ROM's own program, with each kind of ethanol sensor. No sensor or CAN box has been connected to a car with it yet |
 | Writing the ECU | **Worked on a real 2020 WRX.** A whole tune went in over USB in just over three minutes, and the ECU's own checksum was right. It hasn't been tried on a car with any other kind of ECU. Those follow FastECU's method, and pass every check against a simulated one |
 
 The 2020 WRX has calibration `LF9G002T`. It was read and logged on December 23, 2026. The log used an OBDX Pro VX through

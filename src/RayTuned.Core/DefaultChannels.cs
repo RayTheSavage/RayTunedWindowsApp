@@ -19,6 +19,8 @@ public static class DefaultChannels
         ("Cams", new[] { "inCam", "inCamTarget", "exCam", "exCamTarget" }),
         // Barometric pressure picks between the sea-level and altitude tables. Speed is for power estimates.
         ("Conditions", new[] { "coolant", "iat", "oil", "baro", "speed" }),
+        // Only in the catalog when the ECU says its tune has flex fuel.
+        ("Flex fuel", new[] { "ethanol", "ethanolStatus", "ethanolMix", "ethanolFuel" }),
     };
 
     /// <summary>

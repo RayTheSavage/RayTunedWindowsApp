@@ -3,7 +3,7 @@ using System.Globalization;
 namespace RayTuned.Core;
 
 /// <summary>What an alarm is about, most urgent first.</summary>
-public enum AlarmKind { Knock, Lean, Boost, Heat }
+public enum AlarmKind { Knock, Lean, Boost, Heat, Ethanol }
 
 /// <summary>Which alarms are on and where they go off. The same limits as the log check, so both agree.</summary>
 public sealed class AlarmSettings
@@ -29,7 +29,10 @@ public sealed class AlarmSettings
     /// <summary>Only under load: intake air is always hot after sitting in traffic.</summary>
     public double IntakeF { get; set; } = 140;
 
-    public bool IsOn(AlarmKind k) => k switch { AlarmKind.Knock => Knock, AlarmKind.Lean => Lean, AlarmKind.Boost => Boost, _ => Heat };
+    /// <summary>Flex fuel's sensor was lost, or there's more ethanol than the tune allows.</summary>
+    public bool Ethanol { get; set; } = true;
+
+    public bool IsOn(AlarmKind k) => k switch { AlarmKind.Knock => Knock, AlarmKind.Lean => Lean, AlarmKind.Boost => Boost, AlarmKind.Heat => Heat, _ => Ethanol };
 }
 
 /// <summary>An alarm going off. <paramref name="Again"/> means it was already on and is being repeated.</summary>
@@ -43,13 +46,14 @@ public sealed class AlarmMonitor
 {
     private sealed class State { public double Since = double.NaN, LastTrue = double.NaN, LastRaised = double.NaN; public string Text = ""; }
 
-    private readonly State[] _s = { new(), new(), new(), new() };
+    private readonly State[] _s = Enum.GetValues<AlarmKind>().Select(_ => new State()).ToArray();
     private double _worstLearned = double.NaN, _last = double.NegativeInfinity;
 
     /// <summary>How long the trouble has to last first, and how often the alarm repeats while it goes on, in seconds.</summary>
     private static (double Hold, double Repeat) Pace(AlarmKind k) => k switch
     {
-        AlarmKind.Knock => (0, 2), AlarmKind.Lean => (0.25, 2), AlarmKind.Boost => (0.1, 2), _ => (1, 30),
+        AlarmKind.Knock => (0, 2), AlarmKind.Lean => (0.25, 2), AlarmKind.Boost => (0.1, 2), AlarmKind.Heat => (1, 30),
+        _ => (2, 30),   // a CAN box that restarts is gone for a moment
     };
 
     /// <summary>The trouble has to be gone for this long before the alarm can go off fresh.</summary>
@@ -139,10 +143,18 @@ public sealed class AlarmMonitor
                 if (b >= o.BoostPsi) return $"Boost: {F(b, "0.0")} psi{at}";
                 return UnderLoad(d, row) && Get("targetBoost") is double tb && tb > 5 && b - tb >= 4 ? $"Boost: {F(b, "0.0")} psi, {F(b - tb, "0.0")} over target{at}" : null;
 
-            default:
+            case AlarmKind.Heat:
                 if (Get("coolant") is double c && c >= o.CoolantF) return $"Coolant: {F(c, "0")} °F";
                 if (Get("oil") is double oil && oil >= o.OilF) return $"Oil: {F(oil, "0")} °F";
                 return UnderLoad(d, row) && Get("iat") is double iat && iat >= o.IntakeF ? $"Intake air: {F(iat, "0")} °F" : null;
+
+            default:
+                return Get("ethanolStatus") switch
+                {
+                    2 => "Ethanol sensor lost. Check its wiring",
+                    3 => $"Ethanol{(Get("ethanol") is double e ? $" {F(e, "0")}%" : "")}: more than the tune allows",
+                    _ => null,
+                };
         }
     }
 
@@ -159,7 +171,8 @@ public static class AlarmTones
         AlarmKind.Knock => new[] { (1760, 80), (0, 45), (1760, 80), (0, 45), (1760, 80) },
         AlarmKind.Lean => new[] { (988, 150), (740, 150), (988, 150), (740, 150) },
         AlarmKind.Boost => new[] { (660, 110), (880, 110), (1175, 190) },
-        _ => new[] { (440, 260), (0, 120), (440, 260) },
+        AlarmKind.Heat => new[] { (440, 260), (0, 120), (440, 260) },
+        _ => new[] { (1175, 170), (0, 60), (880, 170), (0, 60), (587, 260) },
     });
 
     private static byte[] Build((int Hz, int Ms)[] notes)

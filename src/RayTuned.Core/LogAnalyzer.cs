@@ -87,6 +87,8 @@ public static class LogAnalyzer
         Run("Peak boost", () => log.Has("boost") ? null : "Needs boost", () => PeakBoost(log, o, found), $"Under {o.HighBoostPsi:0} psi");
         Run("Coolant", () => log.Has("coolant") ? null : "Needs coolant temperature", () => Hot(log, "coolant", o.CoolantF, "Coolant got hot", found), $"Under {o.CoolantF:0} °F");
         Run("Intake air", () => log.Has("iat") ? null : "Needs intake air temperature", () => Hot(log, "iat", o.IntakeF, "Intake air got hot", found), $"Under {o.IntakeF:0} °F");
+        // Only a tune with flex fuel has these, so other logs don't hear about a check they can't run.
+        if (log.Has("ethanolStatus")) Run("Ethanol sensor", () => null, () => Ethanol(log, found), "A good reading all the way");
         if (log.Has("coolant") && Enumerable.Range(0, log.RowCount).Max(r => log.Get("coolant", r)) is double max && max < 185)
             found.Add(new(InsightSeverity.Info, "Conditions", "The engine never fully warmed up",
                 $"Coolant reached {max:0} °F. Judge a tune from logs taken at 185 °F or more."));
@@ -263,6 +265,29 @@ public static class LogAnalyzer
         if (hits.Count < o.MinSamples) return;
         int w = hits.MaxBy(r => log.Get("boost", r));
         found.Add(At(log, w, InsightSeverity.Warning, "Boost", "Very high boost", $"Peaked at {log.Get("boost", w):0.0} psi{Where(log, w)}. That's past what the stock turbo and engine are happy with.", hits.Count, "Target Boost"));
+    }
+
+    private static void Ethanol(IChannelRows log, List<Insight> found)
+    {
+        List<int> Lasting(double status, double seconds)
+        {
+            var held = Held(log, r => log.Get("ethanolStatus", r) == status);
+            return Enumerable.Range(0, held.Length).Where(r => held[r] >= seconds && (r == 0 || held[r - 1] < seconds)).ToList();   // one row for each time
+        }
+        if (Lasting(2, 2) is { Count: > 0 } lost)
+            found.Add(At(log, lost[0], InsightSeverity.Warning, "Flex fuel", "The ethanol sensor was lost",
+                $"{(lost.Count == 1 ? "Once" : $"{lost.Count} times")} for 2 seconds or more. The ECU kept the fuel where it was and went back to the map you picked. Check the sensor and its wiring.", lost.Count));
+        if (Lasting(3, 2) is { Count: > 0 } over)
+        {
+            double most = Enumerable.Range(0, log.RowCount).Where(r => log.Get("ethanolStatus", r) == 3).Max(r => log.Get("ethanol", r) ?? 0);
+            found.Add(At(log, over[0], InsightSeverity.Warning, "Flex fuel", "More ethanol than the tune allows",
+                $"{(most > 0 ? $"Up to {most:0}%. " : "")}The fuel follows it, but the ethanol map isn't used. Watch the fuel rail pressure, and fill up with pump gas next.", over.Count));
+        }
+        // A wire takes about a second to give its first reading, a CAN box about five.
+        var said = Enumerable.Range(0, log.RowCount).Where(r => log.Get("ethanolStatus", r) != null).ToList();
+        if (said.Count > 0 && log.TimeOf(said[^1]) - log.TimeOf(said[0]) >= 20 && said.All(r => log.Get("ethanolStatus", r) == 0))
+            found.Add(At(log, said[0], InsightSeverity.Warning, "Flex fuel", "The ethanol sensor never gave a reading",
+                $"The ECU went by {(log.Get("ethanol", said[0]) is double e ? $"{e:0}%" : "the last number it remembers")}. Check the wiring, and how the sensor is set under Flex fuel.", said.Count));
     }
 
     private static void Hot(IChannelRows log, string role, double limit, string title, List<Insight> found)

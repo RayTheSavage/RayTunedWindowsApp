@@ -95,6 +95,12 @@ internal static class Docs
         await ShotDialog(new BoostByGearWindow(doc), "boost-by-gear");
         main.Tune.CloseActive();
         doc.Undo();
+        await ShotDialog(new FlexFuelWindow(doc), "flex-fuel");
+        doc.SetFlexFuel(FlexSettings.Usual);
+        await Task.Delay(500);
+        await ShotTable(main, main.Tune.OpenTable(MapSwitching.FuelTable)!, "flex-fuel-on");
+        main.Tune.CloseActive();
+        doc.Undo();
         await Task.Delay(500);
 
         // ---- a saved drive
@@ -213,6 +219,19 @@ internal static class Docs
         await Until(() => !main.Connection.Writing, "the write finishes", 240);
         await Task.Delay(300);
         await Shot(main, "flash-done");
+
+        // ---- the ethanol on the simulator, with a pick of channels that all fit
+        doc.SetFlexFuel(FlexSettings.Usual);
+        SimulatedDrive.StartAt = 13;
+        Settings.Current.LogChannelIds = new() { "subuds_J01", "subuds_J08", "subuds_D04", "subuds_D05", "subuds_D06", "subuds_D12", "subuds_D02", "subuds_L04", "subuds_L05", "flex_ethanol", "flex_status", "flex_mix", "flex_fuel" };
+        main.SelectSimulator();
+        await main.ConnectAsync();
+        main.Go("live");
+        await Until(() => main.Log.Buffer is { RowCount: > 20 } b && b.TimeOf(b.RowCount - 1) > 11.8, "the simulated pull with flex fuel", 60);
+        await Shot(main, "flex-fuel-live");
+        await main.Connection.DisconnectAsync();
+        Settings.Current.LogChannelIds = new();
+        while (doc.FlexOn) doc.Undo();
 
         // ---- the AI helper
         PlugIn();

@@ -75,7 +75,7 @@ public static class GearTorque
     /// <summary>What the Target Boost table of one map asks for with this much torque, at each engine speed it has a row for. Null if it can't be told.</summary>
     public static IReadOnlyList<(double Rpm, double Boost)>? BoostWith(TuneDocument doc, double torque, int map = 1)
     {
-        if (doc.GearLimits is not { } limits || doc.Table(MapSwitching.NameIn("Target Boost", map)) is not { X: { } x, Y: { } y } t) return null;
+        if (doc.GearLimits is not { } limits || doc.Table(doc.NameIn("Target Boost", map)) is not { X: { } x, Y: { } y } t) return null;
         if (CellTracking.Classify(y) != AxisKind.Rpm || x.Units != limits.Codec.Units || x.Values(doc.Work) is not { } torques || y.Values(doc.Work) is not { } rpm) return null;
         var v = doc.Values(t);
         return rpm.Select((r, row) => (r, TuneChecks.At(torques, Enumerable.Range(0, t.Cols).Select(c => v[t.Index(row, c)]).ToArray(), torque))).ToList();

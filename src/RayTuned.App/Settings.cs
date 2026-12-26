@@ -44,6 +44,9 @@ public sealed class Settings
     /// When non-empty it overrides the automatic choice.</summary>
     public List<string> LogChannelIds { get; set; } = new();
 
+    /// <summary>The user unticked every ethanol channel. Otherwise a hand-picked set gets the main two when the tune has flex fuel.</summary>
+    public bool NoEthanol { get; set; }
+
     /// <summary>Named channel sets the user saved.</summary>
     public Dictionary<string, List<string>> ChannelSets { get; set; } = new();
 

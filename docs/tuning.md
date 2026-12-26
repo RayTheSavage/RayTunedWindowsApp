@@ -46,11 +46,13 @@ value and the change for the selected cell.
 RayTuned keeps a copy of each factory ROM you open. That's how it can show a tune against its own stock ROM later, even if
 you only open the tune.
 
-## Launch control, rolling launch, map switching and boost by gear
+## Launch control, rolling launch, map switching, flex fuel and boost by gear
 
 On a 2015–2021 WRX with a manual gearbox, RayTuned can add [launch control](launch-control.md), a [rolling launch](rolling-launch.md), or
 [more maps in one ROM](map-switching.md) with both of those included. They're under **ROM features**, at the bottom left, and a ROM has
 one of the three. [Which calibrations](launch-control.md#which-cars).
+
+[Flex fuel](flex-fuel.md) is part of map switching: the fuel and an ethanol map follow an ethanol sensor.
 
 [Boost by gear](boost-by-gear.md) is there too. It's a factory table that lowers boost in the
 gears you pick, and it goes with any of them.
@@ -86,7 +88,8 @@ RayTuned looks through what you changed and warns you about:
 - a boost target higher than the ECU can read, or above the overboost cut
 - a MAF curve that stops rising
 - a torque table that no longer matches its *Monitor* copy, which can make the ECU cut power
-- [launch control](launch-control.md), [rolling launch](rolling-launch.md) and [map switching](map-switching.md), because they add code, and have run on one car at most
+- [launch control](launch-control.md), [rolling launch](rolling-launch.md), [map switching](map-switching.md) and [flex fuel](flex-fuel.md), because they add code, and have run on one car at most
+- [flex fuel](flex-fuel.md) set to use more ethanol than the factory fuel system can feed
 - a launch boost target that [boost by gear](boost-by-gear.md) may not let the car reach
 
 These are warnings, and you can still save. The same checks run again on the Flash page. They catch common slips; they can't

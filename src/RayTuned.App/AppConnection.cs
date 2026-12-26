@@ -90,7 +90,7 @@ public sealed class AppConnection
             var transport = choice.Create();
             transport.TrafficListener = _captureTraffic ? OnTraffic : null;
             _transport = transport;
-            if (choice.Simulated && transport is SimulatedTransport sim) _drive = new SimulatedDrive(sim.Ecu);
+            if (choice.Simulated && transport is SimulatedTransport sim) _drive = new SimulatedDrive(sim.Ecu, Adapters.SimulatorFlex());
             var session = new EcuSession(new CanLink(transport, wired: choice.Wired));
             _opening = session;
             var info = await session.ConnectAsync();

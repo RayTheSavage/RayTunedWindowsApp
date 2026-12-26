@@ -34,7 +34,7 @@ public abstract class AddedCode
 
     /// <summary>What a fault could do, and what to have ready for it.</summary>
     public string IfItFails => IfThisFails(Driven);
-    private static string IfThisFails(bool driven) => Fault + (driven ? " Have your backup ready." : " Test it on a bench ECU first, and have your backup ready.");
+    protected static string IfThisFails(bool driven) => Fault + (driven ? " Have your backup ready." : " Test it on a bench ECU first, and have your backup ready.");
 
     /// <summary>The factory program, which starts after the last table and ends at the first unused byte after it, and its fingerprint.</summary>
     protected (int Start, int End) Program { get; set; }
@@ -52,14 +52,16 @@ public abstract class AddedCode
     /// <summary>Said wherever a ROM with it is saved or written: how much it has been tried, and what a fault could do.</summary>
     public string NotProven => $"{Contents} on. {Tried} {IfItFails}";
     /// <summary>The same for what's in this ROM: a phone may set the launch rpm in it.</summary>
-    public string NotProvenIn(byte[] rom) => PhoneIn(rom) && Driven && !OneForAllIn(rom) ? $"{Contents} on. {Tried} {PhoneTried} {IfThisFails(false)}" : NotProven;
+    public virtual string NotProvenIn(byte[] rom) => PhoneIn(rom) && Driven && !OneForAllIn(rom) ? $"{Contents} on. {Tried} {PhoneTried} {IfThisFails(false)}" : NotProven;
     /// <summary>What's in the ROM when it's on, up to the "is" or "are".</summary>
     protected virtual string Contents => Name + " is";
     /// <summary>Said when only part of it is in the ROM.</summary>
     public abstract string NotWhole { get; }
 
     /// <summary>Our code, the places in the factory program that lead to it, and its settings as they come.</summary>
-    protected sealed record Parts((int At, byte[] Bytes)[] Code, (int At, byte[] Factory, byte[] Ours)[] Calls, (int At, byte[] Bytes)[] Settings);
+    /// <param name="Phone">A phone may set the launch rpm.</param>
+    /// <param name="Flex">With flex fuel, which only map switching can have.</param>
+    protected sealed record Parts((int At, byte[] Bytes)[] Code, (int At, byte[] Factory, byte[] Ours)[] Calls, (int At, byte[] Bytes)[] Settings, bool Phone = false, bool Flex = false);
 
     protected Parts Plain { get; set; } = new(Array.Empty<(int, byte[])>(), Array.Empty<(int, byte[], byte[])>(), Array.Empty<(int, byte[])>());
     /// <summary>The same feature when a phone may set the launch rpm, or null if it can't have that. The settings that are tables are in the same places.</summary>
@@ -69,41 +71,45 @@ public abstract class AddedCode
 
     protected static int Hex(JsonElement e) => Convert.ToInt32(e.GetString(), 16);
     protected static byte[] Blob(JsonElement e) => Convert.FromHexString(e.GetString()!);
-    private static (int, byte[]) Block(JsonElement e) => (Hex(e[0]), Blob(e[1]));
+    protected static (int At, byte[] Bytes) Block(JsonElement e) => (Hex(e[0]), Blob(e[1]));
+    protected static (int At, byte[] Factory, byte[] Ours)[] CallsIn(JsonElement e) => e.EnumerateArray().Select(c => (Hex(c[0]), Blob(c[1]), Blob(c[2]))).ToArray();
 
     /// <summary>Reads the parts from a data file, with a phone and without if it has both.</summary>
     protected void ReadParts(JsonElement rom, (int, byte[])[] settings)
     {
-        Parts Read(JsonElement e, (int, byte[])[] s) => new(e.GetProperty("code").EnumerateArray().Select(Block).ToArray(), e.GetProperty("calls").EnumerateArray().Select(c => (Hex(c[0]), Blob(c[1]), Blob(c[2]))).ToArray(), s);
-        Plain = Read(rom, settings);
-        Parts? Phone(string name) => rom.TryGetProperty(name, out var e) ? Read(e, settings.Append(Block(e.GetProperty("settings"))).ToArray()) : null;
-        WithAPhone = Phone("phone");
-        WithAPhoneBefore = Phone("phoneBefore");
+        Plain = ReadPart(rom, settings);
+        WithAPhone = ReadPhone(rom, "phone", settings);
+        WithAPhoneBefore = ReadPhone(rom, "phoneBefore", settings);
     }
-    protected static (int, byte[])[] Blocks(JsonElement e) => e.EnumerateArray().Select(Block).ToArray();
+    protected static Parts ReadPart(JsonElement e, (int, byte[])[] settings) => new(Blocks(e.GetProperty("code")), CallsIn(e.GetProperty("calls")), settings);
+    protected static Parts? ReadPhone(JsonElement rom, string name, (int, byte[])[] settings) =>
+        rom.TryGetProperty(name, out var e) ? ReadPart(e, settings.Append(Block(e.GetProperty("settings"))).ToArray()) with { Phone = true } : null;
+    protected static (int At, byte[] Bytes)[] Blocks(JsonElement e) => e.EnumerateArray().Select(Block).ToArray();
 
-    protected Parts Which(bool phone) => !phone ? Plain : WithAPhone ?? throw new InvalidOperationException($"A phone can't set the launch rpm of {Name.ToLowerInvariant()} in this ROM.");
+    /// <summary>The parts to turn it on with in this ROM, with a phone or without.</summary>
+    protected virtual Parts Which(byte[] rom, bool phone) => !phone ? Plain : WithAPhone ?? throw new InvalidOperationException($"A phone can't set the launch rpm of {Name.ToLowerInvariant()} in this ROM.");
 
     /// <summary>Whether it can come with a launch rpm that a phone sets.</summary>
     public bool CanHavePhone => WithAPhone != null;
     /// <summary>The launch rpms a phone can set. Our code ignores any other.</summary>
     public const double LowestPhoneRpm = 2000, HighestPhoneRpm = 6000;
     /// <summary>Whether a phone may set the launch rpm in this ROM.</summary>
-    public bool PhoneIn(byte[] rom) => !ReferenceEquals(PartsIn(rom), Plain);
+    public bool PhoneIn(byte[] rom) => PartsIn(rom).Phone;
     /// <summary>Whether it's one number for all maps in this ROM, as it was at first.</summary>
     public bool OneForAllIn(byte[] rom) => WithAPhoneBefore is { } before && ReferenceEquals(PartsIn(rom), before);
     /// <summary>Which parts are in a ROM that has it. With a phone, the ECU's own logging list, the last call, leads to our numbers.</summary>
-    protected Parts PartsIn(byte[] rom) => new[] { WithAPhone, WithAPhoneBefore }.FirstOrDefault(p => p?.Calls[^1] is { } list && Has(rom, list.At, list.Ours)) ?? Plain;
+    protected virtual Parts PartsIn(byte[] rom) => new[] { WithAPhone, WithAPhoneBefore }.FirstOrDefault(p => p?.Calls[^1] is { } list && Has(rom, list.At, list.Ours)) ?? Plain;
 
     /// <summary>The ROM with that turned on or off, and everything the tuner has set left as it is. It has to be on in this ROM.</summary>
-    public byte[] WithPhone(byte[] rom, bool on) => Rebuilt(rom, Which(on));
+    public byte[] WithPhone(byte[] rom, bool on) => Rebuilt(rom, Which(rom, on));
 
-    private byte[] Rebuilt(byte[] rom, Parts parts)
+    /// <summary>The ROM with it taken out and these parts put in, and everything the tuner has set left as it is.</summary>
+    protected byte[] Rebuilt(byte[] rom, Parts parts)
     {
         var to = (byte[])rom.Clone();
         Write(to, TurnOff(rom));
         Write(to, TurnOn(to, parts));
-        foreach (var (a, n) in TunerBytes()) Array.Copy(rom, a, to, a, n);
+        foreach (var (a, n) in TunerBytes(rom, parts)) Array.Copy(rom, a, to, a, n);
         return to;
     }
 
@@ -112,19 +118,22 @@ public abstract class AddedCode
     /// <summary>Why it can't be turned on in this ROM, or null if it can.</summary>
     public abstract string? WhyNot(byte[] rom);
     /// <summary>What to write to turn it on, with its settings as they come, and with the launch rpm from a phone if that's asked for.</summary>
-    public List<(int Address, byte[] Bytes)> TurnOn(byte[] rom, bool phone = false) => TurnOn(rom, Which(phone));
+    public List<(int Address, byte[] Bytes)> TurnOn(byte[] rom, bool phone = false) => TurnOn(rom, Which(rom, phone));
     protected abstract List<(int Address, byte[] Bytes)> TurnOn(byte[] rom, Parts parts);
     /// <summary>What to write to take it out.</summary>
     public abstract List<(int Address, byte[] Bytes)> TurnOff(byte[] rom);
-    /// <summary>The bytes that are the tuner's to change.</summary>
-    protected virtual IEnumerable<(int Address, int Length)> TunerBytes() => Plain.Settings.Select(s => (s.At, s.Bytes.Length));
-    /// <summary>The definition with its tables added.</summary>
-    public abstract ResolvedDefinition Extend(ResolvedDefinition def);
+    /// <summary>The bytes of <paramref name="rom"/> that are the tuner's to change, and that a ROM with these parts has too.</summary>
+    protected virtual IEnumerable<(int Address, int Length)> TunerBytes(byte[] rom, Parts parts) => Plain.Settings.Select(s => (s.At, s.Bytes.Length));
+    /// <summary>Which tables it adds to this ROM, when it can be more than one set. Tables made for one ROM go for any other with the same answer.</summary>
+    public virtual string TablesIn(byte[] rom) => "";
+    /// <summary>The definition with the tables it adds to this ROM, which has it.</summary>
+    public abstract ResolvedDefinition Extend(ResolvedDefinition def, byte[] rom);
     /// <summary>
     /// A ROM without it, with its tables filled in as they come. Only for comparing tables with a tune that has it: the code
-    /// isn't in there. A ROM that has it is returned as it is.
+    /// isn't in there. A ROM that has them already is returned as it is.
     /// </summary>
-    public abstract byte[] ToCompare(byte[] rom);
+    /// <param name="with">The tune it's compared with.</param>
+    public abstract byte[] ToCompare(byte[] rom, byte[] with);
 
     /// <summary>The calibration of a whole ROM file, or null. A read that stopped early isn't the size its calibration has.</summary>
     protected static string? CalIdOf(byte[] rom) => RomLayout.For(rom) is { } size && size.CalId(rom) is { } id && CalFamily.For(id)?.Layout == size ? id : null;
@@ -150,9 +159,12 @@ public abstract class AddedCode
     {
         if (!Present(rom)) return FeatureState.Off;
         // Take it out, put it back, and see whether the same code comes out. Only the settings and the tables themselves may differ.
-        try { return Rebuilt(rom, PartsIn(rom)).AsSpan().SequenceEqual(rom) ? FeatureState.On : FeatureState.Damaged; }
+        try { return Rebuilt(rom, PartsIn(rom)).AsSpan().SequenceEqual(rom) && SettingsFit(rom) ? FeatureState.On : FeatureState.Damaged; }
         catch (InvalidOperationException) { return FeatureState.Damaged; }
     }
+
+    /// <summary>Whether the settings that aren't tables are ones RayTuned would write.</summary>
+    protected virtual bool SettingsFit(byte[] rom) => true;
 
     public static void Write(byte[] rom, IEnumerable<(int Address, byte[] Bytes)> writes) { foreach (var (a, b) in writes) b.CopyTo(rom, a); }
 
@@ -162,9 +174,13 @@ public abstract class AddedCode
     protected string? NoRoom(byte[] rom, int from)
     {
         if (Present(rom)) return "It's already in this ROM.";
-        if (rom.AsSpan(from, End - from).IndexOfAnyExcept((byte)0xFF) >= 0) return "Something is already stored in the part of the ROM it needs. If this tune came from an older version of RayTuned, save it, open it again and then turn this on.";
+        if (InUse(rom, from, End) is { } used) return used;
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.AsSpan(Program.Start, Program.End - Program.Start))).Equals(ProgramSha, StringComparison.OrdinalIgnoreCase) ? null : NotFactory;
     }
+
+    /// <summary>Why this space can't be used, or null if it's empty.</summary>
+    protected static string? InUse(byte[] rom, int from, int to) => rom.AsSpan(from, to - from).IndexOfAnyExcept((byte)0xFF) < 0 ? null
+        : "Something is already stored in the part of the ROM it needs. If this tune came from an older version of RayTuned, save it, open it again and then turn this on.";
 
     protected string NotFactory => $"The program in this ROM isn't the factory one, so another tool has changed more than its tables. {Name} is only safe on the factory program.";
 
@@ -186,12 +202,13 @@ public abstract class AddedCode
     }
 
     /// <summary>The definition with the settings added as tables.</summary>
-    protected ResolvedDefinition WithSettings(ResolvedDefinition def, string ownScaling)
+    protected ResolvedDefinition WithSettings(ResolvedDefinition def, string ownScaling, IReadOnlyList<Setting>? settings = null)
     {
+        settings ??= Settings;
         var scalings = new Dictionary<string, Scaling>(def.Scalings);
         var tables = new List<TableDef>(def.Tables);
-        bool maps = Settings.Any(s => s.Rows > 1);
-        foreach (var s in Settings)
+        bool maps = settings.Any(s => s.Rows > 1);
+        foreach (var s in settings)
         {
             var (scale, description) = Meaning(s.Name, def);
             if (s.Max != null) scale = scale with { Max = s.Max };

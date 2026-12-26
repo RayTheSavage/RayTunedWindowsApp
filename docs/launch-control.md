@@ -16,6 +16,7 @@ It works on the 2015–2021 WRX with a manual gearbox. [Which calibrations](#whi
 [Rolling launch](rolling-launch.md) and [map switching](map-switching.md) have launch control of their own, so a ROM has one of the three.
 RayTuned never puts two in one ROM. Turning on a bigger one takes the place of a smaller one, and keeps its settings.
 [Boost by gear](boost-by-gear.md) isn't one of the three. It's a factory table, and goes with any of them.
+[Flex fuel](flex-fuel.md) is an option of map switching.
 
  | Launch control | [Rolling launch](rolling-launch.md) | [Map switching](map-switching.md)
 ---|---|---|---
@@ -25,7 +26,8 @@ Pulls timing to build boost | No | Yes | Yes
 Builds boost in gear | No | Yes | Yes, off until you turn it on
 Launch rpm from a phone | No | [Yes](rolling-launch.md#the-launch-rpm-from-a-phone), off until you tick it | Yes, off until you tick it
 Maps to change between | No | No | 4, or 2 on the 2015–2018 WRX
-Places in the factory program it changes | 2 | 4, or 5 with the phone | 16, or 17 with the phone
+Follows an ethanol sensor | No | No | Yes, with [flex fuel](flex-fuel.md)
+Places in the factory program it changes | 2 | 4, or 5 with the phone | 16, or 17 with the phone, and up to 10 more with flex fuel
 What it runs as the ECU starts | Nothing | Nothing | Nothing
 Hands straight back to the factory code below | 1,500 rpm | 500 rpm | 500 rpm
 

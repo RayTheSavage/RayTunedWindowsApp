@@ -102,6 +102,7 @@ public sealed class AlarmsWindow : RtDialog
             var box = new CheckBox { Content = name, IsChecked = on, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 5, 0, 0) };
             g.Children.Add(box);
             var stack = new StackPanel();
+            if (limits.Length == 0) stack.Children.Add(Ui.Text("Flex fuel lost its sensor, or found more ethanol than the tune allows", "Muted", wrap: true).With(0, 5, 10));
             foreach (var l in limits)
             {
                 var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 1, 0, 3) };
@@ -127,6 +128,7 @@ public sealed class AlarmsWindow : RtDialog
         Line(AlarmKind.Lean, "Lean fuel", s.Lean, v => s.Lean = v, ("Under load, above", s.LeanAfr, "AFR (gasoline scale)", 10, 16, v => s.LeanAfr = v));
         Line(AlarmKind.Boost, "High boost", s.Boost, v => s.Boost = v, ("Above", s.BoostPsi, "psi, or 4 psi over target", 5, 60, v => s.BoostPsi = v));
         Line(AlarmKind.Heat, "Heat", s.Heat, v => s.Heat = v, ("Coolant from", s.CoolantF, "°F", 180, 280, v => s.CoolantF = v), ("Oil from", s.OilF, "°F", 200, 340, v => s.OilF = v), ("Intake air under load from", s.IntakeF, "°F", 80, 300, v => s.IntakeF = v));
+        Line(AlarmKind.Ethanol, "Ethanol", s.Ethanol, v => s.Ethanol = v);
         var sound = new CheckBox { Content = "Play a sound", IsChecked = s.Sound, Margin = new Thickness(0, 10, 0, 4) };
         var mark = new CheckBox { Content = "Put a marker in the log when one goes off", IsChecked = s.MarkLog };
         Body.Children.Add(sound); Body.Children.Add(mark);

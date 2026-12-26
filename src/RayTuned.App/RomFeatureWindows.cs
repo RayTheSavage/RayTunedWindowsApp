@@ -211,8 +211,12 @@ public sealed class MapSwitchingWindow : RomFeatureWindow
             TurnOnButton(() => Doc.SetMapSwitching(true, rpm == null ? null : Rpm(rpm), rolling.IsChecked == true, last.IsChecked == true, app?.IsChecked == true));
             return;
         }
-        Say($"It's on. The tables you already know are map 1. {(m.Maps == 2 ? "Map 2 has its own folder" : $"Maps 2 to {m.Maps} have their own folders")} in the table list, and the launch settings are under {MapSwitching.Category}.");
-        Say("Each map has its own boost, torque, timing and fuel tables. The rev limit, MAF scaling, injectors and cam timing are shared, and so is what the ECU has learned about knock. Don't use maps for different fuels without allowing for that.", "Muted");
+        bool flex = Doc.FlexOn;
+        string Map(int i) => flex && i == m.Maps ? "Ethanol map" : $"Map {i}";
+        string others = flex ? (m.Maps == 2 ? "The ethanol map has its own folder" : $"Maps {string.Join(", ", Enumerable.Range(2, m.Maps - 2))} and the ethanol map have their own folders") : m.Maps == 2 ? "Map 2 has its own folder" : $"Maps 2 to {m.Maps} have their own folders";
+        Say($"It's on. The tables you already know are map 1. {others} in the table list, and the launch settings are under {MapSwitching.Category}.");
+        Say("Each map has its own boost, torque, timing and fuel tables. The rev limit, MAF scaling, injectors and cam timing are shared, and so is what the ECU has learned about knock. "
+            + (flex ? "Flex fuel is on, so you can't pick the ethanol map with Cancel: the ECU mixes it in by itself." : "Don't use maps for different fuels without allowing for that, or turn on flex fuel."), "Muted");
         var roll = new CheckBox { Content = "Rolling launch", IsChecked = Doc.RollingWorks, IsEnabled = Doc.CanEdit, Margin = new Thickness(0, 3, 0, 3) };
         roll.Click += (_, _) => Try(() => Doc.SetMapRolling(roll.IsChecked == true));
         State.Children.Add(roll);
@@ -234,16 +238,137 @@ public sealed class MapSwitchingWindow : RomFeatureWindow
             else Say(PhoneNote(m), "Muted");
         }
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 4) };
-        ComboBox Pick(int at) { var c = new ComboBox { Width = 90, IsEnabled = Doc.CanEdit }; for (int i = 1; i <= m.Maps; i++) c.Items.Add($"Map {i}"); c.SelectedIndex = at; return c; }
+        ComboBox Pick(int at) { var c = new ComboBox { Width = flex ? 110 : 90, IsEnabled = Doc.CanEdit }; for (int i = 1; i <= m.Maps; i++) c.Items.Add(Map(i)); c.SelectedIndex = at; return c; }
         var from = Pick(0); var to = Pick(1);
         var copy = new Button { Content = "Copy", IsEnabled = Doc.CanEdit }.With(10);
         var done = Ui.Text("", "Ok").With(12);
         row.Children.Add(Ui.Text("Copy all of").With(0, 0, 8)); row.Children.Add(from); row.Children.Add(Ui.Text("to").With(8, 0, 8)); row.Children.Add(to); row.Children.Add(copy); row.Children.Add(done);
         void Check() { copy.IsEnabled = Doc.CanEdit && from.SelectedIndex != to.SelectedIndex; done.Text = ""; }
         from.SelectionChanged += (_, _) => Check(); to.SelectionChanged += (_, _) => Check();
-        copy.Click += (_, _) => Try(() => { Doc.CopyMap(from.SelectedIndex + 1, to.SelectedIndex + 1); done.Text = $"Map {to.SelectedIndex + 1} now matches map {from.SelectedIndex + 1}."; });
+        copy.Click += (_, _) => Try(() => { Doc.CopyMap(from.SelectedIndex + 1, to.SelectedIndex + 1); done.Text = $"{(Map(to.SelectedIndex + 1) is ['E', ..] ? "The ethanol map" : Map(to.SelectedIndex + 1))} now matches {(Map(from.SelectedIndex + 1) is ['E', ..] ? "the ethanol map" : $"map {from.SelectedIndex + 1}")}."; });
         State.Children.Add(row);
-        TurnOffButton("Turn off map switching?", $"{(m.Maps == 2 ? "Map 2" : $"Maps 2 to {m.Maps}")} and the launch settings are removed from this tune. Map 1 stays as it is.", () => Doc.SetMapSwitching(false), Fill);
+        TurnOffButton("Turn off map switching?", $"{(flex && m.Maps == 2 ? "The ethanol map" : m.Maps == 2 ? "Map 2" : $"Maps 2 to {m.Maps}")}{(flex ? ", flex fuel" : "")} and the launch settings are removed from this tune. Map 1 stays as it is.", () => Doc.SetMapSwitching(false), Fill);
+    }
+}
+
+/// <summary>Flex fuel: where the ethanol content comes from, when the ethanol map mixes in, and turning it on and off. It turns map switching on too.</summary>
+public sealed class FlexFuelWindow : RomFeatureWindow
+{
+    private const int Zeitronix = 0, Mission = 1, OtherBox = 2, LeftTumble = 3, RightTumble = 4, RearO2 = 5;
+    private static readonly string[] Inputs =
+    {
+        "CAN box: Zeitronix ECA-2 CAN, or Total Racing Products kit", "CAN box: Total Racing Products Mission Control", "CAN box: another one",
+        "0–5 V sensor on the left tumble valve wire", "0–5 V sensor on the right tumble valve wire", "0–5 V sensor on the rear O2 wire",
+    };
+
+    public FlexFuelWindow(TuneDocument doc) : base(doc, "Flex fuel", 620)
+    {
+        var m = doc.MapSwitching!;
+        Para($"Reads how much ethanol is in the tank from a sensor you add. The engine gets the fuel that mixture needs, and the ECU mixes in an ethanol map as the content goes up. It's part of map switching: map {m.Maps} becomes the ethanol map, so the Cancel button {(m.Maps == 2 ? "keeps map 1" : $"goes through maps 1 to {m.Maps - 1}")}.", false);
+        InTheCar(("See the ethanol", "Tap Cancel while stopped, with the engine running. The rev counter shows the map, then the ethanol content: 1,000 rpm for each 10%, up to 8,000. Without a reading it drops to 0."),
+            ("Lost reading", "The fuel amount stays as it was, and the ECU goes back to the map you picked."),
+            ("Cold starts", "Cranking fuel isn't changed. At 30% ethanol it's about 8% short. For more than that, raise the Cranking Fuel Pulse Width tables yourself."));
+        Warn($"{MapSwitching.FlexTried} {MapSwitching.IfFlexFails}");
+        Fill();
+    }
+
+    private void Fill()
+    {
+        var m = Doc.MapSwitching!;
+        if (!Begin(m)) return;
+        if (!Doc.FlexOn && Doc.WhyNoFlex() is { } no) { Say(no, Doc.CanEdit ? "Bad" : "Muted"); return; }
+        var now = Doc.Flex ?? FlexSettings.Usual;
+        bool edit = Doc.CanEdit;
+
+        StackPanel Row(string label)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 3) };
+            var l = Ui.Text(label); l.Width = 140; l.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(l);
+            State.Children.Add(row);
+            return row;
+        }
+        TextBox Box(StackPanel row, string text, string after, double width = 56)
+        {
+            var box = new TextBox { Width = width, Height = 28, Text = text, IsEnabled = edit };
+            row.Children.Add(box);
+            var a = Ui.Text(after, "Muted"); a.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(a.With(6, 0, 14));
+            return box;
+        }
+        static string N(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+
+        var from = Row("Ethanol sensor");
+        var input = new ComboBox { Width = 400, IsEnabled = edit };
+        foreach (var i in Inputs) input.Items.Add(i);
+        input.SelectedIndex = now.Input switch
+        {
+            EthanolInput.LeftTumbleValve => LeftTumble, EthanolInput.RightTumbleValve => RightTumble, EthanolInput.RearO2 => RearO2,
+            _ => now.Box == CanBox.Zeitronix ? Zeitronix : now.Box == CanBox.MissionControl ? Mission : OtherBox,
+        };
+        from.Children.Add(input);
+
+        var volts = Row("Sensor voltage");
+        var low = Box(volts, N(now.LowVolts), "V at 0% ethanol"); var high = Box(volts, N(now.HighVolts), "V at 100%");
+        var message = Row("CAN message");
+        var id = Box(message, now.Box.Id.ToString("X3"), "ID"); var at = Box(message, now.Box.Byte.ToString(), "ethanol byte, from 0", 40);
+        var worth = Row("One count is");
+        var per = Box(worth, N(now.Box.PercentPerCount), "%, and a 0 means"); var zero = Box(worth, N(now.Box.PercentAtZero), "% ethanol");
+        var status = Row("Sensor is OK when");
+        var statusAt = Box(status, now.Box.StatusByte?.ToString() ?? "", "is the byte, and it holds", 40); var good = Box(status, now.Box.StatusGood.ToString(), "", 40);
+        var note = Ui.Text("", "Muted", wrap: true).With(0, 4, 0, 8);
+        State.Children.Add(note);
+
+        var mix = Row("Ethanol map");
+        var start = Box(mix, now.Start.ToString(), "% starts to mix in", 46); var full = Box(mix, now.Full.ToString(), "% and up, by itself", 46);
+        var most = Row("Highest ethanol");
+        var limit = Box(most, now.Limit.ToString(), "%. Above it the ECU goes back to the map you picked.", 46);
+        Say("The factory fuel system can feed the engine up to about 30% ethanol. Set these higher only if yours has been upgraded.", "Muted");
+
+        void Show()
+        {
+            int i = input.SelectedIndex;
+            volts.Show(i >= LeftTumble); message.Show(i == OtherBox); worth.Show(i == OtherBox); status.Show(i == OtherBox);
+            note.Text = i switch
+            {
+                Zeitronix => "Leave the box on its usual CAN ID, 0EC. It has to be on the same CAN bus as the ECU, and its maker can tell you where to connect it.",
+                Mission => "It sends on CAN ID 0E1. It has to be on the same CAN bus as the ECU, and its maker can tell you where to connect it.",
+                OtherBox => "For any box that sends the ethanol content in one byte, on an 11-bit ID at 500 kbit/s. Its maker can tell you what the message looks like. If it has no byte that says the sensor is OK, leave that one empty.",
+                RearO2 => "The sensor takes the place of the rear O2 sensor's signal, so the ECU can't check the catalytic converter any more. Codes for the rear O2 sensor or the catalyst may come on, and the car may not pass an emissions test.",
+                _ => "The sensor takes the place of that side's tumble valve position signal. The ECU goes by the other side for both, so that one has to stay connected and work.",
+            };
+        }
+        input.SelectionChanged += (_, _) => Show();
+        Show();
+
+        FlexSettings Wanted()
+        {
+            static double Num(TextBox b, string what) => double.TryParse(b.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : throw new InvalidOperationException($"{what} isn't a number.");
+            static int Whole(TextBox b, string what) => int.TryParse(b.Text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, CultureInfo.InvariantCulture, out var v) ? v : throw new InvalidOperationException($"{what} isn't a whole number.");
+            int i = input.SelectedIndex;
+            var s = now with
+            {
+                Input = i switch { LeftTumble => EthanolInput.LeftTumbleValve, RightTumble => EthanolInput.RightTumbleValve, RearO2 => EthanolInput.RearO2, _ => EthanolInput.Can },
+                Start = Whole(start, "Where the ethanol map starts"), Full = Whole(full, "Where the ethanol map is by itself"), Limit = Whole(limit, "The highest ethanol"),
+            };
+            if (i >= LeftTumble) return s with { LowVolts = Math.Round(Num(low, "The voltage at 0%"), 2), HighVolts = Math.Round(Num(high, "The voltage at 100%"), 2) };
+            if (i != OtherBox) return s with { Box = i == Zeitronix ? CanBox.Zeitronix : CanBox.MissionControl };
+            if (!int.TryParse(id.Text.Trim(), NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out int x)) throw new InvalidOperationException("The CAN ID isn't a hex number, like 0EC.");
+            int? check = statusAt.Text.Trim().Length == 0 ? null : Whole(statusAt, "The sensor check byte");
+            return s with { Box = new CanBox(x, Whole(at, "The ethanol byte"), Num(per, "What one count is"), Num(zero, "What a 0 means"), check, check == null ? 0 : Whole(good, "What the check byte holds")) };
+        }
+        Say("The EGR valve can't be used: it's a stepper motor, so it has no 0–5 V wire.", "Muted");
+        if (!Doc.FlexOn)
+        {
+            Say(Doc.MapsOn ? $"Map {m.Maps} keeps the tables it has now. {(m.Maps == 2 ? "You won't be able to pick it any more." : "You won't be able to pick it with Cancel any more.")} Ctrl+Z undoes it."
+                : "Turning it on turns on map switching too. Every map starts as a copy of this tune's tables, so nothing but the fuel changes until you edit the ethanol map. Ctrl+Z undoes it.");
+            TurnOnButton(() => Doc.SetFlexFuel(Wanted()));
+            return;
+        }
+        Say($"It's on. The ethanol map's tables are in the Ethanol Map folder in the table list, and the fuel for each ethanol content is under {MapSwitching.FlexFolder}.");
+        TurnOffButton("Turn off flex fuel?", $"The fuel goes back to what the injector scaling says, for pump gas. {(m.Maps == 2 ? "Map 2 keeps the ethanol map's tables, but the driver can't pick it until you raise Number of Maps." : $"Map {m.Maps} keeps the ethanol map's tables, so Cancel skips it until you raise Number of Maps.")} Map switching stays on.", () => Doc.SetFlexFuel(null), Fill);
+        var save = AddButton("Apply", () => Try(() => { Doc.SetFlexFuel(Wanted()); DialogResult = true; }), primary: true);
+        save.IsDefault = true; save.IsEnabled = edit;
     }
 }
 
@@ -257,6 +382,7 @@ public sealed class BoostByGearWindow : RtDialog
         Para($"Your ECU already has a torque limit for each gear, set too high to do anything. Boost follows torque, so a lower limit means less boost in that gear, and a little less throttle. No code is added to the ROM: {limits.Name} is a table like any other.", false);
 
         int maps = doc.MapsOn ? doc.MapSwitching!.Maps : 1;
+        string Map(int m) => doc.FlexOn && m == maps ? "Ethanol" : $"Map {m}";
         double[] torque = doc.Values(limits);
         var boost = Enumerable.Range(1, maps).Select(m => torque.Select(t => GearTorque.BoostWith(doc, t, m)?.Max(b => b.Boost)).ToArray()).ToArray();
         string units = doc.Table("Target Boost")?.Codec.Units.Split(' ')[0] ?? "";
@@ -268,7 +394,7 @@ public sealed class BoostByGearWindow : RtDialog
             var t = Ui.Text(text, color).With(0, 2, 0, 2); Grid.SetRow(t, row); Grid.SetColumn(t, col); g.Children.Add(t);
         }
         Cell(0, 0, "Gear", "Muted"); Cell(0, 1, "Torque limit", "Muted");
-        for (int m = 0; m < maps; m++) Cell(0, 2 + m, maps > 1 ? $"Map {m + 1}" : "Highest boost target", "Muted");
+        for (int m = 0; m < maps; m++) Cell(0, 2 + m, maps > 1 ? Map(m + 1) : "Highest boost target", "Muted");
         for (int r = 0; r < limits.Rows; r++)
         {
             Cell(r + 1, 0, GearTorque.Rows[r]);

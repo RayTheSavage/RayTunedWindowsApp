@@ -453,6 +453,9 @@ public sealed class SimulatedEcu
         [0xF8B396] = 0x00, [0xF8B397] = 0x00,          // boost error ~0
     };
 
+    /// <summary>The tune in it has flex fuel, so it has the six ethanol values: see <see cref="EthanolChannels"/>.</summary>
+    public bool FlexFuel { get; set; }
+
     /// <summary>SSM read-addresses (A8 00 [addr x3]…): one byte back per address, in order.</summary>
     private byte[] AddressRead(byte[] req)
     {
@@ -463,7 +466,8 @@ public sealed class SimulatedEcu
         for (int i = 0; i < n; i++)
         {
             int addr = (req.U(2 + i * 3) << 16) | (req.U(3 + i * 3) << 8) | req.U(4 + i * 3);
-            outBytes[1 + i] = SsmRam.TryGetValue(addr, out var v) ? v : (byte)(addr & 0xFF);
+            outBytes[1 + i] = addr - EthanolChannels.Place is >= 0 and < EthanolChannels.Count and var n1 ? (FlexFuel ? RamByte(EthanolChannels.Ram + n1) : (byte)0xFF)
+                : SsmRam.TryGetValue(addr, out var v) ? v : (byte)(addr & 0xFF);
         }
         return outBytes;
     }

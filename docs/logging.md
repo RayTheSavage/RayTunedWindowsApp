@@ -35,6 +35,7 @@ channels it has. On a 2020 WRX that's 28.
 | **Timing** | Ignition timing, DAM, feedback knock, fine knock |
 | **Cams (AVCS)** | Intake and exhaust cam angle, each with its target |
 | **Everything** | Engine speed, load, pedal, throttle, coolant, intake air, oil if the car has it, barometric pressure, vehicle speed |
+| **Flex fuel** | Ethanol content, sensor status, ethanol map mix, fuel added. Only when the tune in the car has [flex fuel](flex-fuel.md#in-live-data-and-logs) |
 
 If you choose your own channels, keep engine speed, airflow and what the table is looked up by, or the log can't be shown on it.
 Target boost and wastegate duty on a WRX are looked up by **target torque**.
@@ -80,6 +81,7 @@ being recorded. Select **Alarms…** to change the limits or turn one off. These
 | **Lean fuel** | Leaner than 12.5 AFR under load, or 13.5 on a car without a turbo |
 | **High boost** | Over 22 psi, or 4 psi over target |
 | **Heat** | Coolant 225 °F, oil 265 °F, or intake air 140 °F under load |
+| **Ethanol** | With flex fuel: the sensor was lost, or there's more ethanol than the tune allows, for 2 seconds |
 
 **Hear it** plays each sound, so you know them before you drive. An alarm needs its channel to be in the set you're logging.
 Alarms are a help, not protection: they can't stop the engine, and they don't replace watching the log.

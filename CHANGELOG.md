@@ -17,6 +17,11 @@
 - **Boost by gear** for every 2015–2021 WRX with a manual gearbox. It uses the ECU's own torque limit for each gear, a
   table Jengacat found, and says what boost each gear gets. No code is added. See
   [Boost by gear](docs/boost-by-gear.md).
+- **Flex fuel** for the same 16 calibrations as map switching, which it's part of. The ECU reads the ethanol content from a CAN box, or from a
+  0–5 V sensor on a tumble valve wire or the rear O2 wire, gives the engine the fuel that mixture needs, and mixes in an ethanol map. **It has
+  only run in an emulator so far, never in a real ECU.** See [Flex fuel](docs/flex-fuel.md).
+- **The ethanol content in live data and logs** when the tune in the car has flex fuel, with the sensor's status, how much of the ethanol map is in
+  use, and the fuel added. An alarm and a log check watch for a lost sensor and for more ethanol than the tune allows.
 - A window with a lot in it is never taller than the screen. It scrolls, and its buttons stay in view.
 - Graphs of a table whose rows have names, like the gears, show the names instead of counting them.
 - The code that launch control, rolling launch and map switching add sleeps while the engine is off, so a fault in it shouldn't stop you from writing another ROM.

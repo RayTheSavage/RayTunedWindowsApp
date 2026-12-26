@@ -25,6 +25,7 @@ public static class TuneChecks
         var before = doc.Comparable(against != null && against.Length == doc.Work.Length ? against : doc.Stock);
         var warnings = new List<string>();
         if ((doc.Added?.NotProvenIn(doc.Work) ?? doc.Damaged?.NotWhole) is { } added) warnings.Add(added);
+        if (doc.Flex is { Limit: > FlexSettings.FactoryFuelSystem } flex) warnings.Add($"Flex fuel: runs the ethanol map on up to {flex.Limit}% ethanol. The factory fuel system can only feed the engine up to about 30%. Above that it needs more pump, and often more injector.");
         var changed = new List<RomTable>();
         foreach (var def in doc.Definition.Tables.GroupBy(t => t.Name).Select(g => g.First()))
             if (!doc.IsSwitch(def) && doc.Table(def.Name) is { } t && Differs(t.Codec, doc.Work, before)) changed.Add(t);
@@ -173,7 +174,7 @@ public static class TuneChecks
 
         // Each map has its own target and its own cut.
         int maps = doc.MapsOn ? doc.MapSwitching!.Maps : 1;
-        foreach (var (name, cut) in Enumerable.Range(1, maps).SelectMany(m => new[] { "Target Boost", "Target Boost (Electronic Wastegate)" }.Select(n => (MapSwitching.NameIn(n, m), MapSwitching.NameIn("Overboost Limit", m)))))
+        foreach (var (name, cut) in Enumerable.Range(1, maps).SelectMany(m => new[] { "Target Boost", "Target Boost (Electronic Wastegate)" }.Select(n => (doc.NameIn(n, m), doc.NameIn("Overboost Limit", m)))))
         {
             if (Max(name, doc.Work) is not { } top) continue;
             if (ceiling is { } c && top > c + 0.5 && !(Max(name, before) > c + 0.5) && (moved(name) || moved("MAP Sensor Multiplier") || moved("MAP Sensor Offset")))
@@ -181,7 +182,7 @@ public static class TuneChecks
             else if (moved(name) && AboveOverboost(doc, doc.Work, name, cut) is { } at && !(AboveOverboost(doc, before, name, cut) is { } was && was.Target - was.Limit > at.Target - at.Limit - 1))
                 warnings.Add($"{name}: is above the overboost cut at {at.Rpm:N0} rpm ({Psi(at.Target)}, and the cut starts at about {Psi(at.Limit)}). Raise {cut} to match, or the ECU will cut power.");
         }
-        foreach (var cut in Enumerable.Range(1, maps).Select(m => MapSwitching.NameIn("Overboost Limit", m)))
+        foreach (var cut in Enumerable.Range(1, maps).Select(m => doc.NameIn("Overboost Limit", m)))
             if (turbo && moved(cut) && Max(cut, doc.Work) > OverboostCeilingKpa + 0.5 && !(Max(cut, before) > OverboostCeilingKpa + 0.5))
                 warnings.Add($"{cut}: above {Psi(OverboostCeilingKpa)} the ECU's overboost cut can never act, because its pressure reading stops first. There'd be nothing to protect the engine from too much boost.");
         if (doc.MapsOn || doc.RollingOn) { LaunchBoost(doc, warnings); LaunchInGear(doc, warnings); }
@@ -226,7 +227,7 @@ public static class TuneChecks
         double low = From("Rolling Launch Lowest RPM"), high = From("Rolling Launch Highest RPM");
         for (int i = 0; i < want.Length; i++)
         {
-            if (most[i] <= 0 || doc.Table(MapSwitching.NameIn("Overboost Limit", i + 1)) is not { } o || CellTracking.Classify(o.Y) != AxisKind.Rpm) continue;
+            if (most[i] <= 0 || doc.Table(doc.NameIn("Overboost Limit", i + 1)) is not { } o || CellTracking.Classify(o.Y) != AxisKind.Rpm) continue;
             double[] axis = o.Y!.Values(doc.Work)!, limits = doc.Values(o);
             void Look(RomTable t, double asked, IEnumerable<double> speeds)
             {

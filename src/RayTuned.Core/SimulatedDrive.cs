@@ -12,10 +12,17 @@ public sealed class SimulatedDrive : IDisposable
 
     /// <summary>Where in the loop a new drive begins, in seconds. The screen checks start nearer the pull.</summary>
     public static double StartAt { get; set; }
+    /// <summary>With flex fuel: the ethanol sensor has stopped working. For the screen checks.</summary>
+    public static bool EthanolLost { get; set; }
 
-    public SimulatedDrive(SimulatedEcu ecu)
+    private readonly FlexSettings? _flex;
+
+    /// <param name="flex">How flex fuel is set in the tune it pretends to drive on, if it has it.</param>
+    public SimulatedDrive(SimulatedEcu ecu, FlexSettings? flex = null)
     {
         _ecu = ecu;
+        _flex = flex;
+        ecu.FlexFuel = flex != null;
         _timer = new Timer(_ => Apply(StartAt + (Environment.TickCount64 - _t0) / 1000.0), null, 0, 40);
     }
 
@@ -92,6 +99,15 @@ public sealed class SimulatedDrive : IDisposable
         B(0xFFF8B670, 31 + 40);
         B(0xFFF8B671, 100);
         B(0xFFF8B672, s.Rpm < 1200 ? 0 : s.Rpm * 0.0265);
+        if (_flex is not { } f || EngineOff) return;   // with the engine off the last ones stay, as in a real ECU
+        const double ethanol = 26;
+        bool can = f.Input == EthanolInput.Can;
+        B(EthanolChannels.Ram, ethanol);
+        B(EthanolChannels.Ram + 1, EthanolLost ? 2 : ethanol > f.Limit ? 3 : 1);
+        B(EthanolChannels.Ram + 2, EthanolLost || ethanol > f.Limit ? 0 : Math.Clamp((ethanol - f.Start) / (f.Full - f.Start), 0, 1) * 100);
+        B(EthanolChannels.Ram + 3, can ? 0 : (f.LowVolts + (f.HighVolts - f.LowVolts) * ethanol / 100) * 256 / 5);
+        B(EthanolChannels.Ram + 4, 107);   // what a real program adds for 26%
+        B(EthanolChannels.Ram + 5, can ? 3 : 0);
     }
 
     /// <summary>Ignition on, engine off: what a flash needs.</summary>

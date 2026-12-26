@@ -20,6 +20,7 @@ public static class FastSlotPriority
     public static int Weight(string name)
     {
         var n = name.ToLowerInvariant();
+        if (n.StartsWith("ethanol")) return 0;   // the ECU moves it about 2% a second
         if (n.Contains("engine speed") || n == "rpm") return 100;
         if (n.Contains("feedback knock")) return 95;
         if (n.Contains("target boost")) return 40;

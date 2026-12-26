@@ -61,7 +61,7 @@ public abstract class LaunchCode : AddedCode
         return calls.Select(c => (c.At, c.Factory)).Append((Start, empty)).ToList();
     }
 
-    public override byte[] ToCompare(byte[] rom)
+    public override byte[] ToCompare(byte[] rom, byte[] with)
     {
         if (Present(rom)) return rom;
         var r = (byte[])rom.Clone();

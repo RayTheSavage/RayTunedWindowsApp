@@ -48,6 +48,7 @@ static class OtherRomChecks
                 continue;
             }
             One(check, id, rom, lib.Resolve(match), doc, tested);
+            FlexChecks.Each(check, id, rom, lib.Resolve(match));
         }
         if (seen.Count == 0) { Console.WriteLine("SKIP  features: no other WRX ROMs here"); return; }
         check(Tested.Keys.All(seen.Contains), $"features: every ROM they were worked out for was checked ({string.Join(", ", Tested.Keys.Where(k => !seen.Contains(k)))})");

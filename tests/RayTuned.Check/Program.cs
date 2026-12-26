@@ -684,6 +684,7 @@ if (Part("logging"))
     var probe = EcuDiag.ProbeIdsAsync(sim.Ecu).GetAwaiter().GetResult();
     Check(probe.Contains("22 F182") && probe.Contains($"=> ECU id = {info.RomId}"), "EcuDiag probe reports the resolved ECU id");
     sim.CloseAsync().GetAwaiter().GetResult();
+    EthanolChecks.Run(Check);
 }
 
 // ---- Flash crypto: SSM4 block cipher and Feistel seed/key, against the bootloader's own vectors ----
@@ -1235,7 +1236,7 @@ if (Part("maps"))
     if (Directory.Exists(folder)) { lib.Folders.Add(folder); lib.Refresh(); }
     var others = new[] { wrxRoms, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "party pack") }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, "*.bin", SearchOption.AllDirectories)).ToList();
     if (!File.Exists(file)) Console.WriteLine($"SKIP  {file} not found");
-    else if (File.ReadAllBytes(file) is var rom && lib.MatchesFor(rom).FirstOrDefault() is { } match) { MapSwitchChecks.Run(Check, rom, lib.Resolve(match)); LaunchChecks.Run(Check, rom, lib.Resolve(match)); RollingChecks.Run(Check, rom, lib.Resolve(match)); PhoneRpmChecks.Run(Check, rom, lib.Resolve(match)); GearChecks.Run(Check, rom, lib.Resolve(match)); GearChecks.Others(Check, lib, others); OtherRomChecks.Run(Check, lib, others.Prepend(file)); }
+    else if (File.ReadAllBytes(file) is var rom && lib.MatchesFor(rom).FirstOrDefault() is { } match) { MapSwitchChecks.Run(Check, rom, lib.Resolve(match)); LaunchChecks.Run(Check, rom, lib.Resolve(match)); RollingChecks.Run(Check, rom, lib.Resolve(match)); FlexChecks.Run(Check, rom, lib.Resolve(match)); PhoneRpmChecks.Run(Check, rom, lib.Resolve(match)); GearChecks.Run(Check, rom, lib.Resolve(match)); GearChecks.Others(Check, lib, others); OtherRomChecks.Run(Check, lib, others.Prepend(file)); }
     else Console.WriteLine($"SKIP  no LF9G002T definition in {folder}");
 }
 

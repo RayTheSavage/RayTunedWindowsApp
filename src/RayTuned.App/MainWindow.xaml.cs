@@ -46,6 +46,7 @@ public partial class MainWindow : Window
 
         ReloadLibraryFolders();
         Adapters.SimulatorRom = () => Doc?.Stock;
+        Adapters.SimulatorFlex = () => Doc?.Flex;
         SizeChanged += (_, e) => FitTopBar(e.NewSize.Width);
         Log = new LogSession(Connection);
         Alarms = new AlarmService(Log);

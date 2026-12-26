@@ -100,6 +100,8 @@ public sealed class LogEngine
     {
         _ecu = ecu;
         Parameters = parameters;
+        _ethanol = parameters.Where(EthanolChannels.Is).Select(p => p.Id).ToList();
+        _rpmId = ChannelMap.ForParams(parameters).Col("rpm") is >= 0 and var c ? parameters[c].Id : null;
         _fastProfile = EngineProfile.ForCalId(info.CalId) is { } prof && prof.KeysByLevel.ContainsKey(5) ? prof : null;
 
         var obdPids = new List<int>();
@@ -217,18 +219,38 @@ public sealed class LogEngine
         _new.Start(now); _messages.Start(now); _rows.Start(now);
     }
 
-    /// <summary>Raw bytes → values, then the derived values from the ones they depend on.</summary>
+    /// <summary>Raw bytes → values, then the derived values from the ones they depend on. What isn't a number is left out.</summary>
     private Dictionary<string, double> Finish(Dictionary<string, byte[]> raw)
     {
         var values = new Dictionary<string, double>();
         foreach (var p in Parameters)
-            if (p.Source is not ParamSource.Derived && raw.TryGetValue(p.Id, out var data))
-                values[p.Id] = p.Decode(data);
+            if (p.Source is not ParamSource.Derived && raw.TryGetValue(p.Id, out var data) && p.Decode(data) is var v && double.IsFinite(v))
+                values[p.Id] = v;
+        if (_ethanol.Count > 0 && !EngineRuns(values)) foreach (var id in _ethanol) values.Remove(id);
 
         foreach (var p in _derived)
             if (p.Source is ParamSource.Derived d && d.Inputs.All(values.ContainsKey))
                 values[p.Id] = d.Compute(d.Inputs.Select(i => values[i]).ToArray());
         return values;
+    }
+
+    /// <summary>How long the engine has to run before the ethanol values count: they're read less often than the engine speed, so the first may be from before the start.</summary>
+    private const int EthanolSettleMs = 500;
+    private readonly List<string> _ethanol;
+    private readonly string? _rpmId;
+    private bool? _running;
+    private long _runningSince = long.MinValue / 2;
+
+    private bool EngineRuns(Dictionary<string, double> values)
+    {
+        long now = NowMs();
+        if (_rpmId != null && values.TryGetValue(_rpmId, out var rpm))
+        {
+            bool on = rpm >= EthanolChannels.AwakeRpm;
+            if (on && _running == false) _runningSince = now;   // seen to start; one that already ran has nothing old in it
+            _running = on;
+        }
+        return _running != false && now - _runningSince >= EthanolSettleMs;
     }
 
     private bool HasSlowReads => _obdBatches.Count > 0 || _ssmBatches.Count > 0 || _mode22Reader != null;

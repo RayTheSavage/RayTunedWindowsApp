@@ -23,6 +23,8 @@ public static class Adapters
 {
     /// <summary>The ROM the practice ECU holds: the open tune's factory ROM, so backup and compare have something real to show.</summary>
     public static Func<byte[]?> SimulatorRom { get; set; } = () => null;
+    /// <summary>How flex fuel is set in the open tune, or null: the practice ECU has its ethanol values then.</summary>
+    public static Func<FlexSettings?> SimulatorFlex { get; set; } = () => null;
 
     public static AdapterChoice Simulator { get; } = new()
     {

@@ -50,7 +50,7 @@ public sealed class TuneDocument
     private TuneDocument(TuneDocument from)
     {
         (FilePath, Original, Stock, Status, Definition, Saved, SavedFile) = (from.FilePath, from.Original, from.Stock, from.Status, from.Definition, from.Saved, from.SavedFile);
-        (_gearTable, _plain, _with, _stockWith, MapSwitching, Launch, Rolling, _damaged, Added) = (from._gearTable, from._plain, new(from._with), new(from._stockWith), from.MapSwitching, from.Launch, from.Rolling, from._damaged, from.Added);
+        (_gearTable, _plain, _with, _stockWith, MapSwitching, Launch, Rolling, _damaged, Added, _tablesOf) = (from._gearTable, from._plain, new(from._with), new(from._stockWith), from.MapSwitching, from.Launch, from.Rolling, from._damaged, from.Added, from._tablesOf);
         Work = (byte[])from.Work.Clone();
     }
 
@@ -64,8 +64,10 @@ public sealed class TuneDocument
     // ------------------------------------------------------------ map switching, launch control and rolling launch
 
     private readonly ResolvedDefinition _plain;
-    private readonly Dictionary<AddedCode, ResolvedDefinition> _with = new();
-    private readonly Dictionary<AddedCode, byte[]> _stockWith = new();
+    // Map switching has other tables with flex fuel than without, so what goes with a feature depends on that too.
+    private readonly Dictionary<(AddedCode, string), ResolvedDefinition> _with = new();
+    private readonly Dictionary<(AddedCode, string), byte[]> _stockWith = new();
+    private string _tablesOf = "";
     private readonly AddedCode? _damaged;
 
     /// <summary>Map switching for this calibration, or null if it hasn't been worked out for it.</summary>
@@ -89,10 +91,11 @@ public sealed class TuneDocument
     private void CheckAdded()
     {
         var now = new AddedCode?[] { MapSwitching, Rolling, Launch }.FirstOrDefault(c => c != null && c != _damaged && c.Present(Work));
-        if (now == Added) return;
-        Added = now;
-        if (now != null && !_with.ContainsKey(now)) _with[now] = now.Extend(_plain);
-        Definition = now == null ? _plain : _with[now];
+        string tables = now?.TablesIn(Work) ?? "";
+        if (now == Added && tables == _tablesOf) return;
+        (Added, _tablesOf) = (now, tables);
+        if (now != null && !_with.ContainsKey((now, tables))) _with[(now, tables)] = now.Extend(_plain, Work);
+        Definition = now == null ? _plain : _with[(now, tables)];
         // Forget what was said about the tables that just came or went.
         var known = _plain.Tables.Select(t => t.Name).ToHashSet();
         foreach (var n in _tables.Keys.Where(n => !known.Contains(n)).ToList()) _tables.Remove(n);
@@ -105,13 +108,13 @@ public sealed class TuneDocument
         get
         {
             if (Added is not { } a) return Stock;
-            if (!_stockWith.TryGetValue(a, out var r)) _stockWith[a] = r = a.ToCompare(Stock);
+            if (!_stockWith.TryGetValue((a, _tablesOf), out var r)) _stockWith[(a, _tablesOf)] = r = a.ToCompare(Stock, Work);
             return r;
         }
     }
 
     /// <summary>Another ROM of this calibration, with the added tables as they come if the tune has them and the ROM doesn't, so every table has something to be compared with.</summary>
-    public byte[] Comparable(byte[] rom) => ReferenceEquals(rom, Stock) ? Reference : Added != null && rom.Length == Work.Length ? Added.ToCompare(rom) : rom;
+    public byte[] Comparable(byte[] rom) => ReferenceEquals(rom, Stock) ? Reference : Added != null && rom.Length == Work.Length ? Added.ToCompare(rom, Work) : rom;
 
     /// <summary>Why <paramref name="code"/> can't be turned on in this tune, or null if it can.</summary>
     public string? WhyNot(AddedCode code)
@@ -158,6 +161,27 @@ public sealed class TuneDocument
         if (rolling is { } roll && roll != m.RollingIn(rom)) AddedCode.Write(rom, m.SetRolling(roll));
         if (lastMap) AddedCode.Write(rom, m.SetLastMap(true));
         Become(rom, "Turn on map switching", m);
+    }
+
+    /// <summary>Whether flex fuel is on. It's part of map switching: the last map is the ethanol map.</summary>
+    public bool FlexOn => MapsOn && MapSwitching!.FlexIn(Work);
+    /// <summary>How flex fuel is set, or null if it's off.</summary>
+    public FlexSettings? Flex => FlexOn ? MapSwitching!.FlexSettingsIn(Work) : null;
+    /// <summary>How many maps the driver can pick from. The ethanol map isn't one of them.</summary>
+    public int MapsToPick => MapsOn ? MapSwitching!.MapsToPick(Work) : 1;
+    /// <summary>What a table of one map is called in this tune. Maps count from 1.</summary>
+    public string NameIn(string table, int map) => MapSwitching?.NameIn(table, map, Work) ?? table;
+
+    /// <summary>Why flex fuel can't be turned on in this tune, or null if it can.</summary>
+    public string? WhyNoFlex() => MapSwitching is not { } m ? "Flex fuel hasn't been worked out for this ROM yet." : WhyNot(m) is { } no && !MapsOn ? no : !CanEdit ? "This ROM is view-only." : m.WhyNoFlex(Work);
+
+    /// <summary>Turns flex fuel on, sets it, or turns it off with null. It turns map switching on too if that's needed. Throws with a plain reason if it can't be done.</summary>
+    public void SetFlexFuel(FlexSettings? settings)
+    {
+        if (!CanEdit) throw new InvalidOperationException("This ROM is view-only.");
+        if (settings == null) { if (FlexOn) Become(MapSwitching!.WithFlex(Work, null), "Turn off flex fuel", MapSwitching); return; }
+        if (WhyNoFlex() is { } no) throw new InvalidOperationException(no);
+        Become(MapSwitching!.WithFlex(MapsOn ? Work : With(MapSwitching), settings), FlexOn ? "Change flex fuel" : MapsOn ? "Turn on flex fuel" : "Turn on map switching and flex fuel", MapSwitching);
     }
 
     /// <summary>Whether a rolling launch works in this tune, on its own or as part of map switching. A time limit of 0 turns it off in both.</summary>
@@ -223,7 +247,8 @@ public sealed class TuneDocument
         if (!CanEdit || !MapsOn) throw new InvalidOperationException("Map switching isn't on in this tune.");
         var rom = (byte[])Work.Clone();
         AddedCode.Write(rom, MapSwitching!.CopyMap(rom, from, to));
-        Become(rom, $"Copy map {from} to map {to}", MapSwitching);
+        string Name(int map) => FlexOn && map == MapSwitching.Maps ? "the ethanol map" : $"map {map}";
+        Become(rom, $"Copy {Name(from)} to {Name(to)}", MapSwitching);
     }
 
     /// <summary>Changes the tune to these bytes, as one edit.</summary>

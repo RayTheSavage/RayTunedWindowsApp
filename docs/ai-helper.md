@@ -73,7 +73,7 @@ suggestion against fixed limits. One that goes past them never reaches you, and 
 
 | | |
 |---|---|
-| **Normal tables only** | It can read [maps 2 to 4](map-switching.md) and the [launch control](launch-control.md), [rolling launch](rolling-launch.md) and [boost by gear](boost-by-gear.md) settings, but not change them |
+| **Normal tables only** | It can read [maps 2 to 4](map-switching.md), the [ethanol map](flex-fuel.md) and the [launch control](launch-control.md), [rolling launch](rolling-launch.md) and [boost by gear](boost-by-gear.md) settings, but not change them |
 | **One kind at a time** | A revision changes the MAF, fueling, timing or boost control. Not two of them, so the next log says what helped |
 | **Adding power** | Only with **three clean pulls** logged on this revision, no log of it that shows knock or lean fuel, and readings in the cells that change |
 | **Timing** | 1.0° more at most, 5° less at most, and never rising with load |

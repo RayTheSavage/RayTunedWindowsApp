@@ -18,8 +18,8 @@ public sealed class LiveView : Grid, IWorkspace
         // Shown in the units a US tuner reads; the log file keeps the ECU's own.
         public bool Celsius => Channels.IsCelsius(P.Unit);
         public double Shown(double v) => Celsius ? v * 1.8 + 32 : v;
-        public string Unit => Celsius || P.Unit == "F" ? "°F" : P.Unit is "degrees" or "deg" ? "°" : P.Unit;
-        public string Text(double v) => Celsius || P.Unit.Equals("rpm", StringComparison.OrdinalIgnoreCase) ? Shown(v).ToString("0") : P.Format(v);
+        public string Unit => P.Id == EthanolChannels.StatusId ? "" : Celsius || P.Unit == "F" ? "°F" : P.Unit is "degrees" or "deg" ? "°" : P.Unit;
+        public string Text(double v) => P.Id == EthanolChannels.StatusId && EthanolChannels.Word(v) is { } word ? word : Celsius || P.Unit.Equals("rpm", StringComparison.OrdinalIgnoreCase) ? Shown(v).ToString("0") : P.Format(v);
     }
 
     private readonly MainWindow _main;
@@ -60,7 +60,7 @@ public sealed class LiveView : Grid, IWorkspace
         channels.Click += async (_, _) => await PickChannels();
         var reset = new Button { Content = "Reset peaks", ToolTip = "Clear the lowest and highest values and the knock list" }.With(6);
         reset.Click += (_, _) => ResetPeaks();
-        var alarms = new Button { Content = "Alarms…", ToolTip = "Sounds for knock, lean fuel, high boost and heat" }.With(6);
+        var alarms = new Button { Content = "Alarms…", ToolTip = "Sounds for knock, lean fuel, high boost, heat and the ethanol sensor" }.With(6);
         alarms.Click += (_, _) => PickAlarms();
         _mark.Click += (_, _) => Log.MarkNow();
         bar.Children.Add(channels); bar.Children.Add(alarms); bar.Children.Add(reset); bar.Children.Add(_mark.With(6)); bar.Children.Add(_source.With(14));
@@ -187,14 +187,16 @@ public sealed class LiveView : Grid, IWorkspace
         int last = b.RowCount - 1;
         var hot = new HashSet<int>();
         void Hot(string role, Func<double, bool> bad) { int c = b.Channels.Col(role); if (c >= 0 && b.Get(role, last) is double v && bad(v)) hot.Add(c); }
-        Hot("fbkc", v => v <= -1.35); Hot("flkc", v => v <= -2.05); Hot("dam", v => v < 0.995); Hot("coolant", v => v >= 225);
+        Hot("fbkc", v => v <= -1.35); Hot("flkc", v => v <= -2.05); Hot("dam", v => v < 0.995); Hot("coolant", v => v >= 225); Hot("ethanolStatus", v => v >= 2);
+        // Without a good reading the ECU keeps the last ethanol content. Shown faint, so it doesn't look like a live one.
+        int kept = b.Get("ethanolStatus", last) is 0 or 2 ? b.Channels.Col("ethanol") : -1;
         foreach (var t in _all)
         {
             double v = b.Raw(t.Index, last);
             t.Value.Text = double.IsFinite(v) ? t.Text(v) : "–";
-            t.Value.Foreground = Ui.B(hot.Contains(t.Index) ? "Bad" : "Text");
+            t.Value.Foreground = Ui.B(hot.Contains(t.Index) ? "Bad" : t.Index == kept ? "Faint" : "Text");
             t.Box.BorderBrush = Ui.B(hot.Contains(t.Index) ? "Bad" : "Line");
-            t.Peak.Text = double.IsFinite(t.Min) ? $"{t.Text(t.Min)} to {t.Text(t.Max)}" : "";
+            t.Peak.Text = t.Index == kept ? "not a live reading" : !double.IsFinite(t.Min) || t.P.Id == EthanolChannels.StatusId ? "" : $"{t.Text(t.Min)} to {t.Text(t.Max)}";
         }
         var traces = _all.Where(t => _traced.Contains(t.P.Id)).Select(t => new Trace(t.P.Name, t.Unit, r => b.Raw(t.Index, r), t.Text)).ToList();
         double end = b.TimeOf(last), from = Math.Max(b.TimeOf(0), end - Spans[Math.Max(0, _span.SelectedIndex)]);
@@ -281,6 +283,7 @@ public sealed class LiveView : Grid, IWorkspace
         var w = new ChannelPickerWindow(Log.Catalog, LogSession.Selected(Log.Catalog).Select(p => p.Id), auto) { Owner = _main };
         if (w.ShowDialog() != true) return;
         Settings.Current.LogChannelIds = w.UseAutomatic ? new() : w.ChosenIds;
+        if (Log.Catalog.Any(EthanolChannels.Is)) Settings.Current.NoEthanol = !w.UseAutomatic && !Log.Catalog.Any(p => EthanolChannels.Is(p) && w.ChosenIds.Contains(p.Id));
         Settings.Current.Save();
         await Log.RestartAsync();
     }

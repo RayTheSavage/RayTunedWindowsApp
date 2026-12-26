@@ -29,6 +29,7 @@ RayTuned reads the whole log and tells you what stands out:
 | **Boost vs. target** | 2 psi or more over or under. Spooling, lifting off, and the first second after a gear change don't count |
 | **Peak boost** | Over 22 psi |
 | **Coolant**, **Intake air** | Over 225 °F, over 140 °F |
+| **Ethanol sensor** | With [flex fuel](flex-fuel.md): a sensor that was lost or never gave a reading, or more ethanol than the tune allows |
 
 Each result says when it happened. **Show on chart** goes to that moment, and the other button opens the table to look at. A
 check that couldn't run says which channel it needs.

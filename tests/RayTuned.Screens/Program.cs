@@ -136,6 +136,7 @@ public static class Program
         if (_part == "maps") { await Maps.Run(main, doc, rom); return; }
         if (_part == "launch") { await Maps.Launch(main, doc, rom); return; }
         if (_part == "rolling") { await Maps.Rolling(main, doc, rom); return; }
+        if (_part == "flex") { await Maps.Flex(main, doc, rom); return; }
         if (_part == "gears") { await Maps.Gears(main, doc, rom); return; }
         if (_part == "old") { await Beta.Note(main, rom); await Maps.Older(main, doc, rom); return; }
         if (_part == "chat") { await Chat.Run(main, doc, log); return; }
@@ -279,6 +280,7 @@ public static class Program
         await Task.Delay(1500);
         await Shot(main, "20-live");
         await ShotDialog(new AlarmsWindow(Settings.Current.Alarms), "20b-alarms");
+        Check(!main.Log.Catalog.Any(EthanolChannels.Is), "a tune without flex fuel has no ethanol channels");
         main.Go("tune");
         var live = tune.OpenTable(_ign)!;
         await Until(() => live.SamplesInTable > 50, "live samples land in the open table");

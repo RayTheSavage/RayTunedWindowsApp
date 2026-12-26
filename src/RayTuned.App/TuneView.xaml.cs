@@ -152,6 +152,18 @@ public partial class TuneView : UserControl
         if (w.TurnedOn) ShowAdded();
     }
 
+    /// <summary>And for flex fuel, which goes to the ethanol map's boost targets once it's on.</summary>
+    public void OpenFlexFuel()
+    {
+        if (Doc?.MapSwitching is not { } m) return;
+        var w = new FlexFuelWindow(Doc) { Owner = _main };
+        w.ShowDialog();
+        if (!w.TurnedOn) return;
+        _openPaths.Add("/" + MapSwitching.FlexFolder);
+        BuildTree();
+        OpenTable(Doc.NameIn("Target Boost", m.Maps));
+    }
+
     public void OpenBoostByGear()
     {
         if (Doc?.GearLimits is not { } t) return;
@@ -529,6 +541,8 @@ public partial class TuneView : UserControl
         if (Doc.Rolling is { } rolling)
             RomDetails.Children.Add(Doc.MapsOn ? AddedRow(rolling.Name, Doc.RollingWorks ? "With maps" : "Off", Doc.RollingWorks ? "Accent" : "Text", "Manage…", "Map switching has rolling launch of its own", OpenMapSwitching) : AddedRow(Doc, rolling, "Holds the engine in gear and builds boost while you hold cruise Cancel", OpenRollingLaunch));
         if (Doc.MapSwitching is { } maps) RomDetails.Children.Add(AddedRow(Doc, maps, "Map switching, launch control, rolling launch and flat-foot shift", OpenMapSwitching));
+        if (Doc.MapSwitching != null)
+            RomDetails.Children.Add(AddedRow("Flex fuel", Doc.FlexOn ? "On" : "Off", Doc.FlexOn ? "Accent" : "Text", Doc.FlexOn ? "Manage…" : "Set up…", "Fuel and an ethanol map that follow an ethanol sensor", OpenFlexFuel));
         if (Doc.GearLimits is { } gears)
         {
             bool on = _changed.Contains(gears.Name);

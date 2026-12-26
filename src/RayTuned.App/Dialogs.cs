@@ -243,13 +243,14 @@ public sealed class ChannelPickerWindow : RtDialog
 
     private List<string> Ticked() => _boxes.Where(b => b.Box.IsChecked == true).Select(b => b.P.Id).ToList();
 
-    private static readonly string[] Order = { "Engine", "Boost", "Fueling", "Knock and timing", "Temperatures", "Cams", "Other" };
+    private static readonly string[] Order = { "Engine", "Boost", "Fueling", "Knock and timing", "Temperatures", "Cams", EthanolChannels.Group, "Other" };
 
     /// <summary>Sorts a channel under a heading a tuner would look for.</summary>
     public static string GroupOf(LogParam p)
     {
         var n = p.Name.ToLowerInvariant();
         bool Has(params string[] w) => w.Any(n.Contains);
+        if (EthanolChannels.Is(p)) return EthanolChannels.Group;
         if (Has("temp")) return "Temperatures";
         if (Has("knock", "timing", "ignition", "dam")) return "Knock and timing";
         if (Has("cam", "avcs", "vvt")) return "Cams";
@@ -304,7 +305,7 @@ public sealed class SaveTuneWindow : RtDialog
     public SaveTuneWindow(TuneDocument doc, IReadOnlyList<string> warnings) : base("Save tune", 560)
     {
         var changed = doc.ChangedTables();
-        Para($"{(changed.Count == 1 ? "1 table differs" : $"{changed.Count} tables differ")} from stock{(doc.Added is { } on ? $", and {on.Name.ToLowerInvariant()} is on" : "")}. The checksums are fixed as it saves.", false);
+        Para($"{(changed.Count == 1 ? "1 table differs" : $"{changed.Count} tables differ")} from stock{(doc.Added is { } on ? $", and {on.Name.ToLowerInvariant()}{(doc.FlexOn ? " and flex fuel are" : " is")} on" : "")}. The checksums are fixed as it saves.", false);
         var list = new ListBox { MaxHeight = 220, ItemsSource = changed, Margin = new Thickness(0, 2, 0, 8) };
         Body.Children.Add(list);
         if (warnings.Count > 0)

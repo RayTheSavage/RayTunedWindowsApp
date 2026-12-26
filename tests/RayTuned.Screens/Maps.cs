@@ -248,9 +248,108 @@ internal static class Maps
             await Shot(w, "114-old-maps-dialog");
         });
         await ShotDialog(new SaveTuneWindow(doc, TuneChecks.Run(doc)), "115-old-save");
+        await InDialog<FlexFuelWindow>(() => Click(RowOf(tune, "Flex fuel")!), async w =>
+        {
+            Check(Says(w, "map 2 becomes the ethanol map, so the Cancel button keeps map 1") && Says(w, "Map 2 keeps the tables it has now."), "old: flex fuel takes the second of two maps, and says so");
+            await Shot(w, "116-old-flex");
+            Click(ButtonNamed(w, "Turn on")!);
+        });
+        await Task.Delay(400);
+        Check(doc.FlexOn && doc.MapsToPick == 1 && tune.OpenTable(MapSwitching.FirstTable) is { Table.Cells: 1 } && ((TreeView)tune.FindName("Tree")).Items.Cast<TreeNode>().Take(3).Select(n => n.Name).Order().SequenceEqual(new[] { "Ethanol Map", "Flex Fuel", "Map Switching" }), "old: then there's one map to pick, with one launch rpm");
+        await Shot(main, "117-old-flex-on");
         while (doc.CanUndo) doc.Undo();
         doc.MarkSaved();
         main.Close();
+    }
+
+    /// <summary>Flex fuel: each ethanol sensor in its window, what turning it on brings, and what the Flash page asks.</summary>
+    public static async Task Flex(MainWindow main, TuneDocument doc, string rom)
+    {
+        var tune = main.Tune;
+        Button? Row() => RowOf(tune, "Flex fuel");
+        TextBox After(DependencyObject w, string text) => Find<TextBox>(w).First(b => b.Parent is StackPanel p && p.Children.IndexOf(b) is var i && i + 1 < p.Children.Count && (p.Children[i + 1] as TextBlock)?.Text.StartsWith(text) == true);
+        Check(Row()?.Content as string == "Set up…", "flex: ROM features offers it");
+        await InDialog<FlexFuelWindow>(() => Click(Row()!), async w =>
+        {
+            var sensor = Find<ComboBox>(w).Single();
+            Check(sensor.Items.Count == 6 && sensor.SelectedIndex == 0 && Find<TextBox>(w).Count(b => b.IsVisible) == 3 && Says(w, "never in a real ECU") && Says(w, "The EGR valve can't be used") && Says(w, "maps 1 to 3"), "flex: it starts with a CAN box you can buy, and says what hasn't been proven and why the EGR valve can't be used");
+            await Shot(w, "130-flex-can");
+            sensor.SelectedIndex = 2; await Task.Delay(100);
+            Check(Find<TextBox>(w).Count(b => b.IsVisible) == 9 && Says(w, "11-bit ID"), "flex: any other box can be described");
+            await Shot(w, "131-flex-other-box");
+            sensor.SelectedIndex = 5; await Task.Delay(100);
+            Check(Find<TextBox>(w).Count(b => b.IsVisible) == 5 && Says(w, "Codes for the rear O2 sensor or the catalyst may come on"), "flex: the rear O2 wire has a voltage range, and says what it costs");
+            await Shot(w, "132-flex-rear-o2");
+            sensor.SelectedIndex = 3; await Task.Delay(100);
+            Check(Says(w, "The ECU goes by the other side for both"), "flex: a tumble valve wire says the other side has to work");
+            await Shot(w, "133-flex-tumble");
+            After(w, "V at 0%").Text = "0.25"; After(w, "V at 100%").Text = "4.75";
+            Click(ButtonNamed(w, "Turn on")!);
+        });
+        await Task.Delay(500);
+        Check(doc.Flex == FlexSettings.Usual with { Input = EthanolInput.LeftTumbleValve, LowVolts = 0.25, HighVolts = 4.75 }, "flex: it's on, with the sensor and voltages that were picked");
+        Check(tune.Active?.TableName == "Target Boost [Ethanol]" && ((TreeView)tune.FindName("Tree")).Items.Cast<TreeNode>().Take(5).Select(n => n.Name).Order().SequenceEqual(new[] { "Ethanol Map", "Flex Fuel", "Map 2", "Map 3", "Map Switching" }), $"flex: the ethanol map's boost opens, and its folders are at the top ({string.Join(", ", ((TreeView)tune.FindName("Tree")).Items.Cast<TreeNode>().Take(6).Select(n => n.Name))})");
+        Check(Row()?.Content as string == "Manage…" && tune.ChangedCount == 0 && RowOf(tune, "Map switching")?.Content as string == "Manage…", "flex: map switching came with it, and no table shows as changed");
+        await Shot(main, "134-flex-on");
+        foreach (var n in doc.Definition.Tables.Where(t => t.Name.EndsWith(" [Ethanol]") || t.Category == MapSwitching.FlexFolder).Select(t => t.Name))
+            if (new TableEditor(tune.Session!, n).Table == null) Check(false, $"flex: {n} opens");
+        var fuel = tune.OpenTable(MapSwitching.FuelTable)!;
+        await Task.Delay(400);
+        await Shot(main, "135-flex-fuel-table");
+        Check(fuel.Table is { Cells: 14 }, "flex: the fuel table has a row for each 8% of ethanol");
+        await InDialog<FlexFuelWindow>(() => Click(Row()!), async w =>
+        {
+            Check(Find<ComboBox>(w).Single().SelectedIndex == 3 && After(w, "V at 0%").Text == "0.25" && Says(w, "It's on."), "flex: its window opens as it was set");
+            await Shot(w, "136-flex-manage");
+            After(w, "% and up").Text = "40"; After(w, "%. Above it").Text = "45";
+            Click(ButtonNamed(w, "Apply")!);
+        });
+        Check(doc.Flex is { Full: 40, Limit: 45 } && doc.UndoText == "Change flex fuel" && tune.Active?.TableName == MapSwitching.FuelTable, "flex: Apply changes it, and leaves the open table open");
+        await InDialog(main, async w =>
+        {
+            Check(Says(w, "Maps 2, 3 and the ethanol map have their own folders") && Says(w, "you can't pick the ethanol map with Cancel") && Find<ComboBox>(w).All(c => c.Items.Count == 4 && (string)c.Items[3]! == "Ethanol map"), "flex: the map switching window calls the last map what it is");
+            await Shot(w, "137-flex-maps-dialog");
+        });
+        await ShotDialog(new SaveTuneWindow(doc, TuneChecks.Run(doc)), "138-flex-save");
+        await FlexLive(main);
+        var file = Path.Combine(AppPaths.DataRoot, "my_flex.bin");
+        File.WriteAllBytes(file, doc.BuildTune());
+        while (doc.CanUndo) doc.Undo();
+        await Task.Delay(500);
+        Check(!doc.FlexOn && !doc.MapsOn && tune.Active == null && Row()?.Content as string == "Set up…", "flex: undoing it closes its tables");
+        doc.MarkSaved();
+        await FlashAsks(main, rom, file, "flex");
+    }
+
+    /// <summary>The ethanol in live data, on the simulator with this tune in it: a good reading, then a lost sensor.</summary>
+    private static async Task FlexLive(MainWindow main)
+    {
+        main.SelectSimulator();
+        await main.ConnectAsync();
+        main.Go("live");
+        await Until(() => main.Log.Buffer is { RowCount: > 40 } b && b.Get("ethanol", b.RowCount - 1) == 26, "flex: the ethanol content arrives in live data");
+        var names = main.Log.Params.Select(p => p.Name).ToList();
+        Check(new[] { "Ethanol Content", "Ethanol Sensor Status", "Ethanol Map Mix", "Ethanol Fuel Added" }.All(names.Contains) && !names.Contains("Ethanol CAN Slot"), "flex: live data has the four that matter by itself");
+        await Task.Delay(400);
+        Check(Says(main.Live, "good") && !Says(main.Live, "not a live reading"), "flex: the status is a word, not a number");
+        await Shot(main, "139-flex-live");
+        var catalog = main.Log.Catalog;
+        await ShotDialog(new ChannelPickerWindow(catalog, main.Log.Params.Select(p => p.Id), LogSession.Automatic(catalog).Select(p => p.Id).ToList()), "139a-flex-channels");
+        Settings.Current.LogChannelIds = new() { "subuds_J01", "subuds_J08" };
+        bool added = LogSession.Selected(catalog).Select(p => p.Id).SequenceEqual(new[] { "subuds_J01", "subuds_J08", EthanolChannels.ContentId, EthanolChannels.StatusId });
+        Settings.Current.NoEthanol = true;
+        Check(added && LogSession.Selected(catalog).Count == 2, "flex: a set picked before flex fuel gets the ethanol too, until it's unticked");
+        Settings.Current.LogChannelIds = new(); Settings.Current.NoEthanol = false;
+        SimulatedDrive.EthanolLost = true;
+        await Until(() => main.Alarms.History.Any(a => a.Kind == AlarmKind.Ethanol), "flex: the alarm goes off when the sensor is lost");
+        await Task.Delay(300);
+        Check(main.Alarms.Banner.IsVisible && Says(main.Live, "lost") && Says(main.Live, "not a live reading"), "flex: live data says the sensor is lost, and that the content isn't a live reading");
+        await Shot(main, "139b-flex-lost");
+        await ShotDialog(new AlarmsWindow(Settings.Current.Alarms), "139c-flex-alarms");
+        SimulatedDrive.EthanolLost = false;
+        await main.Connection.DisconnectAsync();
+        main.Go("tune");
+        await Task.Delay(300);
     }
 
     private const string LastMap = "Start on the last map used", Phone = "Let a phone set the launch rpm", EachMap = "Give each map its own";
@@ -371,6 +470,7 @@ internal static class Maps
         await Shot(main, $"87-{what}-flash");
         Check(Says(main.Flash, "setting the launch rpm from a phone has only run in an emulator") == (what == "rolling"), what + ": it says so if a phone can set the launch rpm, which hasn't run in a real ECU");
         Check(!write.IsEnabled, what + ": it can't be written until that's ticked");
+        Check(Says(main.Flash, "Flex fuel has only run in an emulator, never in a real ECU") == (what == "flex"), what + ": it says so if flex fuel is on, which hasn't run in a real ECU");
         Box()!.IsChecked = true;
         Box()!.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         await Until(() => write.IsEnabled, what + ": ticking it allows the write", 10);

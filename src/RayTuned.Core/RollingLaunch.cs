@@ -36,5 +36,5 @@ public sealed class RollingLaunch : LaunchCode
         new("Launch Timing Pull per kPa", 39), new("Launch Timing Pull Limit", 40), new("Launch Lowest Timing", 41), new("Launch Timing Pull Time Limit", 18), new("Launch Lowest Coolant Temperature", 14),
     };
 
-    public override ResolvedDefinition Extend(ResolvedDefinition def) => WithSettings(def, OwnScaling);
+    public override ResolvedDefinition Extend(ResolvedDefinition def, byte[] rom) => WithSettings(def, OwnScaling);
 }

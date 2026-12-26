@@ -14,7 +14,7 @@ The 2015–2018 ECU has a smaller ROM with room for **two**, so where this page 
 
 If you don't need the maps, [launch control](launch-control.md) and [rolling launch](rolling-launch.md) are on their own too, and add far less
 to the ROM. [What each one does](launch-control.md#which-one). [Boost by gear](boost-by-gear.md) goes with map switching,
-and is the same for every map.
+and is the same for every map. [Flex fuel](flex-fuel.md) is part of it.
 
 ## Turn it on
 
@@ -47,7 +47,8 @@ Requested torque and torque limits | MAF scaling and injectors
 Ignition timing and knock advance | Cam timing
 Fueling under load | Axis values, IAT compensations, and what the ECU has learned about knock
 
-Because the ECU's knock learning carries over from one map to the next, don't use maps for different fuels without allowing for that.
+Because the ECU's knock learning carries over from one map to the next, don't use maps for different fuels without allowing for that. For
+ethanol, [flex fuel](flex-fuel.md) turns the last map into an ethanol map that the ECU mixes in by itself.
 
 To start a map from another one, select **Manage…** under **ROM features**, choose the two maps, and select **Copy**. This copies the
 tables, not the launch settings.
@@ -100,7 +101,7 @@ Flat-Foot Shift RPM | 4,500 rpm | The engine speed held during a shift. Above th
 Flat-Foot Lowest Speed | 20 km/h | Flat-foot shift works from here up
 Rolling Launch Boost Target | 150 kPa (7.1 psi) | The same as the launch one, for a rolling launch
 Rolling Launch Time Limit | 0, or 5 s if you ticked it | The longest hold, for all maps. **0 turns rolling launch off**
-Number of Maps | 4, or 2 on the 2015–2018 WRX | How many the Cancel button goes through, for all maps
+Number of Maps | 4, or 2 on the 2015–2018 WRX. One less with [flex fuel](flex-fuel.md) | How many the Cancel button goes through, for all maps
 Start on the Last Map | 0, or 1 if you ticked it | 1 starts the engine on the map used last. 0 always starts on map 1
 Map Change Hold Time | 1 s | How long to hold Cancel, for all maps
 Launch Timing Pull Time Limit | 8 s | The longest pull. It then needs as long again to cool down

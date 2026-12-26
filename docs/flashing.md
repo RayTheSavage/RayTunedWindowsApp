@@ -54,7 +54,7 @@ RayTuned checks everything it can before the **Write** button works:
 | The battery is at 12 V or more | The ECU can fail to write when the voltage is low |
 | The engine is off | The ECU can't be written while it's running |
 | There's a complete backup | You need one to go back. Without it, you have to accept the risk |
-| [Launch control](launch-control.md), [rolling launch](rolling-launch.md) or [map switching](map-switching.md) is on | Only if one is. They add code to the ECU, and have run on one car at most, so you have to say that you can recover this one |
+| [Launch control](launch-control.md), [rolling launch](rolling-launch.md), [map switching](map-switching.md) or [flex fuel](flex-fuel.md) is on | Only if one is. They add code to the ECU, and have run on one car at most, so you have to say that you can recover this one |
 
 A file for a **different kind of ECU** is always refused.
 

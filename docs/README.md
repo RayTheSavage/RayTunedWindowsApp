@@ -20,6 +20,7 @@ New here? Read [Getting started](getting-started.md), then the page for your cab
 | [Rolling launch](rolling-launch.md) | Building boost while you're moving, with launch control and flat-foot shift, for the same cars |
 | [Map switching and launch control](map-switching.md) | Four maps in one ROM, or two on the 2015–2018 WRX, with launch control and flat-foot shift |
 | [Boost by gear](boost-by-gear.md) | Less boost in the gears you pick, for the 2015–2021 WRX with a manual gearbox |
+| [Flex fuel](flex-fuel.md) | Fuel and an ethanol map that follow an ethanol sensor, for the same cars |
 | [Live data and logging](logging.md) | Channels, graphs, the knock panel, alarms, recording, wideband |
 | [Reviewing a log](log-review.md) | Automatic checks, charts, power, acceleration times, comparing pulls, math channels |
 | [Logs on your tables and auto-tune](auto-tune.md) | See a log in the cells, and get suggestions for MAF scaling and timing |

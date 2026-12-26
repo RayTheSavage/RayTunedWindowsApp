@@ -187,7 +187,7 @@ public static class StandardParams
     public static List<LogParam> Chosen(IReadOnlyList<LogParam> catalog, IReadOnlyCollection<string> ids)
     {
         var picked = catalog.Where(p => ids.Contains(p.Id)).ToList();
-        return picked.Count == 0 ? picked : WithInputs(picked);
+        return picked.Count == 0 ? picked : WithInputs(EthanolChannels.Complete(picked, catalog));
     }
 
     /// <summary>The chosen parameters plus anything they're calculated from (those get logged too).</summary>

@@ -117,6 +117,9 @@ public sealed class LogSession
     {
         // A pick made for another car that matches nothing here falls back to the automatic set.
         var ids = Settings.Current.LogChannelIds;
+        // One made before the tune had flex fuel can't have the ethanol in it. Without that, nobody would hear that the sensor was lost.
+        if (ids.Count > 0 && !Settings.Current.NoEthanol && !catalog.Any(p => EthanolChannels.Is(p) && ids.Contains(p.Id)))
+            ids = ids.Append(EthanolChannels.ContentId).Append(EthanolChannels.StatusId).ToList();
         return ids.Count > 0 && StandardParams.Chosen(catalog, ids) is { Count: > 0 } chosen ? chosen : Automatic(catalog);
     }
 
@@ -132,7 +135,11 @@ public sealed class LogSession
             {
                 var udsId = info.UdsEcuId ?? await SubUds.IdentifyWithRetryAsync(session.Ecu) ?? info.RomId;
                 bool sub = false;
-                Catalog = await Task.Run(() => CatalogFor(udsId, info.CalId, info.SupportedPids, info.RomId, out sub));
+                var found = await Task.Run(() => CatalogFor(udsId, info.CalId, info.SupportedPids, info.RomId, out sub));
+                // A write ends the connection, so this is asked again after every one.
+                bool flex = sub && MapSwitching.For(info.CalId) != null && await EthanolChannels.AreInAsync(session.Ecu);
+                if (flex) { found.AddRange(EthanolChannels.All); Journal.Add("The tune in the car has flex fuel"); }
+                Catalog = found;
                 UsesSubUds = sub;
                 Journal.Add($"{Catalog.Count} channels to log, from {(sub ? "the ECU's own values" : "standard OBD-II")}");
             }

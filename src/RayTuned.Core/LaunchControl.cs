@@ -34,5 +34,5 @@ public sealed class LaunchControl : LaunchCode
         new(FirstTable, 0), new("Flat-Foot Shift RPM", 2), new("Launch and Flat-Foot Pedal", 4), new("Launch Top Speed", 5), new("Flat-Foot Lowest Speed", 6),
     };
 
-    public override ResolvedDefinition Extend(ResolvedDefinition def) => WithSettings(def, OwnScaling);
+    public override ResolvedDefinition Extend(ResolvedDefinition def, byte[] rom) => WithSettings(def, OwnScaling);
 }

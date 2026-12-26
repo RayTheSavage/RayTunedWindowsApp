@@ -67,6 +67,11 @@ public static class Channels
         ["olTarget"] = new("Open-loop target", Kind.Lambda, new[] { "open loop target" }, Array.Empty<string>()),
         ["injPw"] = new("Injector pulse width", Kind.Plain, new[] { "injector pulse width (injector 1)", "injector pulse width cylinder 1", "injector 1 pulse width", "injector pulse width" }, new[] { "before", "port", "latency" }),
         ["volts"] = new("Battery voltage", Kind.Plain, new[] { "battery voltage", "=battery" }, Array.Empty<string>()),
+        // Flex fuel, from a tune that has it. See EthanolChannels.
+        ["ethanol"] = new("Ethanol content", Kind.Plain, new[] { "ethanol content" }, Array.Empty<string>()),
+        ["ethanolStatus"] = new("Ethanol sensor status", Kind.Plain, new[] { "ethanol sensor status" }, Array.Empty<string>()),
+        ["ethanolMix"] = new("Ethanol map mix", Kind.Plain, new[] { "ethanol map mix" }, Array.Empty<string>()),
+        ["ethanolFuel"] = new("Fuel added for ethanol", Kind.Plain, new[] { "ethanol fuel added", "ethanol fuel correction" }, Array.Empty<string>()),
     };
 
     public static IEnumerable<string> AllRoles => Roles.Keys;
@@ -104,6 +109,8 @@ public static class Channels
                 var name = channels[i].Name.Trim().ToLowerInvariant();
                 bool hit = want[0] == '=' ? name == want[1..] : name.Contains(want);
                 if (!hit || def.Not.Any(name.Contains)) continue;
+                // What flex fuel adds for the ethanol isn't a fuel trim, whatever a log calls it.
+                if (name.StartsWith("ethanol") && !role.StartsWith("ethanol")) continue;
                 if (def.Kind == Kind.GramsPerRev && !IsGramsPerRev(channels[i].Unit)) continue;
                 // An FR-S / BRZ / 86 logs its front A/F sensor's current in mA. That isn't a lambda.
                 if (def.Kind == Kind.Lambda && (channels[i].Unit.Trim().ToLowerInvariant() is "ma" or "a" or "v" or "mv" or "ohm" or "ohms" || name.Contains("current") || name.Contains("voltage"))) continue;
