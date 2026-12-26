@@ -74,6 +74,24 @@ Then:
 **If a write stops halfway, leave the ignition on and the charger connected**, and follow
 [Recover a stuck ECU](flashing.md#recover-a-stuck-ecu).
 
+## The ROM features
+
+[Launch control](launch-control.md), [rolling launch](rolling-launch.md), [map switching](map-switching.md) and [flex fuel](flex-fuel.md)
+put code in the ECU that isn't Subaru's. They're for the 2015–2021 WRX with a manual gearbox, and only a car with calibration `LF9G002T`
+has run any of it. [What's been proven](supported-cars.md#whats-been-proven) says which parts.
+
+You can turn them on in a copy of your tune and look through the settings without writing anything. If you'd like to try one in the car:
+
+1. Go through stage 4 first. **Then ask before you write a tune with one of these in it**, whichever calibration you have.
+2. With `LF9G002T`, start with rolling launch, which has run in a car. With any other, start with launch control by itself, which adds the
+   least code.
+3. Read [If something goes wrong](launch-control.md#if-something-goes-wrong), and the page of the feature you're trying, before you write.
+4. Flex fuel needs an ethanol sensor. Watch the mixture on [the first drives](flex-fuel.md#the-first-drives).
+
+A 2015–2018 WRX with any of them, or any of these cars with an ethanol sensor, would tell us the most.
+
+[Boost by gear](boost-by-gear.md) adds no code. It's a factory table, so it's a tune change like any other.
+
 ## The AI helper
 
 You're welcome to try the [AI helper](ai-helper.md) on a log. Its suggestions haven't been tried in a car, so please don't write

@@ -97,6 +97,9 @@ Every tune you save, read or write is kept, car by car, with what changed and yo
 
 ### And the rest
 
+- **ROM features** for the 2015–2021 WRX with a manual gearbox: [launch control](docs/launch-control.md),
+  [rolling launch](docs/rolling-launch.md), [map switching](docs/map-switching.md), [flex fuel](docs/flex-fuel.md) and
+  [boost by gear](docs/boost-by-gear.md).
 - Compare two ROMs and copy tables between them.
 - A look through your changes before every save: lean fuel, a lot of timing, boost past the sensor's range, and other common slips.
 - Read and clear [trouble codes](docs/codes.md).

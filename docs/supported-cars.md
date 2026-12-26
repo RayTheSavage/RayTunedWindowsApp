@@ -39,7 +39,7 @@ Capitals matter: `LF9C000B` and `LF9C000b` are different calibrations.
 
 ## What's been proven
 
-RayTuned is at version 0.1.0. Here is exactly how far it has been tested.
+RayTuned is at version 0.2.0. Here is exactly how far it has been tested.
 
 | What | Status |
 |---|---|

@@ -1,6 +1,6 @@
 # Changelog
 
-## Next version
+## 0.2.0
 
 - **Writing has worked on a real car**, a 2020 WRX, with an OBDX Pro VX over USB. The Flash page no longer shows its amber note for the
   2019–2021 WRX. It still does for every other kind of ECU. See [what's been proven](docs/supported-cars.md#whats-been-proven).

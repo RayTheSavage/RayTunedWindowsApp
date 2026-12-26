@@ -10,7 +10,7 @@
     <RootNamespace>RayTuned.App</RootNamespace>
     <ApplicationIcon>icon.ico</ApplicationIcon>
     <StartupObject>RayTuned.App.Program</StartupObject>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Product>RayTuned</Product>
     <Description>Subaru tuning: tune editor, logging and more.</Description>
     <!-- Keeps the folder it was built in, and so the name of whoever built it, out of the program. -->
