@@ -292,6 +292,8 @@ public static class KnockTimingAdvisor
 
         var changes = new List<CellChange>();
         bool deep = false;
+        double lowest = table.Codec.Lowest;
+        int stuck = 0;   // cells where the table can't go low enough to cover the knock
         for (int r = 0; r < table.Rows; r++)
             for (int c = 0; c < table.Cols; c++)
             {
@@ -302,14 +304,19 @@ public static class KnockTimingAdvisor
                     deep |= worst[r, c] < -opt.MaxPullDeg;
                     double step = table.Codec.StepNear(cur);
                     double pull = Math.Ceiling(Math.Min(-worst[r, c], opt.MaxPullDeg) / step - 1e-6) * step;
-                    next = cur - pull;
+                    next = Math.Min(cur, Math.Max(cur - pull, lowest));
+                    if (cur - next < Math.Min(-worst[r, c], opt.MaxPullDeg) - 1e-6) stuck++;
                 }
                 changes.Add(new CellChange(r, c, cur, next, samples[r, c], worst[r, c]));
             }
 
+        string floor = $"{table.Codec.Format(lowest)}°";
         string msg = !changes.Any() ? "No knock correction past 1° in this log, so there's nothing to change."
+            : !changes.Any(c => c.Changed) && stuck > 0 ? $"The log shows knock where this table is already at {floor}, the lowest it can hold. Less timing can't fix that, so check fuel and boost there."
             : !changes.Any(c => c.Changed) ? "Only a single small correction was logged. That's normal; log another pull before changing timing."
-            : "Lowers timing by at least what the ECU pulled, in every cell it blends there. Flash this change on its own and log again."
+            : (stuck == 0 ? "Lowers timing by at least what the ECU pulled, in every cell it blends there."
+                : $"Lowers timing where the ECU pulled it. In {stuck} cell{(stuck == 1 ? "" : "s")} that doesn't cover the knock, because {floor} is the lowest this table can hold. Check fuel and boost there.")
+              + " Flash this change on its own and log again."
               + (table.Name.Contains("TGV", StringComparison.OrdinalIgnoreCase) ? " At full throttle the engine uses the \"TGV Open, AVCS Active\" table." : "") + (deep ? " Some knock is deeper than 5°: check fuel, fueling and hardware before driving hard." : "");
         return new(AutoTuneKind.IgnitionTiming, changes, msg, used);
     }

@@ -1657,6 +1657,31 @@ if (Part("rest"))
     Check(AutoTune.Suggest(ign, rom, KnockLog((3000, 1, 0, 0), (3000, 1, -9, 0))).Changes.All(c => c.Delta >= -5), "knock timing: never pulls more than 5° in a pass");
     Check(!AutoTune.Suggest(ign, rom, KnockLog((3000, 1, 0, 0), (3000, 1, 0, 0))).HasChanges, "knock timing: nothing to do without knock");
 
+    // Timing on a WRX is one byte, (x - 32) / 2, so -16 is as low as it goes. A suggestion below that made "Apply all" refuse every cell.
+    def.Scalings["deg"] = new Scaling { Name = "deg", ToExpr = "(x-32)/2", FromExpr = "x*2+32", StorageType = "uint8", Units = "degrees" };
+    def.Scalings["deg-min"] = def.Scalings["deg"] with { Name = "deg-min", Min = -10.2 };
+    def.Tables.Add(def.Tables[1] with { Name = "Primary Ignition (A)", Scaling = "deg" });
+    def.Tables.Add(def.Tables[1] with { Name = "Primary Ignition (B)", Scaling = "deg-min" });
+    def.Scalings["float"] = new Scaling { Name = "float", ToExpr = "x", FromExpr = "x", StorageType = "float" };
+    def.Tables.Add(def.Tables[1] with { Name = "Primary Ignition (C)", Scaling = "float" });
+    var low = RomTable.Open(def, "Primary Ignition (A)");
+    var limit = RomTable.Open(def, "Primary Ignition (B)");
+    Check(low.Codec.Lowest == -16 && limit.Codec.Lowest == -10 && ign.Codec.Lowest == 0 && double.IsNegativeInfinity(RomTable.Open(def, "Primary Ignition (C)").Codec.Lowest), "lowest value: from the bytes, or the definition's limit if that's higher");
+    byte[] Timing(double nearby, double cell) { var b = (byte[])rom.Clone(); for (int i = 8; i < 17; i++) b[i] = low.Codec.Encode(nearby)[0]; b[low.Codec.CellAddress(low.Index(1, 1))] = low.Codec.Encode(cell)[0]; return b; }
+    AutoTuneResult Knocked(byte[] b, double load = 1, RomTable? at = null) => AutoTune.Suggest(at ?? low, b, KnockLog((3000, load, 0, 0), (3000, load, -2.8, 0)));
+    bool AllFit(AutoTuneResult r, RomTable t) => r.Changes.Where(c => c.Changed).All(c => { try { return t.Codec.Encode(c.Suggested).Length == 1; } catch (ArgumentException) { return false; } });
+
+    var edge = Knocked(Timing(5, -15), 1.25);   // between the cell at -15 and one at 5
+    Check(edge.Changes.Count(c => c.Changed) == 2 && AllFit(edge, low), "knock timing: every suggestion fits in the table, next to its lowest value too");
+    Check(edge.Changes.Any(c => c.Current == -15 && c.Suggested == -16) && edge.Changes.Any(c => c.Current == 5 && c.Suggested == 2), "knock timing: one stops at the lowest value, the other is lowered in full");
+    Check(edge.Message.Contains("In 1 cell that doesn't cover the knock") && edge.Message.Contains("-16"), "knock timing: says that the table can't go low enough");
+    var bottom = Knocked(Timing(5, -16));
+    Check(!bottom.HasChanges && bottom.Message.Contains("already at -16"), "knock timing: a cell at the lowest value isn't offered, and it says why");
+    Check(Knocked(Timing(5, -13)).Message is var enough && !enough.Contains("lowest") && Knocked(Timing(5, -13)).Changes.Single(c => c.Changed).Suggested == -16, "knock timing: a cell that ends exactly on the lowest value covers the knock");
+    var capped = Knocked(Timing(5, -9), at: limit);
+    Check(capped.Changes.Single(c => c.Changed).Suggested == -10 && AllFit(capped, limit), "knock timing: a limit in the definition counts too");
+    Check(!Knocked(Timing(5, -12), at: limit).HasChanges, "knock timing: a cell already under the definition's limit is never raised");
+
     // MAF scaling the way the real WRX definition writes it: fixed number labels, unit only in the axis name.
     var labels = Enumerable.Range(0, 21).Select(i => (0.8 + i * 0.1).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)).ToList();
     var mafDef = new ResolvedDefinition

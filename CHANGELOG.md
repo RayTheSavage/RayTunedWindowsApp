@@ -1,5 +1,10 @@
 # Changelog
 
+## Next version
+
+- **Auto-tune on a timing table stops at the lowest value the table can hold.** It could suggest less than that, and then **Apply all** refused
+  and changed nothing. It also says when the table can't go low enough to cover the knock in the log.
+
 ## 0.2.0
 
 - **Writing has worked on a real car**, a 2020 WRX, with an OBDX Pro VX over USB. The Flash page no longer shows its amber note for the

@@ -108,6 +108,24 @@ public sealed class ValueCodec
         return step > 0 && double.IsFinite(step) ? step : Math.Pow(10, -Decimals);
     }
 
+    /// <summary>
+    /// The lowest value a cell can hold: what fits in its bytes, or the definition's limit if that's higher. Minus infinity if
+    /// nothing limits it. For values that only rise, or only fall, with the raw number.
+    /// </summary>
+    public double Lowest
+    {
+        get
+        {
+            double low = double.NegativeInfinity;
+            if (!_float)
+            {
+                double first = _toReal.Eval(_signed ? -(1L << (8 * BytesPer - 1)) : 0), last = _toReal.Eval((1L << (8 * BytesPer - (_signed ? 1 : 0))) - 1);
+                if (double.IsFinite(first) && double.IsFinite(last)) low = Math.Min(first, last);
+            }
+            return Scaling.Min is double min && min > low ? Quantize(min) : low;
+        }
+    }
+
     /// <summary>Bytes for one value in real units, or throws with a plain reason. Never clips quietly.</summary>
     public byte[] Encode(double v)
     {

@@ -52,5 +52,8 @@ corrections would make the curve stop rising, RayTuned suggests nothing: look fo
 A single small correction isn't enough for a suggestion; it has to repeat, or be 2.1° or deeper. Auto-tune only ever *lowers*
 timing, by 5° at most in one pass. Deeper knock than that needs a look at the fuel and the engine before anything else.
 
+A table can only go so low: on a WRX that's -16°. Suggestions stop there. If that doesn't cover the knock in some of the cells, RayTuned
+says in how many. Less timing can't fix those, so check the fuel and boost there.
+
 > Suggestions are a starting point. Read each one and decide whether it makes sense before you apply it. Nothing reaches the
 > car until you save the tune and flash it.
