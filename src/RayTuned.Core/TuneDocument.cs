@@ -43,6 +43,8 @@ public sealed class TuneDocument
         MapSwitching = RayTuned.Core.MapSwitching.For(rom);
         Launch = LaunchControl.For(rom);
         Rolling = RollingLaunch.For(rom);
+        Light = DamLight.For(rom);
+        Pops = PopsAndBangs.For(rom);
         if (AddedCode.In(rom) is (var broken, FeatureState.Damaged)) _damaged = broken;
         CheckAdded();
     }
@@ -51,6 +53,7 @@ public sealed class TuneDocument
     {
         (FilePath, Original, Stock, Status, Definition, Saved, SavedFile) = (from.FilePath, from.Original, from.Stock, from.Status, from.Definition, from.Saved, from.SavedFile);
         (_gearTable, _plain, _with, _stockWith, MapSwitching, Launch, Rolling, _damaged, Added, _tablesOf) = (from._gearTable, from._plain, new(from._with), new(from._stockWith), from.MapSwitching, from.Launch, from.Rolling, from._damaged, from.Added, from._tablesOf);
+        (Light, Pops) = (from.Light, from.Pops);
         Work = (byte[])from.Work.Clone();
     }
 
@@ -61,7 +64,7 @@ public sealed class TuneDocument
     /// <summary>The most torque in each gear, which is how boost by gear is set, or null if this car hasn't got it. See <see cref="GearTorque"/>.</summary>
     public RomTable? GearLimits => _gearTable is { } n ? Table(n) : null;
 
-    // ------------------------------------------------------------ map switching, launch control and rolling launch
+    // ------------------------------------------------------------ map switching, launch control, rolling launch and the DAM warning light
 
     private readonly ResolvedDefinition _plain;
     // Map switching has other tables with flex fuel than without, so what goes with a feature depends on that too.
@@ -107,14 +110,25 @@ public sealed class TuneDocument
     {
         get
         {
-            if (Added is not { } a) return Stock;
+            if (Added is not { } a) return SameRows(Stock);
             if (!_stockWith.TryGetValue((a, _tablesOf), out var r)) _stockWith[(a, _tablesOf)] = r = a.ToCompare(Stock, Work);
-            return r;
+            return SameRows(r);
         }
     }
 
     /// <summary>Another ROM of this calibration, with the added tables as they come if the tune has them and the ROM doesn't, so every table has something to be compared with.</summary>
-    public byte[] Comparable(byte[] rom) => ReferenceEquals(rom, Stock) ? Reference : Added != null && rom.Length == Work.Length ? Added.ToCompare(rom, Work) : rom;
+    public byte[] Comparable(byte[] rom) => ReferenceEquals(rom, Stock) ? Reference : Added == null || rom.Length != Work.Length ? SameRows(rom) : Added.ToCompare(rom, Work) is var with && Pops is { MovesSpeeds: true } p ? p.ToCompare(with, Work) : with;
+
+    /// <summary>Pops and bangs moves rows or columns of the timing tables in some cars. This is the ROM with them where the tune has them, or the ROM itself if they're there already.</summary>
+    private byte[] SameRows(byte[] rom)
+    {
+        if (Pops is not { MovesSpeeds: true } p) return rom;
+        int speeds = p.SpeedsIn(Work);
+        if (!_sameRows.TryGetValue(speeds, out var known) || !ReferenceEquals(known.Of, rom)) _sameRows[speeds] = known = (rom, p.ToCompare(rom, Work));
+        return known.Rom;
+    }
+    // Asked for every cell of a table, so the last one is kept.
+    private readonly Dictionary<int, (byte[] Of, byte[] Rom)> _sameRows = new();
 
     /// <summary>Why <paramref name="code"/> can't be turned on in this tune, or null if it can.</summary>
     public string? WhyNot(AddedCode code)
@@ -156,6 +170,7 @@ public sealed class TuneDocument
         if (MapSwitching is not { } m) throw new InvalidOperationException("Map switching hasn't been worked out for this ROM yet.");
         if (on == MapsOn) return;
         if (!on) { Become(Without(), "Turn off map switching", m); return; }
+        if (m.Automatic && (launchRpm != null || rolling == true || phone == true)) throw new InvalidOperationException(m.NoLaunch);
         var rom = With(m, phone);
         if (launchRpm is { } r) { Launch?.Check(Work, new(r)); AddedCode.Write(rom, m.SetLaunch(r)); }
         if (rolling is { } roll && roll != m.RollingIn(rom)) AddedCode.Write(rom, m.SetRolling(roll));
@@ -217,6 +232,7 @@ public sealed class TuneDocument
     public void SetPhoneRpm(bool on)
     {
         if (!CanEdit || Added is not { } a) throw new InvalidOperationException("Rolling launch or map switching has to be on in this tune for that.");
+        if (on && a is MapSwitching { Automatic: true } m) throw new InvalidOperationException(m.NoLaunch);
         if (on != PhoneRpm || (on && OnePhoneRpm)) Become(a.WithPhone(Work, on), OnePhoneRpm && on ? "Give each map its own launch rpm from a phone" : PhoneText(on), a);
     }
 
@@ -241,6 +257,41 @@ public sealed class TuneDocument
         Become(rom, !on ? $"Turn on {name.ToLowerInvariant()}" : only ? PhoneText(phone == true) : $"Set launch rpm to {settings.Rpm:N0}", l);
     }
 
+    /// <summary>The DAM warning light for this calibration, or null if it hasn't been worked out for it. It goes beside any of the others.</summary>
+    public DamLight? Light { get; }
+    /// <summary>What this car calls DAM: "IAM" on a BRZ, FR-S or 86.</summary>
+    public string DamWord => Channels.DamWord(AddedCode.CalIdOf(Work));
+    public FeatureState LightState => Light?.StateOf(Work) ?? FeatureState.Off;
+
+    /// <summary>Why the DAM warning light can't be turned on in this tune, or null if it can.</summary>
+    public string? WhyNoLight() => Light is not { } l ? $"The {DamWord} warning light hasn't been worked out for this ROM yet." : !CanEdit ? "This ROM is view-only." : LightState == FeatureState.Damaged ? l.Broken : Damaged is { } d ? d.NotWhole : l.WhyNot(Without());
+
+    /// <summary>Turns the DAM warning light on or off. Throws with a plain reason if it can't be done.</summary>
+    public void SetDamLight(bool on)
+    {
+        if (!CanEdit) throw new InvalidOperationException("This ROM is view-only.");
+        if (on == (LightState == FeatureState.On)) return;
+        if (on && WhyNoLight() is { } no) throw new InvalidOperationException(no);
+        Become(Light!.With(Work, on), $"Turn {(on ? "on" : "off")} the {Light.Name}", Light.Name);
+    }
+
+    /// <summary>Pops and bangs for this calibration, or null if it hasn't been worked out for it. It's only numbers in factory tables, so it goes with everything else, and all maps share it.</summary>
+    public PopsAndBangs? Pops { get; }
+    /// <summary>The level this tune has. Null if its tables have other numbers in them, or if there's nothing for this calibration.</summary>
+    public PopsLevel? PopsNow => Pops?.LevelIn(Work);
+    /// <summary>One of the levels is set.</summary>
+    public bool PopsOn => PopsNow is { } l && l != PopsLevel.Off;
+
+    /// <summary>Why the level can't be changed in this tune, or null if it can.</summary>
+    public string? WhyNoPops() => Pops is not { } p ? $"{PopsAndBangs.Name} hasn't been worked out for this ROM yet." : !CanEdit ? "This ROM is view-only." : p.WhyNot(Work, Stock);
+
+    /// <summary>Sets pops and bangs to a level. Off puts the factory's numbers back. Throws with a plain reason if it can't be done.</summary>
+    public void SetPops(PopsLevel level)
+    {
+        if (WhyNoPops() is { } no) throw new InvalidOperationException(no);
+        Become(Pops!.With(Work, level, Stock), level == PopsLevel.Off ? "Turn off pops and bangs" : $"Set pops and bangs to {level}", PopsAndBangs.Name);
+    }
+
     /// <summary>Makes one map's tables the same as another's. Maps count from 1.</summary>
     public void CopyMap(int from, int to)
     {
@@ -251,12 +302,14 @@ public sealed class TuneDocument
         Become(rom, $"Copy {Name(from)} to {Name(to)}", MapSwitching);
     }
 
+    private void Become(byte[] rom, string description, AddedCode code) => Become(rom, description, code.Folder);
+
     /// <summary>Changes the tune to these bytes, as one edit.</summary>
-    private void Become(byte[] rom, string description, AddedCode code)
+    private void Become(byte[] rom, string description, string where)
     {
         var writes = RomCheck.Diff(Work, rom, Array.Empty<(int, int)>()).Select(d => (d.Address, Work[d.Address..(d.Address + d.Bytes.Length)], d.Bytes)).ToList();
         foreach (var (a, _, b) in writes) if (RomLayoutGuard(a, b.Length)) throw new InvalidOperationException($"{Bytes.Addr(a)} is in a protected part of the ROM.");
-        if (writes.Count > 0) Apply(new Edit(description, code.Folder, writes));
+        if (writes.Count > 0) Apply(new Edit(description, where, writes));
     }
 
     /// <summary>The ROM as it was opened or last saved: what the edits in hand are measured from.</summary>

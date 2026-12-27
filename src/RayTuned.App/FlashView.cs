@@ -375,6 +375,8 @@ public sealed class FlashView : ScrollViewer, IWorkspace
     /// <summary>Whether the chosen file has map switching, launch control or rolling launch in it. Worked out with the notes.</summary>
     private (AddedCode? Code, FeatureState State) _tuneAdded;
     private string? _tuneNotProven;
+    /// <summary>The same for the DAM warning light, which can be there beside any of them.</summary>
+    private (DamLight? Code, FeatureState State) _tuneLight;
 
     /// <summary>Runs the same checks as saving does, once per file, away from the screen.</summary>
     private void CheckTune(byte[] file)
@@ -388,6 +390,7 @@ public sealed class FlashView : ScrollViewer, IWorkspace
         _tuneNotes = null;
         _tuneAdded = AddedCode.In(file);
         _tuneNotProven = _tuneAdded.Code?.NotProvenIn(file);
+        _tuneLight = DamLight.For(file) is { } light ? (light, light.StateOf(file)) : (null, FeatureState.Off);
         _okAdded = false;
         _ = Task.Run(() =>
         {
@@ -447,11 +450,14 @@ public sealed class FlashView : ScrollViewer, IWorkspace
         {
             CheckTune(file);
             var (code, state) = _tuneAdded;
-            if (state == FeatureState.On) Line(null, _tuneNotProven!, Ack("I have a way to recover this ECU if it doesn't start", _okAdded, v => _okAdded = v));
-            else if (state == FeatureState.Damaged) Line(false, code!.NotWhole);
+            // Everything that adds code gets its line, and the last of them the one question that goes for all.
+            var added = new[] { state == FeatureState.On ? _tuneNotProven : null, _tuneLight.State == FeatureState.On ? _tuneLight.Code!.NotProven : null }.OfType<string>().ToList();
+            foreach (var a in added) Line(null, a, a == added[^1] ? Ack("I have a way to recover this ECU if it doesn't start", _okAdded, v => _okAdded = v) : null);
+            if (state == FeatureState.Damaged) Line(false, code!.NotWhole);
+            if (_tuneLight.State == FeatureState.Damaged) Line(false, _tuneLight.Code!.Broken);
             if (_tuneNotes == null) Line(null, "Looking through the tune…");
-            else if (_tuneNotes.All(w => w == _tuneNotProven)) Line(true, "No large change to fuel, timing, rev limit or boost stands out.");
-            else foreach (var w in _tuneNotes.Where(w => w != _tuneNotProven && w != code?.NotWhole)) Line(null, w);
+            else if (_tuneNotes.All(added.Contains)) Line(true, "No large change to fuel, timing, rev limit or boost stands out.");
+            else foreach (var w in _tuneNotes.Where(w => !added.Contains(w) && w != code?.NotWhole && w != _tuneLight.Code?.Broken)) Line(null, w);
         }
 
         if (!on || Conn.Session is not { } session) { Line(false, "Connect to the car at the top right."); return false; }

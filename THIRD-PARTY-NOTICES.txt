@@ -31,7 +31,8 @@ subaru-dit-defs and subaru-h4na-defs, by Jengacat
   License:  GNU GPL version 3
   Source:   https://github.com/Jengacat/subaru-dit-defs
             https://github.com/Jengacat/subaru-h4na-defs
-  Used for: the table and logger definitions, the checksum rules, and which calibration is which car. The two logger
+  Used for: the table and logger definitions, the checksum rules, which calibration is which car, and the ECU ID of each
+            non-turbo calibration (ecu-ids.csv, from its docs/ROM_IDS.md). The two logger
             files (DIT_Logger_SUBUDS.xml and H4NA_Logger_SUBUDS.xml) are included unchanged. The table definitions
             are downloaded when you ask for them.
 

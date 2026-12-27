@@ -34,7 +34,9 @@ public sealed class LogSession
     /// <summary>What's being read now.</summary>
     public IReadOnlyList<LogParam> Params { get; private set; } = Array.Empty<LogParam>();
     public LiveBuffer? Buffer { get; private set; }
-    public bool UsesSubUds { get; private set; }
+    /// <summary>How the car was found in the logger definitions.</summary>
+    public EcuMatch Match { get; private set; }
+    public bool UsesSubUds => Match.Found;
 
     public bool Running => _cts != null;
     public bool Recording => _writer != null;
@@ -95,15 +97,15 @@ public sealed class LogSession
     }
 
     /// <summary>The channels a calibration can log, worked out without a car.</summary>
-    public static List<LogParam> CatalogFor(string? udsId, string? calId, IReadOnlySet<int>? pids, string? romId, out bool subuds)
+    public static List<LogParam> CatalogFor(string? udsId, string? calId, IReadOnlySet<int>? pids, string? romId, out EcuMatch match)
     {
-        var found = udsId == SubUdsDef.SimulatorEcuId
-            ? SubUdsDef.SimulatorDriveParams()
-            : SubUdsDef.ForEcu(SubUdsDef.LoadFromFolders(LoggerFolders()), udsId, calId);
-        if (udsId == SubUdsDef.SimulatorEcuId && CalFamily.For(calId)?.Layout.Method is EcuMethod.DensoKernel or EcuMethod.DensoUpload)
+        bool simulated = udsId == SubUdsDef.SimulatorEcuId;
+        var defs = simulated ? new() : SubUdsDef.LoadFromFolders(LoggerFolders());
+        match = simulated ? new(EcuMatchKind.Exact, udsId) : EcuMatch.Find(defs, udsId, calId);
+        var found = simulated ? SubUdsDef.SimulatorDriveParams(Channels.DamWord(calId)) : SubUdsDef.For(defs, match);
+        if (simulated && CalFamily.For(calId)?.Layout.Method is EcuMethod.DensoKernel or EcuMethod.DensoUpload)
             found.RemoveAll(p => p.Name.Contains("Boost") || p.Name.Contains("Wastegate") || p.Name == "Manifold Relative Pressure"); // the Denso cars have no turbo
-        subuds = found.Count > 0;
-        if (subuds) return found;
+        if (found.Count > 0) return found;
         return pids == null ? new() : StandardParams.Available(pids, romId, calId);
     }
 
@@ -134,14 +136,13 @@ public sealed class LogSession
             if (Catalog.Count == 0)
             {
                 var udsId = info.UdsEcuId ?? await SubUds.IdentifyWithRetryAsync(session.Ecu) ?? info.RomId;
-                bool sub = false;
-                var found = await Task.Run(() => CatalogFor(udsId, info.CalId, info.SupportedPids, info.RomId, out sub));
+                EcuMatch match = default;
+                var found = await Task.Run(() => CatalogFor(udsId, info.CalId, info.SupportedPids, info.RomId, out match));
                 // A write ends the connection, so this is asked again after every one.
-                bool flex = sub && MapSwitching.For(info.CalId) != null && await EthanolChannels.AreInAsync(session.Ecu);
-                if (flex) { found.AddRange(EthanolChannels.All); Journal.Add("The tune in the car has flex fuel"); }
+                if (match.Found && MapSwitching.For(info.CalId) is { CanHaveFlex: true } maps && await EthanolChannels.AreInAsync(session.Ecu, maps)) { found.AddRange(EthanolChannels.For(maps)); Journal.Add("The tune in the car has flex fuel"); }
                 Catalog = found;
-                UsesSubUds = sub;
-                Journal.Add($"{Catalog.Count} channels to log, from {(sub ? "the ECU's own values" : "standard OBD-II")}");
+                Match = match;
+                Journal.Add($"{Catalog.Count} channels to log, from {(match.Found ? "the ECU's own values" : "standard OBD-II")}. Logger definitions: {match.Kind}, ECU ID {udsId ?? "none"}{(match.Found && match.EcuId != udsId ? $", read as {match.EcuId}" : "")}");
             }
             if (_pauses > 0 || !ReferenceEquals(session, _conn.Session)) return; // something else took the ECU meanwhile
             var chosen = Selected(Catalog);

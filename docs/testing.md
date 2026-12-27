@@ -76,21 +76,31 @@ Then:
 
 ## The ROM features
 
-[Launch control](launch-control.md), [rolling launch](rolling-launch.md), [map switching](map-switching.md) and [flex fuel](flex-fuel.md)
-put code in the ECU that isn't Subaru's. They're for the 2015–2021 WRX with a manual gearbox, and only a car with calibration `LF9G002T`
+[Launch control](launch-control.md), [rolling launch](rolling-launch.md), [map switching](map-switching.md), [flex fuel](flex-fuel.md)
+and the [DAM warning light](dam-warning-light.md) put code in the ECU that isn't Subaru's. They're for the 2015–2021 WRX with a manual gearbox. Map switching, flex fuel and the light are also there for
+[ten calibrations with a CVT](supported-cars.md#rom-features-with-a-cvt), and all but rolling launch for
+[eleven of the BRZ, FR-S and 86](brz-frs-86.md#which-cars). Only a car with calibration `LF9G002T`
 has run any of it. [What's been proven](supported-cars.md#whats-been-proven) says which parts.
 
 You can turn them on in a copy of your tune and look through the settings without writing anything. If you'd like to try one in the car:
 
 1. Go through stage 4 first. **Then ask before you write a tune with one of these in it**, whichever calibration you have.
-2. With `LF9G002T`, start with rolling launch, which has run in a car. With any other, start with launch control by itself, which adds the
-   least code.
+2. With `LF9G002T`, start with rolling launch, which has run in a car. With any other manual car, start with launch control by itself, which
+   adds little code. With a CVT, start with the DAM warning light, which adds the least.
 3. Read [If something goes wrong](launch-control.md#if-something-goes-wrong), and the page of the feature you're trying, before you write.
 4. Flex fuel needs an ethanol sensor. Watch the mixture on [the first drives](flex-fuel.md#the-first-drives).
+5. With the DAM warning light (IAM on a BRZ, FR-S or 86), tell us whether the check engine light flashes three times just after the engine starts.
+6. With map switching on a CVT, leave all the maps the same at first. Tell us whether the rev counter moves when you tap Cancel while stopped,
+   whether your car has EyeSight, and whether a warning light comes on.
+7. With a BRZ, FR-S or 86, first write your own backup back and tell us that it worked, because nobody has written one of these cars with RayTuned
+   yet. After that, start with the IAM warning light.
 
-A 2015–2018 WRX with any of them, or any of these cars with an ethanol sensor, would tell us the most.
+A 2015–2018 WRX, or a BRZ, FR-S or 86, with any of them would tell us the most, and so would any of these cars with an ethanol sensor.
 
 [Boost by gear](boost-by-gear.md) adds no code. It's a factory table, so it's a tune change like any other.
+
+[Pops and bangs](pops-and-bangs.md) adds no code either, but it's hard on the catalytic converter and the turbo. If you want to try it, start
+with Mild, and tell us how it sounds and which exhaust you have.
 
 ## The AI helper
 

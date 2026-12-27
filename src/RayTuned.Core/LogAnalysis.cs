@@ -89,6 +89,7 @@ public sealed class LoggedData : IChannelRows
 
     double IChannelRows.TimeOf(int row) => TimeS[row];
     public bool Has(string role) => RowCount > 0 && Channels.Has(role);
+    public string DamWord => Channels.DamWord;
 
     /// <summary>The value of a role at a row in its fixed unit, or null.</summary>
     public double? Get(string role, int row) => Channels.Get(role, c => _cols[c][row]);

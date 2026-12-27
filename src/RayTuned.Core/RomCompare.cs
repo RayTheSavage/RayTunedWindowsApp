@@ -19,6 +19,10 @@ public static class RomCompare
             string On(TuneDocument d) => With(d) + (d.Added?.Name == code.Name && d.Flex is { } f ? $", with flex fuel ({f.Summary})" : "");
             if (On(tune) != On(other)) list.Add(new(code.Name, code.Folder, true, 1, 1, 0, "", false, $"{On(tune)} here, {On(other)} there"));
         }
+        static string Light(TuneDocument d) => d.LightState switch { FeatureState.On => "On", FeatureState.Damaged => "Damaged", _ => "Off" };
+        if (Light(tune) != Light(other)) list.Add(new((tune.Light ?? other.Light)!.Name, "", true, 1, 1, 0, "", false, $"{Light(tune)} here, {Light(other)} there"));
+        static string Pops(TuneDocument d) => d.Pops == null ? "Off" : d.PopsNow?.ToString() ?? "Custom";
+        if (Pops(tune) != Pops(other)) list.Add(new(PopsAndBangs.Name, "", true, 1, 1, 0, "", false, $"{Pops(tune)} here, {Pops(other)} there"));
         var theirs = other.Definition.Tables.GroupBy(t => t.Name).ToDictionary(g => g.Key, g => g.First());
         foreach (var def in tune.Definition.Tables.GroupBy(t => t.Name).Select(g => g.First()))
         {

@@ -1,5 +1,35 @@
 # Changelog
 
+## Not released yet
+
+- **Pops and bangs** for the 2015–2021 WRX with a manual gearbox, on [16 calibrations](docs/launch-control.md#which-cars): pops from the
+  exhaust when you lift off the gas. Pick **Off**, **Mild**, **Medium**, **Loud** or **Extreme** under **ROM features**. It adds no code, only
+  numbers in factory tables, and goes with all the others. **It's hard on the catalytic converter, the turbo and the exhaust valves**, the louder
+  levels most of all. It has only run in an emulator so far, never on a car. See [Pops and bangs](docs/pops-and-bangs.md).
+- **DAM warning light** for the 2015–2021 WRX with a manual gearbox, on [16 calibrations](docs/launch-control.md#which-cars): the check
+  engine light flashes while DAM is under 1.00, and three times after each start so you can see that it works. Turn it on under
+  **ROM features**. It goes with all the others. **DAM Initial Value has to be 1, or the light flashes on every drive until DAM climbs there**,
+  and RayTuned tells you if it isn't. It has only run in an emulator so far, never in a real ECU. See
+  [DAM warning light](docs/dam-warning-light.md).
+- **Both of these also work with a CVT**, on [ten calibrations](docs/supported-cars.md#rom-features-with-a-cvt) of the 2015–2021 WRX and the
+  2016–2018 Forester XT. That's emulator only too, and the transmission's own computer isn't in the emulator.
+- **Map switching and flex fuel with a CVT**, on the same ten: four maps on the 2019–2021 WRX and two on the others, changed with cruise
+  Cancel while stopped. There's no launch control, rolling launch or flat-foot shift, because those need a clutch. Flex fuel takes a 0–5 V
+  sensor there, not a CAN box, because the ECU needs that place for the CVT. **Emulator only, never on a car with a CVT.** See
+  [With a CVT](docs/map-switching.md#with-a-cvt).
+- **ROM features for the 2013–2020 BRZ, FR-S and 86**, on [eleven US calibrations](docs/brz-frs-86.md#which-cars): map switching with four
+  maps, flex fuel, pops and bangs, and the IAM warning light (their name for DAM), plus launch control and flat-foot shift with a manual. The engine can start on the last map
+  used, and with a manual a phone can set each map's launch rpm, if you tick those.
+  Flex fuel takes a CAN box, which costs no sensor, or a 0–5 V sensor on the EVAP pressure sensor wire, which ends the ECU's fuel tank leak test.
+  It corrects the port and the direct injectors together.
+  **Emulator only, never on a car**, and writing these cars hasn't been tried on a real one either. See
+  [ROM features on a BRZ, FR-S or 86](docs/brz-frs-86.md).
+- **Live data and logs never use another car's addresses.** When the logger definitions didn't list an ECU's ID, RayTuned went by the most
+  similar one, and could show wrong knock or timing without saying so. That could happen with a calibration that isn't in the definitions, and
+  with some tunes, because they change the ID. Now it goes by the calibration, and the live screen says so. If it can't be sure, it reads the
+  standard OBD-II values. **Some tuned turbo cars that showed knock before won't until their calibration is added.** The 2020 WRX (`LF9G002T`)
+  was right all along, and still is.
+
 ## 0.2.1
 
 - **Auto-tune on a timing table stops at the lowest value the table can hold.** It could suggest less than that, and then **Apply all** refused

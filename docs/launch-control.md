@@ -9,13 +9,15 @@ it, if you want it.
 > able to write another ROM, but nobody has tried that. [What could go wrong](#if-something-goes-wrong). Try it on a
 > bench ECU first, or have another way to recover the ECU.
 
-It works on the 2015–2021 WRX with a manual gearbox. [Which calibrations](#which-cars).
+It works on the 2015–2021 WRX with a manual gearbox. [Which calibrations](#which-cars). A 2013–2020 BRZ, FR-S or 86 with a manual has it too, with
+[a few differences](brz-frs-86.md#launch-control-and-flat-foot-shift).
 
 ## Which one?
 
 [Rolling launch](rolling-launch.md) and [map switching](map-switching.md) have launch control of their own, so a ROM has one of the three.
 RayTuned never puts two in one ROM. Turning on a bigger one takes the place of a smaller one, and keeps its settings.
-[Boost by gear](boost-by-gear.md) isn't one of the three. It's a factory table, and goes with any of them.
+[Boost by gear](boost-by-gear.md) and [pops and bangs](pops-and-bangs.md) aren't among the three. They only change factory tables, and go with any of them.
+The [DAM warning light](dam-warning-light.md) goes with any of them too.
 [Flex fuel](flex-fuel.md) is an option of map switching.
 
  | Launch control | [Rolling launch](rolling-launch.md) | [Map switching](map-switching.md)
@@ -117,4 +119,6 @@ recover the ECU, and [tell us how it went](testing.md).
 
 The code is made for each program separately, because each is laid out differently. RayTuned offers it only where that has been worked
 out and tested, and refuses a ROM whose program another tool has changed. For other calibrations it needs a factory ROM to work from, and we
-don't have one of those. Cars with a CVT aren't offered it.
+don't have one of those. Cars with a CVT have no clutch to launch with, but some of them have
+[the maps and three other features](supported-cars.md#rom-features-with-a-cvt). The BRZ, FR-S and 86 have
+[a page of their own](brz-frs-86.md).

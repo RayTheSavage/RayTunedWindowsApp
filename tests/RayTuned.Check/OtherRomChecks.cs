@@ -44,7 +44,7 @@ static class OtherRomChecks
             if (!Tested.TryGetValue(id, out var tested))
             {
                 automatic++;
-                if (doc.Launch != null || doc.Rolling != null || doc.MapSwitching != null) offered.Add(id);
+                if (doc.Launch != null || doc.Rolling != null || doc.MapSwitching is { Automatic: false }) offered.Add(id);
                 continue;
             }
             One(check, id, rom, lib.Resolve(match), doc, tested);
@@ -53,8 +53,9 @@ static class OtherRomChecks
         if (seen.Count == 0) { Console.WriteLine("SKIP  features: no other WRX ROMs here"); return; }
         check(Tested.Keys.All(seen.Contains), $"features: every ROM they were worked out for was checked ({string.Join(", ", Tested.Keys.Where(k => !seen.Contains(k)))})");
         check(offered.Count == 0, $"features: the {automatic} other WRX ROMs here aren't offered them ({string.Join(", ", offered)})");
-        check(MapSwitching.All.SelectMany(m => m.CalIds).Order().SequenceEqual(Tested.Keys.Append("LF9D010h").Order()) && LaunchControl.All.Select(l => l.CalIds[0]).SequenceEqual(MapSwitching.All.Select(m => m.CalIds[0]))
-            && RollingLaunch.All.Select(l => l.CalIds[0]).SequenceEqual(MapSwitching.All.Select(m => m.CalIds[0])), "features: all three are there for the same calibrations");
+        var manual = MapSwitching.All.Where(m => m.CanRoll).ToList();
+        check(manual.SelectMany(m => m.CalIds).Order().SequenceEqual(Tested.Keys.Append("LF9D010h").Order()) && LaunchControl.All.Where(l => l.Turbo).Select(l => l.CalIds[0]).SequenceEqual(manual.Select(m => m.CalIds[0]))
+            && RollingLaunch.All.Select(l => l.CalIds[0]).SequenceEqual(manual.Select(m => m.CalIds[0])), "features: all three are there for the same calibrations");
     }
 
     private static void One(Action<bool, string> check, string id, byte[] rom, ResolvedDefinition def, TuneDocument doc, string[] tested)

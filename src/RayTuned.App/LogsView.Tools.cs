@@ -236,7 +236,7 @@ public sealed partial class LogsView
             {
                 bool low = LogCompare.Roles.First(r => r.Role == l.Role).LowIsWorst;
                 string F(double? v) => v?.ToString(l.Format) ?? "–";
-                _cmpInfo.Children.Add(Peak($"{(low ? "Lowest" : "Highest")} {char.ToLowerInvariant(l.Name[0])}{l.Name[1..]}".Replace(" dAM", " DAM").Replace(" measured AFR", " AFR"), F(low ? l.MinA : l.MaxA), F(low ? l.MinB : l.MaxB), false));
+                _cmpInfo.Children.Add(Peak($"{(low ? "Lowest" : "Highest")} {char.ToLowerInvariant(l.Name[0])}{l.Name[1..]}".Replace(" dAM", " DAM").Replace(" iAM", " IAM").Replace(" measured AFR", " AFR"), F(low ? l.MinA : l.MaxA), F(low ? l.MinB : l.MaxB), false));
             }
         }
         ShowLanes();

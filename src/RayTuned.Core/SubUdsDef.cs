@@ -44,16 +44,6 @@ public static class SubUdsDef
         return s.Contains("feedback knock") || s.Contains("fine knock") || s.Contains("fine learning knock");
     }
 
-    /// <summary>
-    /// CAL ID → stock 5-byte ECU ID fallback for Cobb-flashed ROMs whose modified ECU ID
-    /// collides with sibling calibrations in DIT_Logger_SUBUDS.xml.
-    /// </summary>
-    private static readonly Dictionary<string, string> CalIdToStockEcuId = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["LF9G001T"] = "CD29B07207",
-        ["LF9G002T"] = "CD29B07207",
-    };
-
     public static List<SubUdsParamDef> Parse(Stream input)
     {
         var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null };
@@ -204,62 +194,22 @@ public static class SubUdsDef
         };
     }
 
-    /// <summary>The parameters <paramref name="defs"/> offer on the ECU whose ID is <paramref name="ecuId"/>.</summary>
+    /// <summary>The parameters <paramref name="defs"/> offer on the ECU whose ID is <paramref name="ecuId"/>. <see cref="EcuMatch"/> decides what a tuned ID gets.</summary>
     public static List<LogParam> ForEcu(IEnumerable<SubUdsParamDef> defs, string? ecuId, string? calId = null)
     {
-        var keys = new List<string>(2);
-        if (!string.IsNullOrWhiteSpace(ecuId)) keys.Add(ecuId.Trim().ToUpperInvariant());
-        if (!string.IsNullOrWhiteSpace(calId) && CalIdToStockEcuId.TryGetValue(calId.Trim(), out var mapped)
-            && !keys.Contains(mapped))
-            keys.Add(mapped);
-
-        if (keys.Count == 0) return new List<LogParam>();
-
-        var result = new List<LogParam>();
-        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // merged DIT+H4NA defs: never list a param twice
-        foreach (var d in defs)
-        {
-            foreach (var key in keys)
-            {
-                if (ResolveAddress(d.Addresses, key, out var ad))
-                {
-                    if (seenIds.Add(d.Id)) result.Add(ToParam(d, ad.Address, ad.Length));
-                    break;
-                }
-            }
-        }
-        return result;
+        var all = defs as IReadOnlyList<SubUdsParamDef> ?? defs.ToList();
+        return For(all, EcuMatch.Find(all, ecuId, calId));
     }
 
-    /// <summary>
-    /// Finds the RAM address for this ECU. A flashed tune (Cobb and others) alters the trailing byte(s) of the
-    /// SSM ROM ID to mark the ROM modified — the last byte alone, or, as seen on a Cobb-flashed LF9G002T car
-    /// (stock CD29B072·07 → flashed CD29B070·87), the last byte and part of the one before it. The base
-    /// calibration, and so the RAM layout SUBUDS addresses depend on, is unchanged. So after an exact miss,
-    /// match on the longest run of leading hex chars (8, then 7, then 6) that points at a SINGLE address, and
-    /// refuse to guess when that run spans entries with different addresses (an ambiguous match is worse than none
-    /// for a knock monitor). The def already groups IDs that share RAM, so a non-ambiguous near-match is reliable.
-    /// </summary>
-    private static bool ResolveAddress(IReadOnlyDictionary<string, (long Address, int Length)> addresses, string key, out (long Address, int Length) ad)
+    /// <summary>The parameters of an ECU that's been matched. One ID gives every address, so two calibrations' addresses are never mixed.</summary>
+    public static List<LogParam> For(IEnumerable<SubUdsParamDef> defs, EcuMatch match)
     {
-        if (addresses.TryGetValue(key, out ad)) return true;
-        // 8 hex chars = first 4 bytes (last-byte bump), 7 = last 1.5 bytes (e.g. CD29B07207 → CD29B07087), 6 = 3-byte floor.
-        foreach (int hexLen in new[] { 8, 7, 6 })
-        {
-            if (key.Length < hexLen) continue;
-            var prefix = key[..hexLen];
-            (long Address, int Length)? agreed = null;
-            bool ambiguous = false;
-            foreach (var kv in addresses)
-            {
-                if (kv.Key.Length < hexLen || kv.Key[..hexLen] != prefix) continue;
-                if (agreed is null) agreed = kv.Value;
-                else if (!agreed.Value.Equals(kv.Value)) { ambiguous = true; break; }
-            }
-            if (!ambiguous && agreed is { } v) { ad = v; return true; }
-        }
-        ad = default;
-        return false;
+        var result = new List<LogParam>();
+        if (match.EcuId is not { } id) return result;
+        var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // merged DIT+H4NA defs: never list a param twice
+        foreach (var d in defs)
+            if (d.Addresses.TryGetValue(id, out var ad) && seenIds.Add(d.Id)) result.Add(ToParam(d, ad.Address, ad.Length));
+        return result;
     }
 
     private static LogParam ToParam(SubUdsParamDef d, long address, int length)
@@ -318,7 +268,7 @@ public static class SubUdsDef
     private static readonly SubUdsParamDef[] DriveDefs =
     {
         Sim("D01", "MAF Sensor Voltage", "V", "x*0.001", "uint16", 0xFFF8B4A8, 2, "0.00"),
-        Sim("D02", "Knock Learning (DAM)", "DAM", "x*0.0625", "uint8", 0xFFF8B4AA, 1, "0.00"),
+        Knock("DAM"),
         Sim("D03", "Target Boost", "psi", "x*0.1", "uint8", 0xFFF8B4AB, 1, "0.0"),
         Sim("D04", "A/F Sensor Lambda", "lambda", "x*0.0001", "uint16", 0xFFF8B4AC, 2, "0.000"),
         Sim("D05", "Short Term Fuel Trim", "%", "(x-128)/1.28", "uint8", 0xFFF8B4AE, 1, "0.0"),
@@ -341,8 +291,10 @@ public static class SubUdsDef
         Sim("D21", "Vehicle Speed", "km/h", "x", "uint8", 0xFFF8B672, 1, "0"),
     };
 
-    /// <summary>The simulator's channels with the pretend drive running.</summary>
-    public static List<LogParam> SimulatorDriveParams() => ForEcu(SimDefs.Concat(DriveDefs), SimEcuId);
+    private static SubUdsParamDef Knock(string word) => Sim("D02", $"Knock Learning ({word})", word, "x*0.0625", "uint8", 0xFFF8B4AA, 1, "0.00");
+
+    /// <summary>The simulator's channels with the pretend drive running. <paramref name="dam"/> is what the car it plays calls DAM.</summary>
+    public static List<LogParam> SimulatorDriveParams(string dam = "DAM") => ForEcu(SimDefs.Concat(DriveDefs.Select(d => d.Id == "D02" ? Knock(dam) : d)), SimEcuId);
 
     public const string SimulatorEcuId = SimEcuId;
 

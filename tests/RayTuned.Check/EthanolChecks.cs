@@ -30,7 +30,7 @@ static class EthanolChecks
     private static bool Asked(ICanTransport cable)
     {
         cable.OpenAsync().GetAwaiter().GetResult();
-        try { return EthanolChannels.AreInAsync(new EcuClient(new CanLink(cable))).GetAwaiter().GetResult(); }
+        try { return EthanolChannels.AreInAsync(new EcuClient(new CanLink(cable)), MapSwitching.For("LF9G002T")!).GetAwaiter().GetResult(); }
         finally { cable.CloseAsync().GetAwaiter().GetResult(); }
     }
     private static bool Asked(SimulatedEcu ecu) => Asked(new SimulatedTransport(ecu));

@@ -12,7 +12,7 @@ public enum FeatureState
 
 /// <summary>
 /// A feature that needs code of RayTuned's own in the ROM, with settings that show up as tables. They change the same
-/// places in the factory program, so a ROM has one of them at most. It has to be worked out for each calibration.
+/// places in the factory program, so a ROM has one of them at most. It has to be worked out for each calibration. <see cref="DamLight"/> goes beside any of them.
 /// </summary>
 public abstract class AddedCode
 {
@@ -22,14 +22,18 @@ public abstract class AddedCode
     /// <summary>The one calibration whose code has run on a car. All the others have only run in an emulator.</summary>
     private const string OnACar = "LF9G002T";
     protected bool Driven => OnTheRoad && CalIds.Contains(OnACar);
+    /// <summary>False for a BRZ, FR-S or 86: no boost to build, so there are no boost settings, no rolling launch and no tumble valve wires for an ethanol sensor.</summary>
+    public bool Turbo { get; protected set; } = true;
+    /// <summary>Whether the car a data file's entry is for has a turbo. All do that don't say otherwise.</summary>
+    protected static bool TurboIn(JsonElement rom) => !rom.TryGetProperty("turbo", out var t) || t.GetBoolean();
     /// <summary>How far setting the launch rpm from a phone has got on a car. It needs a little more code than the feature by itself.</summary>
     public virtual string PhoneTried => $"{(Driven ? "With " + Name.ToLowerInvariant() : "In this ROM")}, setting the launch rpm from a phone has only run in an emulator, never in a real ECU.";
     /// <summary>Whether it has run on a car at all.</summary>
     protected virtual bool OnTheRoad => true;
 
     /// <summary>How far it has got on a car.</summary>
-    public string Tried => Driven ? $"{Name} has only run on one 2020 WRX so far."
-        : OnTheRoad ? $"{Name} has run on one 2020 WRX. In this ROM it has only run in an emulator, never in a real ECU."
+    public virtual string Tried => Driven ? $"{Name} has only run on one 2020 WRX so far."
+        : OnTheRoad && Turbo ? $"{Name} has run on one 2020 WRX. In this ROM it has only run in an emulator, never in a real ECU."
         : "It has only run in an emulator, never in a real ECU.";
 
     /// <summary>What a fault could do, and what to have ready for it.</summary>
@@ -97,7 +101,7 @@ public abstract class AddedCode
     public bool PhoneIn(byte[] rom) => PartsIn(rom).Phone;
     /// <summary>Whether it's one number for all maps in this ROM, as it was at first.</summary>
     public bool OneForAllIn(byte[] rom) => WithAPhoneBefore is { } before && ReferenceEquals(PartsIn(rom), before);
-    /// <summary>Which parts are in a ROM that has it. With a phone, the ECU's own logging list, the last call, leads to our numbers.</summary>
+    /// <summary>Which parts are in a ROM that has it. The last call tells whether a phone may set the launch rpm: it's the ECU's own list of what a phone can get at, and leads to ours. That's its logging list, and on a BRZ, FR-S or 86 the list of memory that can be read and written.</summary>
     protected virtual Parts PartsIn(byte[] rom) => new[] { WithAPhone, WithAPhoneBefore }.FirstOrDefault(p => p?.Calls[^1] is { } list && Has(rom, list.At, list.Ours)) ?? Plain;
 
     /// <summary>The ROM with that turned on or off, and everything the tuner has set left as it is. It has to be on in this ROM.</summary>
@@ -136,7 +140,7 @@ public abstract class AddedCode
     public abstract byte[] ToCompare(byte[] rom, byte[] with);
 
     /// <summary>The calibration of a whole ROM file, or null. A read that stopped early isn't the size its calibration has.</summary>
-    protected static string? CalIdOf(byte[] rom) => RomLayout.For(rom) is { } size && size.CalId(rom) is { } id && CalFamily.For(id)?.Layout == size ? id : null;
+    internal static string? CalIdOf(byte[] rom) => RomLayout.For(rom) is { } size && size.CalId(rom) is { } id && CalFamily.For(id)?.Layout == size ? id : null;
 
     /// <summary>Everything there is for this ROM.</summary>
     public static IReadOnlyList<AddedCode> For(byte[] rom) => new AddedCode?[] { MapSwitching.For(rom), RollingLaunch.For(rom), LaunchControl.For(rom) }.OfType<AddedCode>().ToList();
@@ -175,7 +179,7 @@ public abstract class AddedCode
     {
         if (Present(rom)) return "It's already in this ROM.";
         if (InUse(rom, from, End) is { } used) return used;
-        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.AsSpan(Program.Start, Program.End - Program.Start))).Equals(ProgramSha, StringComparison.OrdinalIgnoreCase) ? null : NotFactory;
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(DamLight.FactoryProgram(rom).AsSpan(Program.Start, Program.End - Program.Start))).Equals(ProgramSha, StringComparison.OrdinalIgnoreCase) ? null : NotFactory;
     }
 
     /// <summary>Why this space can't be used, or null if it's empty.</summary>

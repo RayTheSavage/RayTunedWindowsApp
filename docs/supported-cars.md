@@ -37,6 +37,37 @@ it for every ROM you open. The years here are a guide.
 
 Capitals matter: `LF9C000B` and `LF9C000b` are different calibrations.
 
+## ROM features with a CVT
+
+[Map switching](map-switching.md#with-a-cvt), [flex fuel](flex-fuel.md), [pops and bangs](pops-and-bangs.md) and the
+[DAM warning light](dam-warning-light.md) are also there for these calibrations, all US cars:
+
+| Year | WRX | Forester XT | Maps |
+|---|---|---|---|
+| 2015 | `LF75500T` | | 2 |
+| 2016 | `LF75500G` | `LF75500A` | 2 |
+| 2017 | `LF79110N` | `LF78200B` | 2 |
+| 2018 | `LF9C200N` | `LF9C200B` | 2 |
+| 2019 | `LF9D030g` | | 4 |
+| 2020 | `LF9G002S` | | 4 |
+| 2021 | `LF9K000D` | | 4 |
+
+That `LF75500A` is a Forester XT comes from the name its ROM file had, and nobody has confirmed it. What counts is the ID your car shows.
+
+**None of them has been tried on a car with a CVT.** They pass the same tests as on the manual cars, in an emulator that runs each
+calibration's own program. The transmission's own computer isn't part of that.
+
+Flex fuel works with a 0–5 V sensor on a tumble valve wire or the rear O2 wire. A CAN box can't be used, because the ECU needs that place for the CVT.
+
+[Launch control](launch-control.md), [rolling launch](rolling-launch.md), flat-foot shift and [boost by gear](boost-by-gear.md) are for
+[manual cars](launch-control.md#which-cars).
+
+## ROM features on a BRZ, FR-S or 86
+
+[Eleven US calibrations](brz-frs-86.md#which-cars) of the 2013–2020 BRZ, FR-S and 86 have map switching with four maps, flex fuel, pops and bangs, and the IAM
+warning light. The manual ones have launch control and flat-foot shift too, and can take each map's launch rpm from a phone. **None of it has been tried on a car**, only in an emulator that runs
+each calibration's own program. [What's different on these cars](brz-frs-86.md).
+
 ## What's been proven
 
 RayTuned is at version 0.2.1. Here is exactly how far it has been tested.
@@ -47,10 +78,12 @@ RayTuned is at version 0.2.1. Here is exactly how far it has been tested.
 | Live data and logging | **Worked on a real 2020 WRX** with the engine off. Not yet tried with the engine running. Checked against simulated ECUs for every other car |
 | Reading the ECU | **Worked on a real 2020 WRX.** The whole ROM came out byte for byte the same as the tune in the car. Every other ECU follows FastECU's method and passes every check against a simulated one |
 | [Rolling launch](rolling-launch.md), with its launch control | **Worked on a real 2020 WRX**, on one drive, with calibration `LF9G002T`. Flat-foot shift hasn't been tried in the car, nor the launch rpm from a phone without map switching. On the [other 2015–2021 calibrations](launch-control.md#which-cars) it has only run in an emulator |
-| [Map switching](map-switching.md) | **Worked on a real 2020 WRX**: the logs show it using map 2's boost and wastegate tables, and holding a launch rpm set from a phone, back when one number went for all maps. A launch rpm for each map from a phone, and starting on the last map used, haven't been confirmed in the car. That's calibration `LF9G002T` too: on the others it has only run in an emulator |
-| [Launch control](launch-control.md) by itself | **Never run in a real ECU.** It passes every test in an emulator that runs each ROM's own program |
+| [Map switching](map-switching.md) | **Worked on a real 2020 WRX**: the logs show it using map 2's boost and wastegate tables, and holding a launch rpm set from a phone, back when one number went for all maps. A launch rpm for each map from a phone, and starting on the last map used, haven't been confirmed in the car. That's calibration `LF9G002T` too: on the others, on every car with a CVT, and on the BRZ, FR-S and 86, it has only run in an emulator |
+| [Launch control](launch-control.md) by itself | **Never run in a real ECU.** It passes every test in an emulator that runs each ROM's own program, the 2015–2021 WRX's and the manual BRZ, FR-S and 86's |
 | [Boost by gear](boost-by-gear.md) | **Worked on a real 2020 WRX**, going by the owner's logs. For the 2015–2021 WRX with a manual gearbox. It's a factory table, with no code added. The other years haven't been tried on a car, but their programs use the table the same way |
-| [Flex fuel](flex-fuel.md) | **Never run in a real ECU.** It passes every test in an emulator that runs each 2015–2021 WRX ROM's own program, with each kind of ethanol sensor. No sensor or CAN box has been connected to a car with it yet |
+| [Flex fuel](flex-fuel.md) | **Never run in a real ECU.** It passes every test in an emulator that runs each 2015–2021 WRX ROM's own program, and with a CVT the 2016–2018 Forester XT's too, with each kind of ethanol sensor the car can have. The same goes for the [BRZ, FR-S and 86](brz-frs-86.md#flex-fuel). No sensor or CAN box has been connected to a car with it yet |
+| [Pops and bangs](pops-and-bangs.md) | **Never run on a car**, so nobody has heard the levels or measured the heat. It's only factory tables, with no code added. In an emulator that runs each 2015–2021 WRX ROM's own program, and with a CVT the 2016–2018 Forester XT's too, the fuel cut and the timing do what each level says, alone and with each of the others. The same goes for the [BRZ, FR-S and 86](brz-frs-86.md#pops-and-bangs) |
+| [DAM warning light](dam-warning-light.md) | **Never run in a real ECU.** It passes every test in an emulator that runs each 2015–2021 WRX ROM's own program, and with a CVT the 2016–2018 Forester XT's too, alone and with each of the others. The same goes for the [BRZ, FR-S and 86](brz-frs-86.md) |
 | Writing the ECU | **Worked on a real 2020 WRX.** A whole tune went in over USB in just over three minutes, and the ECU's own checksum was right. It hasn't been tried on a car with any other kind of ECU. Those follow FastECU's method, and pass every check against a simulated one |
 
 The 2020 WRX has calibration `LF9G002T`. It was read and logged on December 23, 2026. The log used an OBDX Pro VX through

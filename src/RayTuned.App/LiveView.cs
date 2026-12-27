@@ -33,7 +33,7 @@ public sealed class LiveView : Grid, IWorkspace
     private readonly StackPanel _empty = new() { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Width = 440 };
     private readonly TextBlock _emptyHead = Ui.Text("", size: 20, bold: true), _emptyText = Ui.Text("", "Muted", wrap: true);
     private readonly Button _emptyBtn = new() { Content = "Connect", Style = Ui.S("Primary"), Padding = new Thickness(16, 7, 16, 7), HorizontalAlignment = HorizontalAlignment.Left };
-    private readonly TextBlock _source = Ui.Text("", "Muted");
+    private readonly TextBlock _source = Ui.Text("", "Muted"), _hint = Ui.Text("Click a value to add it to the graph", "Faint", 12);
     private readonly Button _mark = new() { Content = "Add marker", ToolTip = "Mark this moment in the log being recorded (Ctrl+M)" };
     private LiveBuffer? _buffer;
     private long _seen;   // samples looked at since the buffer was made, dropped ones included
@@ -46,6 +46,7 @@ public sealed class LiveView : Grid, IWorkspace
     private readonly TextBlock[] _kNow = new TextBlock[3], _kWorst = new TextBlock[3];
     private readonly ListBox _events = new() { BorderThickness = new Thickness(0), Background = Brushes.Transparent };
     private int _eventsShown = -1;
+    private readonly TextBlock _damName = Ui.Text("DAM", "Muted");
 
     // One correction step (-1.4°) is normal; -2.1° or more is the line the log check uses too.
     private static KnockMonitor NewMonitor() => new(new KnockThresholds { CautionCorrection = -1.35, KnockCorrection = -2.05 });
@@ -55,7 +56,7 @@ public sealed class LiveView : Grid, IWorkspace
         _main = main;
         Background = Ui.B("Bg");
 
-        var bar = new DockPanel { Margin = new Thickness(14, 10, 14, 8), LastChildFill = false };
+        var bar = new DockPanel { Margin = new Thickness(14, 10, 14, 8) };
         var channels = new Button { Content = "Channels…", ToolTip = "Choose what to read and log" };
         channels.Click += async (_, _) => await PickChannels();
         var reset = new Button { Content = "Reset peaks", ToolTip = "Clear the lowest and highest values and the knock list" }.With(6);
@@ -63,12 +64,14 @@ public sealed class LiveView : Grid, IWorkspace
         var alarms = new Button { Content = "Alarms…", ToolTip = "Sounds for knock, lean fuel, high boost, heat and the ethanol sensor" }.With(6);
         alarms.Click += (_, _) => PickAlarms();
         _mark.Click += (_, _) => Log.MarkNow();
-        bar.Children.Add(channels); bar.Children.Add(alarms); bar.Children.Add(reset); bar.Children.Add(_mark.With(6)); bar.Children.Add(_source.With(14));
+        bar.Children.Add(channels); bar.Children.Add(alarms); bar.Children.Add(reset); bar.Children.Add(_mark.With(6));
         foreach (var s in new[] { "Last 15 s", "Last 30 s", "Last 60 s", "Last 3 min" }) _span.Items.Add(s);
         _span.SelectedIndex = 1;
         DockPanel.SetDock(_span, Dock.Right);
         bar.Children.Add(_span);
-        var hint = Ui.Text("Click a value to add it to the graph", "Faint", 12).With(0, 0, 10); DockPanel.SetDock(hint, Dock.Right); bar.Children.Add(hint);
+        DockPanel.SetDock(_hint, Dock.Right); bar.Children.Add(_hint.With(0, 0, 10));
+        _source.TextTrimming = TextTrimming.CharacterEllipsis;
+        bar.Children.Add(_source.With(14)); // last, so it gets the room that's left
         DockPanel.SetDock(bar, Dock.Top);
         _body.Children.Add(bar);
 
@@ -112,8 +115,11 @@ public sealed class LiveView : Grid, IWorkspace
         _emptyHead.Text = _main.Connection.State switch { ConnState.Connected when Log.Error != null => "No live data", ConnState.Connected => "Starting…", ConnState.Connecting => "Connecting…", _ => "Not connected" };
         _emptyText.Text = Log.Error ?? "Pick your cable at the top right and connect with the ignition on. Values appear here, on the tables, and in any log you record.";
         _emptyBtn.Show(_main.Connection.State == ConnState.Disconnected);
-        _source.Text = !Log.Running ? "" : Log.UsesSubUds ? $"{Log.Params.Count} channels from the ECU's own values" : $"{Log.Params.Count} standard OBD-II channels. No logger definition matches this ECU, so knock isn't available.";
-        _source.Foreground = Ui.B(Log.Running && !Log.UsesSubUds ? "Warn" : "Muted");
+        _source.Text = !Log.Running ? "" : Log.UsesSubUds ? $"{Log.Params.Count} channels from the ECU's own values{(Log.Match.Note is { Length: > 0 } note ? ", " + note : "")}" : $"{Log.Params.Count} standard OBD-II channels. {Log.Match.WhyStandard}";
+        _source.ToolTip = Log.Running ? Log.Match.Explain : null;
+        bool standard = Log.Running && !Log.UsesSubUds;
+        _source.Foreground = Ui.B(standard ? "Warn" : "Muted");
+        _hint.Show(!standard); // that text is longer, and matters more
         _mark.IsEnabled = Log.Recording;
     }
 
@@ -219,7 +225,7 @@ public sealed class LiveView : Grid, IWorkspace
         var names = new[] { "DAM", "Feedback knock", "Fine knock" };
         for (int i = 0; i < 3; i++)
         {
-            Cell(Ui.Text(names[i], "Muted"), i + 1, 0);
+            Cell(i == 0 ? _damName : Ui.Text(names[i], "Muted"), i + 1, 0);
             _kNow[i] = Ui.Text("–"); _kWorst[i] = Ui.Text("–");
             _kNow[i].FontFamily = _kWorst[i].FontFamily = Ui.Mono;
             Cell(_kNow[i], i + 1, 1); Cell(_kWorst[i], i + 1, 2);
@@ -235,9 +241,12 @@ public sealed class LiveView : Grid, IWorkspace
     {
         bool any = b.Has("fbkc") || b.Has("flkc") || b.Has("dam");
         var k = _knock;
-        (string head, string why, string tone) = !any ? ("Not being logged", "Add DAM, feedback knock and fine knock under Channels to watch for knock.", "Warn")
+        // A channel that isn't being read still says in the list what this car calls it.
+        var dam = Log.Catalog.Any(p => Channels.SaysIam(p.Name)) ? "IAM" : b.DamWord;
+        _damName.Text = dam;
+        (string head, string why, string tone) = !any ? ("Not being logged", $"Add {dam}, feedback knock and fine knock under Channels to watch for knock.", "Warn")
             : k.Level == KnockLevel.Knock ? ("Knock", "The ECU is pulling timing now. Lift off and look at the log before the next pull.", "Bad")
-            : k.Level == KnockLevel.Caution ? ("Watch it", "A small correction, or DAM is below 1.00. An FR-S / BRZ / 86 calls it IAM; it starts at 0.70 after a reset or a write.", "Warn")
+            : k.Level == KnockLevel.Caution ? ("Watch it", $"A small correction, or {dam} is below 1.00.{(dam == "IAM" ? " It starts at 0.70 after a reset or a write." : "")}", "Warn")
             : k.EventCount > 0 ? ("Clear now", $"{k.EventCount} knock event{(k.EventCount == 1 ? "" : "s")} since the last reset.", "Warn")
             : ("Clear", "No knock since the last reset.", "Ok");
         _knockText.Text = head; _knockText.Foreground = Ui.B(tone); _knockWhy.Text = why; _knockHead.Background = Ui.B(tone + "Soft");

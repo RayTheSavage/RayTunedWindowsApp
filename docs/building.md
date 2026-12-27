@@ -39,6 +39,7 @@ powershell -ExecutionPolicy Bypass -File tests\run-screens.ps1 -Rom stock.bin -D
 
 It uses its own data folder, so your settings, logs and ROMs aren't touched. To retake the pictures in this documentation, add
 `-Parts docs -Scale 1.5 -Out docs\screenshots`, and use the folder with Jengacat's `…_RomRaider.xml` files, or the ones RayTuned has installed in `%AppData%\RayTuned\definitions\jengacat`.
+For the pictures of a BRZ too, use `-Parts docs,docsbrz` and add `-BrzRom` and `-BrzDefs`.
 
 ## If you share a build
 

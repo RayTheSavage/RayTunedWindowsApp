@@ -25,7 +25,11 @@ public static class TuneChecks
         var before = doc.Comparable(against != null && against.Length == doc.Work.Length ? against : doc.Stock);
         var warnings = new List<string>();
         if ((doc.Added?.NotProvenIn(doc.Work) ?? doc.Damaged?.NotWhole) is { } added) warnings.Add(added);
-        if (doc.Flex is { Limit: > FlexSettings.FactoryFuelSystem } flex) warnings.Add($"Flex fuel: runs the ethanol map on up to {flex.Limit}% ethanol. The factory fuel system can only feed the engine up to about 30%. Above that it needs more pump, and often more injector.");
+        var light = doc.LightState;
+        if (light != FeatureState.Off) warnings.Add(light == FeatureState.Damaged ? doc.Light!.Broken : doc.Light!.NotProven);
+        if (light == FeatureState.On && DamLight.AboutStart(doc) is { } start) warnings.Add($"{doc.Light!.Name}: {char.ToLowerInvariant(start[0])}{start[1..]}");
+        if (doc.PopsOn) warnings.Add(doc.Pops!.About(doc.PopsNow!.Value));
+        if (doc.Flex is { Limit: > FlexSettings.FactoryFuelSystem } flex) warnings.Add($"Flex fuel: runs the ethanol map on up to {flex.Limit}% ethanol. {(doc.MapSwitching!.Turbo ? "The factory fuel system can only feed the engine up to about 30%. Above that it needs more pump, and often more injector." : MapSwitching.FuelNotTested)}");
         var changed = new List<RomTable>();
         foreach (var def in doc.Definition.Tables.GroupBy(t => t.Name).Select(g => g.First()))
             if (!doc.IsSwitch(def) && doc.Table(def.Name) is { } t && Differs(t.Codec, doc.Work, before)) changed.Add(t);

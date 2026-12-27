@@ -16,13 +16,15 @@ public sealed class SimulatedDrive : IDisposable
     public static bool EthanolLost { get; set; }
 
     private readonly FlexSettings? _flex;
+    private readonly long _ethanol = EthanolChannels.Ram;
 
-    /// <param name="flex">How flex fuel is set in the tune it pretends to drive on, if it has it.</param>
-    public SimulatedDrive(SimulatedEcu ecu, FlexSettings? flex = null)
+    /// <param name="flex">How flex fuel is set in the tune it pretends to drive on, if it has it, and the map switching it's part of.</param>
+    public SimulatedDrive(SimulatedEcu ecu, (FlexSettings Set, MapSwitching Car)? flex = null)
     {
         _ecu = ecu;
-        _flex = flex;
-        ecu.FlexFuel = flex != null;
+        _flex = flex?.Set;
+        if (flex?.Car is { Turbo: false } brz) (ecu.FlexMark, _ethanol) = (brz.FlexMark, EthanolChannels.BrzRam);
+        else ecu.FlexFuel = flex != null;
         _timer = new Timer(_ => Apply(StartAt + (Environment.TickCount64 - _t0) / 1000.0), null, 0, 40);
     }
 
@@ -102,12 +104,12 @@ public sealed class SimulatedDrive : IDisposable
         if (_flex is not { } f || EngineOff) return;   // with the engine off the last ones stay, as in a real ECU
         const double ethanol = 26;
         bool can = f.Input == EthanolInput.Can;
-        B(EthanolChannels.Ram, ethanol);
-        B(EthanolChannels.Ram + 1, EthanolLost ? 2 : ethanol > f.Limit ? 3 : 1);
-        B(EthanolChannels.Ram + 2, EthanolLost || ethanol > f.Limit ? 0 : Math.Clamp((ethanol - f.Start) / (f.Full - f.Start), 0, 1) * 100);
-        B(EthanolChannels.Ram + 3, can ? 0 : (f.LowVolts + (f.HighVolts - f.LowVolts) * ethanol / 100) * 256 / 5);
-        B(EthanolChannels.Ram + 4, 107);   // what a real program adds for 26%
-        B(EthanolChannels.Ram + 5, can ? 3 : 0);
+        B(_ethanol, ethanol);
+        B(_ethanol + 1, EthanolLost ? 2 : ethanol > f.Limit ? 3 : 1);
+        B(_ethanol + 2, EthanolLost || ethanol > f.Limit ? 0 : Math.Clamp((ethanol - f.Start) / (f.Full - f.Start), 0, 1) * 100);
+        B(_ethanol + 3, can ? 0 : (f.LowVolts + (f.HighVolts - f.LowVolts) * ethanol / 100) * 256 / 5);
+        B(_ethanol + 4, 107);   // what a real program adds for 26%
+        B(_ethanol + 5, can ? _ethanol == EthanolChannels.BrzRam ? 1 : 3 : 0);
     }
 
     /// <summary>Ignition on, engine off: what a flash needs.</summary>

@@ -20,7 +20,7 @@ static class PhoneRpmChecks
         if (doc.Rolling is not { } roll || doc.MapSwitching is not { } maps || doc.Launch is not { } launch) { check(false, "phone: LF9G002T has all three"); return; }
 
         // ---- who can have it
-        check(roll.CanHavePhone && maps.CanHavePhone && !launch.CanHavePhone && RollingLaunch.All.Cast<AddedCode>().Concat(MapSwitching.All).All(c => c.CanHavePhone), "phone: rolling launch and map switching can have it on every ROM, and launch control by itself can't");
+        check(roll.CanHavePhone && maps.CanHavePhone && !launch.CanHavePhone && RollingLaunch.All.All(c => c.CanHavePhone) && MapSwitching.All.All(m => m.CanHavePhone != m.Automatic) && !LaunchControl.All.Any(c => c.CanHavePhone), "phone: rolling launch and map switching can have it on every ROM of a manual car, and launch control by itself can't");
         check(!doc.PhoneRpm && Says(() => doc.SetPhoneRpm(true)) != null && doc.Work.SequenceEqual(rom), "phone: it needs one of them to be on");
         doc.SetLaunchControl(new(4000));
         check(!doc.PhoneRpm && Says(() => doc.SetPhoneRpm(true))?.Contains("can't set the launch rpm of launch control") == true && doc.LaunchOn, "phone: launch control by itself says so, and stays as it is");

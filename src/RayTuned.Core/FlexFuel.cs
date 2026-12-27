@@ -9,6 +9,8 @@ public enum EthanolInput
     LeftTumbleValve,
     RightTumbleValve,
     RearO2,
+    /// <summary>The leak check's pressure sensor on the fuel tank vent, on a BRZ, FR-S or 86.</summary>
+    EvapPressure,
 }
 
 /// <summary>A box that puts the ethanol content on the car's CAN bus: what its message looks like.</summary>
@@ -40,6 +42,7 @@ public sealed record FlexSettings(EthanolInput Input, CanBox Box, double LowVolt
         EthanolInput.LeftTumbleValve => $"left tumble valve wire, {LowVolts:0.##} to {HighVolts:0.##} V",
         EthanolInput.RightTumbleValve => $"right tumble valve wire, {LowVolts:0.##} to {HighVolts:0.##} V",
         EthanolInput.RearO2 => $"rear O2 wire, {LowVolts:0.##} to {HighVolts:0.##} V",
+        EthanolInput.EvapPressure => $"EVAP pressure wire, {LowVolts:0.##} to {HighVolts:0.##} V",
         _ => $"CAN {Box.Id:X3}",
     };
     public string Summary => FormattableString.Invariant($"{From}; mixes from {Start}% to {Full}%, up to {Limit}%");
@@ -56,13 +59,18 @@ public sealed record FlexSettings(EthanolInput Input, CanBox Box, double LowVolt
         0x410, 0x411, 0x412, 0x420, 0x421, 0x422, 0x501, 0x512, 0x513, 0x514, 0x550, 0x600, 0x601, 0x620, 0x660, 0x6FC,
     };
 
-    /// <summary>What's wrong with these, in a sentence, or null if they can be used.</summary>
+    /// <summary>The ones a BRZ, FR-S or 86 ECU uses that a WRX's doesn't.</summary>
+    private static readonly HashSet<int> TakenOnABrz = new() { 0x14A, 0x3D7, 0x4C1, 0x63B };
+    internal static string IdTaken(int id) => $"The car uses CAN ID {id:X3} itself. Set the box to another one.";
+    internal bool TakenThere => Input == EthanolInput.Can && TakenOnABrz.Contains(Box.Id);
+
+    /// <summary>What's wrong with these, in a sentence, or null if they can be used. <see cref="MapSwitching.ProblemWith"/> also goes by the car.</summary>
     public string? Problem()
     {
         if (Input == EthanolInput.Can)
         {
             if (Box.Id is < 1 or > 0x7FF) return "The CAN ID has to be from 001 to 7FF.";
-            if (Box.Id >= 0x700 || Taken.Contains(Box.Id)) return $"The car uses CAN ID {Box.Id:X3} itself. Set the box to another one.";
+            if (Box.Id >= 0x700 || Taken.Contains(Box.Id)) return IdTaken(Box.Id);
             if (Box.Byte is < 0 or > 7 || Box.StatusByte is < 0 or > 7) return "A CAN message has bytes 0 to 7.";
             if (Box.StatusByte == Box.Byte) return "The ethanol content and the sensor check can't be in the same byte.";
             if (Box.StatusGood is < 0 or > 255) return "A byte holds a number from 0 to 255.";
@@ -83,9 +91,11 @@ public sealed record FlexSettings(EthanolInput Input, CanBox Box, double LowVolt
 
     /// <summary>How long the block is.</summary>
     internal const int Length = 80;
-    private const int InputAt = 4, StartAt = 14, WidthAt = 16, LimitAt = 18, LowAt = 24, PerVoltAt = 26, IdAt = 32, PerCountAt = 34, AtZeroAt = 36, ByteAt = 40, StatusAt = 42, GoodAt = 44, LeastAt = 50;
+    private const int InputAt = 4, StartAt = 14, WidthAt = 16, LimitAt = 18, LowAt = 24, PerVoltAt = 26, PerCountAt = 34, AtZeroAt = 36, ByteAt = 40, StatusAt = 42, GoodAt = 44, LeastAt = 50;
     /// <summary>Two parts of the block are tables: the ethanol content until there's a reading, and the fuel for each 8% of ethanol.</summary>
     internal const int FirstAt = 6, FuelAt = 52, FuelRows = 14;
+    /// <summary>Where a box's ID is. On a BRZ, FR-S or 86 it's in the ECU's own list of messages too.</summary>
+    internal const int IdAt = 32;
     private const int NoStatus = 0xFFFF;
 
     private static int U16(ReadOnlySpan<byte> b, int at) => BinaryPrimitives.ReadUInt16BigEndian(b[at..]);

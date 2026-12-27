@@ -39,15 +39,38 @@ internal static class Docs
         Directory.Delete(tmp, true);
     }
 
-    public static async Task Run(MainWindow main, string rom)
+    private static void PlugIn(MainWindow main)
     {
         var cable = (ComboBox)main.FindName("CmbCable");
-        void PlugIn()
-        {
-            var vx = new AdapterChoice { Name = "OBDX Pro VX (COM5)", Detail = "OBDX Pro VX on COM5, native DVI mode.", Wired = true, Create = () => throw new IOException("Only a picture.") };
-            cable.ItemsSource = new[] { vx, Adapters.Simulator };
-            cable.SelectedItem = vx;
-        }
+        var vx = new AdapterChoice { Name = "OBDX Pro VX (COM5)", Detail = "OBDX Pro VX on COM5, native DVI mode.", Wired = true, Create = () => throw new IOException("Only a picture.") };
+        cable.ItemsSource = new[] { vx, Adapters.Simulator };
+        cable.SelectedItem = vx;
+    }
+
+    /// <summary>The pictures of a BRZ, FR-S or 86.</summary>
+    public static async Task Brz(MainWindow main, string rom)
+    {
+        var named = Path.Combine(AppPaths.DataRoot, "brz_v2.bin");
+        File.Copy(rom, named, true);
+        PlugIn(main);
+        await main.OpenRomAsync(named);
+        var doc = main.Tune.Session!.Doc;
+        doc.SetPops(PopsLevel.Medium);
+        await ShotDialog(new PopsAndBangsWindow(doc), "brz-pops-and-bangs");
+        doc.Undo();
+        doc.SetMapSwitching(true);
+        await ShotDialog(new FlexFuelWindow(doc), "brz-flex-fuel");
+        doc.SetValues(doc.Table(MapSwitching.FirstTable)!, new[] { (0, 3500.0), (1, 4000.0), (2, 4500.0), (3, 8000.0) }, "docs");
+        main.Tune.ShowAdded();
+        await Task.Delay(700);
+        await Shot(main, "brz-map-switching");
+        Check(doc.MapsOn && doc.Pops!.LevelIn(doc.Work) == PopsLevel.Off, "the BRZ in the picture has the maps on and no pops");
+        doc.MarkSaved();
+    }
+
+    public static async Task Run(MainWindow main, string rom)
+    {
+        void PlugIn() => Docs.PlugIn(main);
         PlugIn();
         await Shot(main, "start");
         await Shot(main, "cable-obdx", new Rect(main.ActualWidth - 16 - 470, 0, 470, 47));
@@ -95,6 +118,10 @@ internal static class Docs
         await ShotDialog(new BoostByGearWindow(doc), "boost-by-gear");
         main.Tune.CloseActive();
         doc.Undo();
+        doc.SetPops(PopsLevel.Medium);
+        await ShotDialog(new PopsAndBangsWindow(doc), "pops-and-bangs");
+        doc.Undo();
+        await ShotDialog(new DamLightWindow(doc), "dam-warning-light");
         await ShotDialog(new FlexFuelWindow(doc), "flex-fuel");
         doc.SetFlexFuel(FlexSettings.Usual);
         await Task.Delay(500);

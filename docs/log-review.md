@@ -22,7 +22,7 @@ RayTuned reads the whole log and tells you what stands out:
 | Check | Looks for |
 |---|---|
 | **Knock** | Timing pulled for knock, and how often |
-| **DAM** | Any drop below 1.00 |
+| **DAM**, or **IAM** on a BRZ, FR-S or 86 | Any drop below 1.00 |
 | **Full-throttle fuel** | A turbo engine running outside 0.73 to 0.80 lambda. The first second after the pedal goes down doesn't count, because the mixture is still on its way there |
 | **Fuel vs. commanded** | Leaner than the ECU asked for |
 | **Fuel trims** | More than 10% in either direction |

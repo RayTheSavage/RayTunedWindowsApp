@@ -42,7 +42,7 @@ public static class LogCompare
         {
             if (byRpm && role == "rpm") continue;
             if (!a.Log.Has(role) || !b.Log.Has(role)) continue;
-            var lane = new CompareLane(role, Channels.Label(role), unit, format, x, Resample(a, role, x, byRpm), Resample(b, role, x, byRpm));
+            var lane = new CompareLane(role, role == "dam" ? a.Log.DamWord : Channels.Label(role), unit, format, x, Resample(a, role, x, byRpm), Resample(b, role, x, byRpm));
             if (lane.MaxA != null && lane.MaxB != null) lanes.Add(lane);
         }
         return lanes;

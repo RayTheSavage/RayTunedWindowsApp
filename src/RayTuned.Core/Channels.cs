@@ -76,6 +76,11 @@ public static class Channels
 
     public static IEnumerable<string> AllRoles => Roles.Keys;
 
+    /// <summary>What a car's own tuning world calls how much of its extra timing the ECU trusts: IAM on a BRZ, FR-S or 86, DAM on the others.</summary>
+    public static string DamWord(string? calId) => calId?.Trim().StartsWith("ZA1", StringComparison.OrdinalIgnoreCase) == true ? "IAM" : "DAM";
+    /// <summary>The same, from the channel a logger or a log has it in: "Knock Learning (IAM)".</summary>
+    public static bool SaysIam(string name) => name.Trim().ToLowerInvariant() is var n && (n == "iam" || n.Contains("(iam"));
+
     public static string Label(string role) => role switch
     {
         "map" => "Manifold pressure",
@@ -222,6 +227,10 @@ public sealed class ChannelMap
         Get("pedal", raw) is double p ? p >= 90 : Get("throttle", raw) is double t && t >= 75;
 
     public bool HasThrottle => Col("pedal") >= 0 || Col("throttle") >= 0;
+
+    /// <summary>"IAM" if that's what the channel is called here, "DAM" otherwise.</summary>
+    // A log header without a unit, "Knock Learning (IAM)", has it where the unit goes.
+    public string DamWord => Col("dam") is var c && c >= 0 && (Core.Channels.SaysIam(_channels[c].Name) || Core.Channels.SaysIam(_channels[c].Unit)) ? "IAM" : "DAM";
 }
 
 /// <summary>Logged rows read by role — a saved log or the live session — so one set of code analyses both.</summary>
@@ -233,6 +242,8 @@ public interface IChannelRows
     bool Has(string role);
     double? Get(string role, int row);
     bool IsWideOpen(int row);
+    /// <summary>What this car calls DAM. See <see cref="Core.Channels.DamWord"/>.</summary>
+    string DamWord { get; }
 }
 
 /// <summary>The live session's samples, kept in memory so the tables and auto-tune can use them as they arrive.</summary>
@@ -269,6 +280,7 @@ public sealed class LiveBuffer : IChannelRows
     public int RowCount => _rows.Count;
     public double TimeOf(int row) => _rows[row].T;
     public bool Has(string role) => _rows.Count > 0 && Channels.Has(role);
+    public string DamWord => Channels.DamWord;
     public double? Get(string role, int row) { var v = _rows[row].V; return Channels.Get(role, c => v[c]); }
     public bool IsWideOpen(int row) { var v = _rows[row].V; return Channels.IsWideOpen(c => v[c]); }
     /// <summary>A parameter's raw value in its own unit.</summary>

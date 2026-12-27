@@ -152,7 +152,10 @@ public partial class TuneView : UserControl
         if (w.TurnedOn) ShowAdded();
     }
 
-    /// <summary>And for flex fuel, which goes to the ethanol map's boost targets once it's on.</summary>
+    /// <summary>Where a car without a turbo has the most to gain from ethanol.</summary>
+    private const string EthanolFirst = "Base Timing";
+
+    /// <summary>And for flex fuel, which goes to the ethanol map's boost targets once it's on, or its timing without a turbo.</summary>
     public void OpenFlexFuel()
     {
         if (Doc?.MapSwitching is not { } m) return;
@@ -161,7 +164,7 @@ public partial class TuneView : UserControl
         if (!w.TurnedOn) return;
         _openPaths.Add("/" + MapSwitching.FlexFolder);
         BuildTree();
-        OpenTable(Doc.NameIn("Target Boost", m.Maps));
+        OpenTable(Doc.NameIn(m.Turbo ? "Target Boost" : EthanolFirst, m.Maps));
     }
 
     public void OpenBoostByGear()
@@ -170,13 +173,27 @@ public partial class TuneView : UserControl
         if (new BoostByGearWindow(Doc) { Owner = _main }.ShowDialog() == true) OpenTable(t.Name);
     }
 
-    /// <summary>Opens the folder with the launch settings, and the launch rpm.</summary>
+    public void OpenPops()
+    {
+        if (Doc?.Pops != null) new PopsAndBangsWindow(Doc) { Owner = _main }.ShowDialog();
+    }
+
+    /// <summary>The DAM warning light. If the tune doesn't start DAM at 1.00, the table where that's set is what the user needs next.</summary>
+    public void OpenDamLight()
+    {
+        if (Doc?.Light == null) return;
+        var w = new DamLightWindow(Doc) { Owner = _main };
+        w.ShowDialog();
+        if (w.ToStart || (w.TurnedOn && DamLight.StartIn(Doc) < 1)) OpenTable(DamLight.StartTableIn(Doc));
+    }
+
+    /// <summary>Opens the folder with the launch settings, and the launch rpm. A car with a CVT or an automatic has none, so there it's map 2's boost targets, or its timing without a turbo.</summary>
     public void ShowAdded()
     {
         if (Doc?.Added is not { } added) return;
         _openPaths.Add("/" + added.Folder);
         BuildTree();
-        OpenTable(LaunchControl.FirstTable);
+        OpenTable(added is MapSwitching { Automatic: true } ? Doc.NameIn(added.Turbo ? "Target Boost" : "Base Timing", 2) : LaunchControl.FirstTable);
     }
 
     public void Close() { CloseAll(); Session = null; _changed = new(); _leaves = new(); _roots = new(); BuildTree(); ShowEmpty(); RenderInspector(); }
@@ -419,7 +436,7 @@ public partial class TuneView : UserControl
         if (Session == null) return;
         if (_tabs.FirstOrDefault(t => t.Key == CompareKey) is { } old) Close(old, false);
         Session.SetCompare(other);
-        var v = new ComparePanel(Session, n => { if (OpenTable(n) == null) { if (n == Doc?.Launch?.Name) OpenLaunchControl(); else if (n == Doc?.Rolling?.Name) OpenRollingLaunch(); else OpenMapSwitching(); } });
+        var v = new ComparePanel(Session, n => { if (OpenTable(n) == null) { if (DamLight.Is(n)) OpenDamLight(); else if (n == PopsAndBangs.Name) OpenPops(); else if (n == Doc?.Launch?.Name) OpenLaunchControl(); else if (n == Doc?.Rolling?.Name) OpenRollingLaunch(); else OpenMapSwitching(); } });
         Activate(AddTab(CompareKey, "Compare with " + Path.GetFileName(other.FilePath), v));
     }
 
@@ -505,7 +522,7 @@ public partial class TuneView : UserControl
         }
         return st.Kind switch
         {
-            RomKind.Stock when _changed.Count > 0 || Doc.Added != null || Doc.Damaged != null => ("Tune", "Accent", $"Based on the factory {st.Stock!.RomId}."),
+            RomKind.Stock when _changed.Count > 0 || Doc.Added != null || Doc.Damaged != null || Doc.LightState != FeatureState.Off || (Doc.Pops != null && Doc.PopsNow != PopsLevel.Off) => ("Tune", "Accent", $"Based on the factory {st.Stock!.RomId}."),
             RomKind.Stock => ("Factory ROM", "Ok", $"Matches the factory {st.Stock!.RomId}."),
             RomKind.RayTune => ("Tune", "Accent", $"Built on factory {st.Block!.BaseRomId}."),
             RomKind.Tuned => ("Tune", "Accent", $"A tune of factory {st.Stock!.RomId}, compared with the factory copy on this PC."),
@@ -540,15 +557,22 @@ public partial class TuneView : UserControl
                 : AddedRow(Doc, launch, "Holds an rpm you pick for a launch", OpenLaunchControl));
         if (Doc.Rolling is { } rolling)
             RomDetails.Children.Add(Doc.MapsOn ? AddedRow(rolling.Name, Doc.RollingWorks ? "With maps" : "Off", Doc.RollingWorks ? "Accent" : "Text", "Manage…", "Map switching has rolling launch of its own", OpenMapSwitching) : AddedRow(Doc, rolling, "Holds the engine in gear and builds boost while you hold cruise Cancel", OpenRollingLaunch));
-        if (Doc.MapSwitching is { } maps) RomDetails.Children.Add(AddedRow(Doc, maps, "Map switching, launch control, rolling launch and flat-foot shift", OpenMapSwitching));
-        if (Doc.MapSwitching != null)
+        if (Doc.MapSwitching is { } maps) RomDetails.Children.Add(AddedRow(Doc, maps, maps.Automatic ? $"{maps.Maps} maps in the ECU, picked with cruise Cancel" : $"Map switching, launch control{(maps.CanRoll ? ", rolling launch" : "")} and flat-foot shift", OpenMapSwitching));
+        if (Doc.MapSwitching?.CanHaveFlex == true)
             RomDetails.Children.Add(AddedRow("Flex fuel", Doc.FlexOn ? "On" : "Off", Doc.FlexOn ? "Accent" : "Text", Doc.FlexOn ? "Manage…" : "Set up…", "Fuel and an ethanol map that follow an ethanol sensor", OpenFlexFuel));
         if (Doc.GearLimits is { } gears)
         {
             bool on = _changed.Contains(gears.Name);
             RomDetails.Children.Add(AddedRow(GearTorque.Name, on ? "On" : "Off", on ? "Accent" : "Text", on ? "Manage…" : "Set up…", "Less boost in the gears you pick, with a table the ECU already has", OpenBoostByGear));
         }
-        if (Doc.Launch == null && Doc.Rolling == null && Doc.MapSwitching == null && Doc.GearLimits == null && feats.Count == 0)
+        if (Doc.Pops != null)
+        {
+            var now = Doc.PopsNow;
+            RomDetails.Children.Add(AddedRow(PopsAndBangs.Name, now?.ToString() ?? "Custom", Doc.PopsOn ? "Accent" : "Text", Doc.PopsOn ? "Manage…" : "Set up…", "Pops from the exhaust when you lift off the gas, from mild to extreme", OpenPops));
+        }
+        if (Doc.Light != null)
+            RomDetails.Children.Add(AddedRow(Doc.LightState, Doc.Light!.Name, $"Flashes the check engine light while {Doc.DamWord} is under 1.00", OpenDamLight));
+        if (Doc.Launch == null && Doc.Rolling == null && Doc.MapSwitching == null && Doc.Light == null && Doc.Pops == null && Doc.GearLimits == null && feats.Count == 0)
         {
             var none = Ui.Text("None available for this ROM", "Faint");
             none.ToolTip = $"Map switching, launch control and rolling launch have to be worked out for each calibration. So far that's {string.Join(", ", MapSwitching.All.SelectMany(m => m.CalIds).Union(LaunchControl.All.SelectMany(l => l.CalIds)).Union(RollingLaunch.All.SelectMany(l => l.CalIds)).OrderBy(id => id, StringComparer.Ordinal))}.";
@@ -557,11 +581,12 @@ public partial class TuneView : UserControl
         foreach (var x in feats) { var r = Ui.Row(x.Name, x.IsEnabled(Doc.Work) switch { true => "On", false => "Off", _ => "Unknown" }, "Text", 180); r.ToolTip = x.Description; RomDetails.Children.Add(r); }
     }
 
-    private static DockPanel AddedRow(TuneDocument doc, AddedCode code, string tip, Action open)
+    private static DockPanel AddedRow(TuneDocument doc, AddedCode code, string tip, Action open) => AddedRow(doc.StateOf(code), code.Name, tip, open);
+
+    private static DockPanel AddedRow(FeatureState state, string name, string tip, Action open)
     {
-        var state = doc.StateOf(code);
         var (text, tone) = state switch { FeatureState.On => ("On", "Accent"), FeatureState.Damaged => ("Damaged", "Bad"), _ => ("Off", "Text") };
-        return AddedRow(code.Name, text, tone, state == FeatureState.On ? "Manage…" : "Set up…", tip, open);
+        return AddedRow(name, text, tone, state == FeatureState.On ? "Manage…" : "Set up…", tip, open);
     }
 
     private static DockPanel AddedRow(string name, string text, string tone, string button, string tip, Action act)
@@ -571,7 +596,7 @@ public partial class TuneView : UserControl
         DockPanel.SetDock(open, Dock.Right);
         var row = new DockPanel { Margin = new Thickness(0, 1, 0, 1) };
         row.Children.Add(open);
-        row.Children.Add(Ui.Row(name, text, tone, 96));
+        row.Children.Add(Ui.Row(name, text, tone, 118));
         return row;
     }
 
@@ -710,7 +735,7 @@ public partial class TuneView : UserControl
             if (!b.Has(role)) continue;
             var v = b.Get(role, last);
             bool bad = v is double d && ((role == "fbkc" && d <= -1.4) || (role == "flkc" && d <= -2.1) || (role == "dam" && d < 0.99));
-            var row = Ui.Row(name, v is double x ? $"{x.ToString(fmt)} {unit}" : "–", bad ? "Bad" : "Text", 116);
+            var row = Ui.Row(role == "dam" ? b.DamWord : name, v is double x ? $"{x.ToString(fmt)} {unit}" : "–", bad ? "Bad" : "Text", 116);
             ((TextBlock)row.Children[1]).FontFamily = Ui.Mono;
             Insp.Children.Add(row);
         }

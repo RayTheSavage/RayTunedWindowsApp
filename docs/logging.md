@@ -12,6 +12,10 @@ RayTuned reads the ECU's own values (SUBUDS) when it has a logger definition for
 DAM, target boost and commanded fuel. If no logger definition matches, it reads the standard OBD-II values instead, and says so:
 those don't include knock.
 
+**With a tune in the car:** some tunes change the ID the ECU gives. RayTuned then goes by the calibration, and the live screen says
+**matched by calibration**. If it can't be sure which addresses are your ECU's, it reads the standard values and says that a tune changed the ID.
+It doesn't guess, because a guess could show another car's knock.
+
 The [supported cars](supported-cars.md) page says which cars have the ECU's own values.
 
 ## Choose the channels
@@ -32,7 +36,7 @@ channels it has. On a 2020 WRX that's 28.
 |---|---|
 | **Fuel** | Measured lambda, closed-loop target, short- and long-term trims, airflow, MAF voltage, fuel rail pressure and its target, injector pulse width |
 | **Boost** | Boost, target boost, wastegate duty, target torque |
-| **Timing** | Ignition timing, DAM, feedback knock, fine knock |
+| **Timing** | Ignition timing, DAM (IAM on a BRZ, FR-S or 86), feedback knock, fine knock |
 | **Cams (AVCS)** | Intake and exhaust cam angle, each with its target |
 | **Everything** | Engine speed, load, pedal, throttle, coolant, intake air, oil if the car has it, barometric pressure, vehicle speed |
 | **Flex fuel** | Ethanol content, sensor status, ethanol map mix, fuel added. Only when the tune in the car has [flex fuel](flex-fuel.md#in-live-data-and-logs) |

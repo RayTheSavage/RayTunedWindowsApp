@@ -8,7 +8,9 @@ engine the fuel that mixture needs, and mixes in a second set of boost, timing a
 > [map switching](map-switching.md), it adds code, and a fault in that could make the engine stall or not start.
 > [What could go wrong](launch-control.md#if-something-goes-wrong). Try it on a bench ECU first, and have your backup ready.
 
-It works on the 2015–2021 WRX with a manual gearbox. [Which calibrations](launch-control.md#which-cars).
+It works on the 2015–2021 WRX with a manual gearbox. [Which calibrations](launch-control.md#which-cars). It's also there for
+[ten calibrations with a CVT](supported-cars.md#rom-features-with-a-cvt), but only with a **0–5 V sensor**, not with a CAN box. The 2013–2020
+BRZ, FR-S and 86 have it too, with either: [what's different there](brz-frs-86.md#flex-fuel).
 
 ## What you need
 
@@ -16,16 +18,16 @@ An **ethanol content sensor** in the fuel line, with a box that turns its signal
 
 Sensor | How it's connected | What it costs you
 ---|---|---
-**CAN box** | To the same CAN bus as the ECU. Zeitronix ECA-2 CAN, Total Racing Products' kit and their Mission Control are ready to pick, and you can describe any other | Nothing. The ECU listens in a place meant for the automatic gearbox, which a manual car doesn't have
+**CAN box** | To the same CAN bus as the ECU. Zeitronix ECA-2 CAN, Total Racing Products' kit and their Mission Control are ready to pick, and you can describe any other | Nothing. The ECU listens in a place meant for the automatic gearbox, which a manual car doesn't have. **A car with a CVT needs that place itself, so it can't have a CAN box**
 **0–5 V on a tumble valve wire**, left or right | In place of that side's position signal | The ECU goes by the other side for both, so that one has to stay connected and work
 **0–5 V on the rear O2 wire** | In place of the rear O2 sensor's signal | The ECU can't check the catalytic converter any more. Codes for the rear O2 sensor or the catalyst may come on, and the car may not pass an emissions test
 
-Look the wires up in the wiring diagram for your own car, and never put more than 5 V on one.
+These are the wires of a WRX or Forester. A [BRZ, FR-S or 86](brz-frs-86.md#flex-fuel) has another one. Look them up in the wiring diagram for your own car, and never put more than 5 V on one.
 
 **The EGR valve can't be used.** It's a stepper motor, so it has no 0–5 V wire to the ECU. **COBB's CAN gateway** may work as another box,
 but COBB hasn't published what it sends, so someone has to look at that on a car first.
 
-**The factory fuel system** can feed the engine up to about 30% ethanol, going by COBB's guide for this car. More needs a bigger pump, and
+**The factory fuel system** can feed the engine up to about 30% ethanol, going by COBB's guide for the WRX. More needs a bigger pump, and
 often bigger injectors.
 
 ## Turn it on

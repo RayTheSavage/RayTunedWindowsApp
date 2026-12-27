@@ -111,7 +111,7 @@ public sealed class ReportWindow : Window
             Connection = c.State switch { ConnState.Connected => "Connected", ConnState.Connecting => "Connecting", _ => c.Error != null ? "Not connected: " + c.Error.Split('\n')[0] : car != null ? "Not connected now. The car below was connected earlier" : "Not connected" },
             Simulated = c.LastSimulated, Car = car?.Vehicle.Name, CalId = car?.CalId, RomId = car?.RomId, Ecu = car?.Layout?.Name,
             Cable = (c.Adapter ?? c.Selected)?.Name, CableMode = c.Mode ?? c.LastMode, Volts = c.Volts,
-            Logging = log.Running ? $"{log.Params.Count} channels, {(log.UsesSubUds ? "the ECU's own values" : "standard OBD-II values")}{(log.SpeedText is { Length: > 0 } s ? ", " + s : "")}" : log.Error,
+            Logging = log.Running ? $"{log.Params.Count} channels, {(log.UsesSubUds ? "the ECU's own values" : "standard OBD-II values")}{(log.Match.Kind switch { EcuMatchKind.Unsure => " (a tune changed the ECU ID)", _ when log.Match.Note.Length > 0 => $" ({log.Match.Note})", _ => "" })}{(log.SpeedText is { Length: > 0 } s ? ", " + s : "")}" : log.Error,
             OpenRom = rom,
             Definitions = files == 0 ? "None" : $"{files} calibrations, updated {newest:yyyy-MM-dd}",
         };

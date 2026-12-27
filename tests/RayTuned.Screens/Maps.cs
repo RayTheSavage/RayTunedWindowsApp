@@ -32,6 +32,10 @@ internal static class Maps
     }
 
     private static Button? RowOf(DependencyObject tune, string feature) => Find<Button>(tune).FirstOrDefault(b => b.IsVisible && b.Tag as string == feature);
+    /// <summary>A BRZ, FR-S or 86 calls it IAM. True if nothing on show says DAM, in a text, a button or a list.</summary>
+    private static bool OnlyIam(DependencyObject w) => Wrong(w).Count == 0;
+    private static List<string> Wrong(DependencyObject w) => Find<TextBlock>(w).Where(x => x.IsVisible).Select(x => x.Text)
+        .Concat(Find<ComboBox>(w).Where(c => c.IsVisible).SelectMany(c => c.Items.Cast<object>().Select(i => i.ToString() ?? ""))).Where(t => t.Contains("DAM")).Distinct().ToList();
     private static bool Says(DependencyObject w, string text) => Find<TextBlock>(w).Any(x => x.IsVisible && x.Text.Contains(text));
 
     /// <summary>Launch control on its own: picking the rpm as it's set up, changing it, and what the Flash page asks.</summary>
@@ -158,6 +162,324 @@ internal static class Maps
         Check(doc.Added == null && tune.Active == null, "rolling: undoing it all closes its tables");
         doc.MarkSaved();
         await FlashAsks(main, rom, file, "rolling");
+        main.Close();
+    }
+
+    /// <summary>The DAM warning light: what its window says about the starting DAM, before and after that's set, and what the Flash page asks.</summary>
+    public static async Task Light(MainWindow main, TuneDocument doc, string rom)
+    {
+        var tune = main.Tune;
+        Button? Row(string n = "DAM warning light") => RowOf(tune, n);
+        Check(Row()?.Content as string == "Set up…", "light: ROM features offers it");
+        await InDialog<DamLightWindow>(() => Click(Row()!), async w =>
+        {
+            Check(Says(w, "This tune starts DAM at 0.69, so the light will flash on every drive until DAM climbs to 1.00. Set DAM Initial Value to 1 to stop that."), "light: its window says the starting DAM has to be 1, and what it is now");
+            Check(Says(w, "never in a real ECU") && Says(w, "It flashes three times once the engine runs"), "light: and what hasn't been proven, and how to tell that it works");
+            await Shot(w, "120-light-dialog-off");
+            Click(ButtonNamed(w, "Turn on")!);
+        });
+        await Task.Delay(500);
+        Check(doc.LightState == FeatureState.On && doc.ChangedTables().Count == 0 && Row()?.Content as string == "Manage…" && tune.StatusText().Label == TuneLabel(doc), "light: it's on, no table has changed by itself, and the ROM is a tune now");
+        Check(tune.Active?.TableName == DamLight.StartTable, "light: turning it on opens the table with the starting DAM, because that's what's left to do");
+        await Shot(main, "121-light-on");
+        await ShotDialog(new SaveTuneWindow(doc, TuneChecks.Run(doc)), "122-light-save");
+
+        doc.SetValues(tune.Active!.Table!, new[] { (0, 1.0) }, "test");
+        await Task.Delay(300);
+        await InDialog<DamLightWindow>(() => Click(Row()!), async w =>
+        {
+            Check(Says(w, "This tune starts DAM at 1.00, so the light only flashes when DAM drops.") && !Says(w, "will flash on every drive") && ButtonNamed(w, "Open the table") == null, "light: with the starting DAM at 1, its window says that's right");
+            await Shot(w, "123-light-dialog-on");
+            Click(ButtonNamed(w, "Close")!);
+        });
+        if (doc.Launch != null)
+        {
+            doc.SetLaunchControl(new(4000));
+            await Task.Delay(500);
+            Check(doc.LaunchOn && doc.LightState == FeatureState.On && Row()?.Content as string == "Manage…" && Row("Launch control")?.Content as string == "Manage…", "light: launch control goes beside it");
+            await ShotDialog(new SaveTuneWindow(doc, TuneChecks.Run(doc)), "124-light-and-launch-save");
+            doc.Undo();
+        }
+        else NothingToLaunch(tune);
+        var file = Path.Combine(AppPaths.DataRoot, "my_light.bin");
+        File.WriteAllBytes(file, doc.BuildTune());
+        while (doc.CanUndo) doc.Undo();
+        await Task.Delay(300);
+        Check(doc.Work.SequenceEqual(doc.Original) && Row()?.Content as string == "Set up…", "light: undoing it all gives back the ROM as it came");
+        doc.MarkSaved();
+        await FlashAsks(main, rom, file, "light");
+        main.Close();
+    }
+
+    /// <summary>Map switching and flex fuel on a car with a CVT: the windows have nothing of a launch and no CAN box, and the rest works as on a manual car.</summary>
+    public static async Task Cvt(MainWindow main, TuneDocument doc, string rom)
+    {
+        var tune = main.Tune;
+        int maps = doc.MapSwitching!.Maps;
+        NothingToLaunch(tune);
+        Check(RowOf(tune, "Map switching")?.Content as string == "Set up…" && RowOf(tune, "Flex fuel")?.Content as string == "Set up…", "cvt: ROM features offers map switching and flex fuel");
+        await Shot(main, "140-cvt-features");
+        await InDialog(main, async w =>
+        {
+            Check(w.Title == "Map switching" && Says(w, "This is the version for a car with a CVT.") && Says(w, "For a CVT it has only run in an emulator, never in a real ECU") && Find<TextBox>(w).Count(b => b.IsVisible) == 0
+                && Find<CheckBox>(w).Where(c => c.IsVisible).Select(c => c.Content as string).SequenceEqual(new[] { LastMap }), "cvt: map switching's window has the last map to tick, and nothing of a launch");
+            await Shot(w, "141-cvt-maps-dialog-off");
+            Set(Tick(w, LastMap), true);
+            Click(ButtonNamed(w, "Turn on")!);
+        });
+        await Task.Delay(500);
+        Check(doc.MapsOn && doc.StartsOnLastMap && tune.Active?.TableName == "Target Boost [Map 2]" && tune.ChangedCount == 1 && ((TreeView)tune.FindName("Tree")).Items.Cast<TreeNode>().Take(2).Select(n => n.Name).SequenceEqual(new[] { "Map Switching", "Map 2" }), "cvt: turning it on opens map 2's boost, with the new folders at the top");
+        await Shot(main, "142-cvt-maps-on");
+        NothingToLaunch(tune);
+        await InDialog(main, async w =>
+        {
+            Check(Says(w, "and its own settings are under Map Switching") && ButtonNamed(w, "Copy") != null && Find<CheckBox>(w).Where(c => c.IsVisible).Select(c => c.Content as string).SequenceEqual(new[] { LastMap }), "cvt: once it's on, its window has the last map and copying");
+            await Shot(w, "143-cvt-maps-dialog-on");
+        });
+        await InDialog<FlexFuelWindow>(() => Click(RowOf(tune, "Flex fuel")!), async w =>
+        {
+            var sensor = Find<ComboBox>(w).Single();
+            Check(sensor.Items.Count == 3 && sensor.SelectedIndex == 0 && !sensor.Items.Cast<string>().Any(i => i.Contains("CAN")) && Says(w, "A CAN box can't be used on a car with a CVT"), "cvt: flex fuel offers the three wires, and says why there's no CAN box");
+            Check(Says(w, "The ECU goes by the other side for both"), "cvt: it starts with the left tumble valve wire");
+            await Shot(w, "144-cvt-flex-dialog-off");
+            sensor.SelectedIndex = 2; await Task.Delay(100);
+            Check(Says(w, "Codes for the rear O2 sensor or the catalyst may come on"), "cvt: the rear O2 wire says what it costs");
+            sensor.SelectedIndex = 1; await Task.Delay(100);
+            Click(ButtonNamed(w, "Turn on")!);
+        });
+        await Task.Delay(500);
+        Check(doc.Flex == FlexSettings.Usual with { Input = EthanolInput.RightTumbleValve } && tune.Active?.TableName == "Target Boost [Ethanol]", "cvt: it's on, with the wire that was picked");
+        await Shot(main, "145-cvt-flex-on");
+        await InDialog<FlexFuelWindow>(() => Click(RowOf(tune, "Flex fuel")!), async w =>
+        {
+            Check(Find<ComboBox>(w).Single().SelectedIndex == 1 && Says(w, "It's on."), "cvt: its window opens on that wire");
+            await Shot(w, "146-cvt-flex-dialog-on");
+            Find<ComboBox>(w).Single().SelectedIndex = 2;
+            Click(ButtonNamed(w, "Apply")!);
+        });
+        Check(doc.Flex?.Input == EthanolInput.RearO2, "cvt: Apply changes it to another");
+        doc.SetDamLight(true); doc.SetPops(PopsLevel.Mild);
+        await ShotDialog(new SaveTuneWindow(doc, TuneChecks.Run(doc)), "147-cvt-save");
+        doc.Undo(); doc.Undo();
+        var file = Path.Combine(AppPaths.DataRoot, "my_cvt.bin");
+        File.WriteAllBytes(file, doc.BuildTune());
+        while (doc.CanUndo) doc.Undo();
+        await Task.Delay(500);
+        Check(!doc.FlexOn && !doc.MapsOn && doc.Work.SequenceEqual(doc.Original) && tune.Active == null, "cvt: undoing it closes its tables, and gives back the ROM as it came");
+        doc.MarkSaved();
+        await FlashAsks(main, rom, file, "cvt");
+        main.Close();
+    }
+
+    /// <summary>What a changed ROM is called: a tune, if the app knows the factory ROM it came from.</summary>
+    private static string TuneLabel(TuneDocument doc) => doc.Status.Kind == RomKind.Unverified ? "Unlisted ROM" : "Tune";
+
+    /// <summary>What ROM features offers on a car with a CVT: everything but what needs a clutch.</summary>
+    private static void NothingToLaunch(TuneView tune) =>
+        Check(RowOf(tune, PopsAndBangs.Name) != null && RowOf(tune, "DAM warning light") != null && RowOf(tune, "Map switching") != null && RowOf(tune, "Flex fuel") != null && RowOf(tune, "Launch control") == null && RowOf(tune, "Rolling launch") == null, "cvt: ROM features has map switching, flex fuel, pops and bangs and the light, and nothing for a launch");
+
+    /// <summary>
+    /// All the features on a BRZ, FR-S or 86, with a manual gearbox or an automatic: a car without a turbo. Nothing may speak of boost, and what
+    /// needs it isn't there.
+    /// </summary>
+    public static async Task Brz(MainWindow main, TuneDocument doc, string rom)
+    {
+        var tune = main.Tune;
+        bool manual = doc.Launch != null;
+        string what = manual ? "brz" : "brz auto", shot = manual ? "150-brz" : "155-brz-auto";
+        Check((RowOf(tune, "Launch control") != null) == manual && new[] { "Map switching", "Flex fuel", PopsAndBangs.Name, "IAM warning light" }.All(n => RowOf(tune, n)?.Content as string == "Set up…")
+            && new[] { "Rolling launch", GearTorque.Name }.All(n => RowOf(tune, n) == null), what + ": ROM features has map switching, flex fuel, pops and bangs and the light, launch control with a manual gearbox, and nothing that needs a turbo");
+        await Shot(main, shot + "-features");
+        bool NoTurbo(DependencyObject w) => !Find<TextBlock>(w).Any(x => x.IsVisible && new[] { "boost", "turbo", "rolling", "CVT", "WRX", "EGR", "tumble" }.Any(t => x.Text.Contains(t, StringComparison.OrdinalIgnoreCase)));
+
+        if (manual)
+        {
+            await InDialog<LaunchControlWindow>(() => Click(RowOf(tune, "Launch control")!), async w =>
+            {
+                Check(Find<TextBox>(w).First().Text == "4000" && NoTurbo(w) && Says(w, "never in a real ECU"), "brz: launch control's window says what it does, and nothing of boost");
+                await Shot(w, shot + "-launch-dialog");
+                Find<TextBox>(w).First().Text = "4500";
+                Click(ButtonNamed(w, "Turn on")!);
+            });
+            await Task.Delay(500);
+            Check(doc.LaunchOn && doc.Launch!.Read(doc.Work).Rpm == 4500 && tune.Active?.TableName == LaunchControl.FirstTable, "brz: launch control is on, with its rpm open");
+        }
+
+        var ticks = manual ? new[] { LastMap, Phone } : new[] { LastMap };
+        bool Ticks(DependencyObject w, bool on) => Find<CheckBox>(w).Where(c => c.IsVisible).Select(c => c.Content as string).SequenceEqual(ticks) && ticks.All(t => Tick(w, t).IsChecked == on);
+        await InDialog(main, async w =>
+        {
+            Check(NoTurbo(w) && Ticks(w, false) && Says(w, "unless you tick the option below") && Says(w, "from 2,000 to 6,000 rpm, without writing the ROM again. In this ROM, setting the launch rpm from a phone has only run in an emulator, never in a real ECU.") == manual && Find<TextBox>(w).Count(b => b.IsVisible) == (manual ? 1 : 0) && Says(w, manual ? "launch control and flat-foot shift, with their own settings for each map" : "This is the version for a car with an automatic gearbox."), what + ": map switching's window has the last map to tick, with a manual gearbox the phone too, and nothing of boost");
+            await Shot(w, shot + "-maps-dialog-off");
+            foreach (var t in ticks) Set(Tick(w, t), true);
+            Click(ButtonNamed(w, "Turn on")!);
+        });
+        await Task.Delay(500);
+        Check(doc.MapsOn && tune.Active?.TableName == (manual ? LaunchControl.FirstTable : "Base Timing [Map 2]") && ((TreeView)tune.FindName("Tree")).Items.Cast<TreeNode>().Take(4).Select(n => n.Name).SequenceEqual(new[] { "Map Switching", "Map 2", "Map 3", "Map 4" }), what + ": it's on, with its folders at the top");
+        Check(doc.StartsOnLastMap && doc.PhoneRpm == manual, what + ": it has what was ticked");
+        if (manual) Check(doc.Values(doc.Table(LaunchControl.FirstTable)!).All(v => v == 4500), "brz: every map has the rpm launch control had");
+        await Shot(main, shot + "-maps-on");
+        await InDialog(main, async w =>
+        {
+            Check(NoTurbo(w) && Ticks(w, true) && Says(w, "Each map has its own torque, timing, fuel and cam tables.") && ButtonNamed(w, "Copy") != null, what + ": once it's on, its window says what each map has");
+            await Shot(w, shot + "-maps-dialog-on");
+            foreach (var t in ticks) Set(Tick(w, t), false);
+            Check(!doc.StartsOnLastMap && !doc.PhoneRpm && doc.StateOf(doc.MapSwitching) == FeatureState.On, what + ": both can be unticked");
+            foreach (var t in ticks) Set(Tick(w, t), true);
+            Check(doc.StartsOnLastMap && doc.PhoneRpm == manual && doc.StateOf(doc.MapSwitching) == FeatureState.On, what + ": and ticked again");
+        });
+
+        await InDialog<FlexFuelWindow>(() => Click(RowOf(tune, "Flex fuel")!), async w =>
+        {
+            var sensor = Find<ComboBox>(w).Single();
+            Check(NoTurbo(w) && sensor.Items.Count == 4 && sensor.SelectedIndex == 0 && ((string)sensor.Items[0]!).Contains("Zeitronix") && ((string)sensor.Items[3]!).Contains("EVAP pressure sensor wire"), what + ": flex fuel offers the CAN boxes and the EVAP wire, and nothing this car doesn't have");
+            Check(Says(w, "Cranking Fuel Multiplier (RPM)") && doc.Table("Cranking Fuel Multiplier (RPM)") != null && Says(w, MapSwitching.FuelNotTested) && !Says(w, "about 30% ethanol"), what + ": it names this car's table for cold starts, and says that the fuel system's limit isn't known");
+            await Shot(w, shot + "-flex-dialog-off");
+            sensor.SelectedIndex = 3; await Task.Delay(100);
+            Check(Says(w, "EVAP codes may come on") && Says(w, "With a CAN box every factory sensor keeps working.") && Says(w, "V at 0% ethanol") && !Says(w, "hex"), what + ": the EVAP wire says what it costs");
+            await Shot(w, shot + "-flex-dialog-evap");
+            Click(ButtonNamed(w, "Turn on")!);
+        });
+        await Task.Delay(500);
+        Check(doc.Flex == FlexSettings.Usual with { Input = EthanolInput.EvapPressure } && doc.StartsOnLastMap && doc.PhoneRpm == manual && tune.Active?.TableName == "Base Timing [Ethanol]", what + ": it's on, and the ethanol map's timing is open");
+        await Shot(main, shot + "-flex-on");
+        await InDialog<FlexFuelWindow>(() => Click(RowOf(tune, "Flex fuel")!), async w =>
+        {
+            Check(NoTurbo(w) && Find<ComboBox>(w).Single().SelectedIndex == 3 && Says(w, "It's on."), what + ": its window opens on that wire");
+            await Shot(w, shot + "-flex-dialog-on");
+            Find<ComboBox>(w).Single().SelectedIndex = 0;
+            Click(ButtonNamed(w, "Apply")!);
+        });
+        Check(doc.Flex == FlexSettings.Usual, what + ": Apply changes it to a CAN box");
+        await ShotDialog(new SaveTuneWindow(doc, TuneChecks.Run(doc)), shot + "-flex-save");
+        main.SelectSimulator();
+        await main.ConnectAsync();
+        main.Go("live");
+        await Until(() => main.Log.Buffer is { RowCount: > 40 } b && b.Get("ethanol", b.RowCount - 1) == 26, what + ": the ethanol content arrives in live data");
+        Check(main.Log.Catalog.Where(p => EthanolChannels.All.Any(e => e.Id == p.Id)).All(p => p.Source is ParamSource.SubUds { Address: >= EthanolChannels.BrzRam and < EthanolChannels.BrzRam + 6 }) && main.Log.Catalog.Count(p => EthanolChannels.All.Any(e => e.Id == p.Id)) == 6 && Says(main.Live, "good"), what + ": the six ethanol channels are there, read from this car's own addresses");
+        Check(OnlyIam(main.Live) && Says(main.Live, "IAM"), what + ": the Live page says IAM (" + string.Join(" | ", Wrong(main.Live)) + ")");
+        await Shot(main, shot + "-flex-live");
+        await main.Connection.DisconnectAsync();
+        main.Go("tune");
+        await Task.Delay(300);
+
+        await InDialog<PopsAndBangsWindow>(() => Click(RowOf(tune, PopsAndBangs.Name)!), async w =>
+        {
+            Check(NoTurbo(w) && Says(w, "-20°") && Says(w, "2.5 s") && Says(w, "4,000 rpm") && Says(w, "It doesn't pop in neutral") && Says(w, "All maps share it.") && Says(w, manual ? "The car has to be in gear and the engine warm." : "It has to be in Drive or manual mode."), what + ": pops and bangs has this car's levels, and nothing of a turbo");
+            await Shot(w, shot + "-pops-dialog");
+            Find<RadioButton>(w).First(r => r.Content as string == "Loud").IsChecked = true;
+            Click(ButtonNamed(w, "Set")!);
+        });
+        await InDialog<DamLightWindow>(() => Click(RowOf(tune, "IAM warning light")!), async w =>
+        {
+            Check(Says(w, "Knock Learning Initial Value") && !Says(w, DamLight.StartTable), what + ": the light's window names this car's table for the starting IAM");
+            Check(w.Title == "IAM warning light" && Says(w, "This tune starts IAM at 0.70") && OnlyIam(w), what + ": and it's IAM there, never DAM (" + string.Join(" | ", Wrong(w)) + ")");
+            await Shot(w, shot + "-light-dialog");
+            Click(ButtonNamed(w, "Turn on")!);
+        });
+        await Task.Delay(500);
+        Check(doc.PopsNow == PopsLevel.Loud && doc.LightState == FeatureState.On && tune.Active?.TableName == "Knock Learning Initial Value", what + ": both are on, and the starting IAM is open");
+        Check(OnlyIam(tune), what + ": the Tune page says IAM, in the overlay list too (" + string.Join(" | ", Wrong(tune)) + ")");
+        await ShotDialog(new SaveTuneWindow(doc, TuneChecks.Run(doc)), shot + "-save");
+        tune.OpenTable(manual ? BrzPops.TimingTable : BrzPops.AutomaticTimingTable);
+        await Task.Delay(700);
+        await Shot(main, shot + "-pops-table");
+        var file = Path.Combine(AppPaths.DataRoot, "my_brz_features.bin");
+        File.WriteAllBytes(file, doc.BuildTune());
+        while (doc.CanUndo) doc.Undo();
+        await Task.Delay(500);
+        Check(!doc.MapsOn && !doc.PopsOn && doc.LightState == FeatureState.Off && doc.Work.SequenceEqual(doc.Original), what + ": undoing it all gives back the ROM as it came");
+        doc.MarkSaved();
+        await FlashAsks(main, rom, file, what);
+        main.Close();
+    }
+
+    /// <summary>Pops and bangs: what its window shows, a level picked in it, numbers of the user's own, and beside map switching.</summary>
+    public static async Task Pops(MainWindow main, TuneDocument doc, string rom)
+    {
+        var tune = main.Tune;
+        Button? Row(string n = PopsAndBangs.Name) => RowOf(tune, n);
+        RadioButton Level(DependencyObject w, string n) => Find<RadioButton>(w).First(r => r.Content as string == n);
+        Check(Row()?.Content as string == "Set up…", "pops: ROM features offers it");
+        await InDialog<PopsAndBangsWindow>(() => Click(Row()!), async w =>
+        {
+            Check(Find<RadioButton>(w).Select(r => r.Content as string).SequenceEqual(new[] { "Off", "Mild", "Medium", "Loud", "Extreme" }) && Level(w, "Off").IsChecked == true && ButtonNamed(w, "Set")!.IsEnabled == false, "pops: its window goes from Off to Extreme, stands on Off, and has nothing to set yet");
+            Check(Says(w, "No code is added") && Says(w, "can ruin a catalytic converter") && Says(w, "never on a car") && Says(w, "2.5 s") && Says(w, "-25°") && Says(w, "2,500 rpm"), "pops: it says how it works, what it does to the car, what hasn't been tried, and what each level sets");
+            await Shot(w, "130-pops-dialog-off");
+            Level(w, "Loud").IsChecked = true;
+            Check(ButtonNamed(w, "Set")!.IsEnabled, "pops: picking a level lets it be set");
+            Level(w, "Off").IsChecked = true;
+            Check(!ButtonNamed(w, "Set")!.IsEnabled, "pops: and picking the one it has doesn't");
+            Level(w, "Loud").IsChecked = true;
+            Click(ButtonNamed(w, "Set")!);
+        });
+        await Task.Delay(500);
+        Check(doc.PopsNow == PopsLevel.Loud && Row()?.Content as string == "Manage…" && Find<TextBlock>(tune).Any(t => t.IsVisible && t.Text == "Loud") && tune.StatusText().Label == TuneLabel(doc), "pops: it's on Loud, and ROM features says so");
+        await Shot(main, "131-pops-on");
+        await ShotDialog(new SaveTuneWindow(doc, TuneChecks.Run(doc)), "132-pops-save");
+        await InDialog<PopsAndBangsWindow>(() => Click(Row()!), async w =>
+        {
+            Check(Level(w, "Loud").IsChecked == true && !ButtonNamed(w, "Set")!.IsEnabled, "pops: its window opens on the level it has");
+            await Shot(w, "133-pops-dialog-on");
+            Click(ButtonNamed(w, "Cancel")!);
+        });
+        if (doc.MapSwitching != null)
+        {
+            doc.SetMapSwitching(true);
+            await Task.Delay(500);
+            Check(doc.MapsOn && doc.PopsNow == PopsLevel.Loud && Row()?.Content as string == "Manage…" && Row("Map switching")?.Content as string == "Manage…", "pops: map switching goes beside it");
+            await InDialog<PopsAndBangsWindow>(() => Click(Row()!), async w =>
+            {
+                Check(Says(w, "All maps share it."), "pops: and its window says that all maps share it");
+                await Task.Delay(50);
+                Click(ButtonNamed(w, "Cancel")!);
+            });
+            doc.Undo();
+        }
+        if (doc.Launch == null)
+        {
+            NothingToLaunch(tune);
+            tune.OpenTable(WrxPops.OpenTable);
+            await Task.Delay(700);
+            await Shot(main, "135-pops-cvt-table");
+            tune.CloseActive();
+        }
+        var file = Path.Combine(AppPaths.DataRoot, "my_pops.bin");
+        File.WriteAllBytes(file, doc.BuildTune());
+        if (doc.Table(WrxPops.DelayTable) is { } delay)
+        {
+            doc.SetValues(delay, new[] { (63, 0.8) }, "test");
+            await Task.Delay(500);
+            Check(Find<TextBlock>(tune).Any(t => t.IsVisible && t.Text == "Custom") && Row()?.Content as string == "Set up…", "pops: with a number of the user's own it's called custom");
+            await InDialog<PopsAndBangsWindow>(() => Click(Row()!), async w =>
+            {
+                Check(Says(w, "it has none of the levels") && Find<RadioButton>(w).All(r => r.IsChecked != true) && !ButtonNamed(w, "Set")!.IsEnabled, "pops: its window says so, and has no level picked");
+                await Shot(w, "134-pops-dialog-custom");
+                Level(w, "Off").IsChecked = true;
+                Click(ButtonNamed(w, "Set")!);
+            });
+            await Task.Delay(300);
+            Check(doc.Work.SequenceEqual(doc.Original) && Row()?.Content as string == "Set up…", "pops: Off puts the factory's numbers back");
+        }
+        else Check(false, "pops: the definition has the delay table");
+        while (doc.CanUndo) doc.Undo();
+        await Task.Delay(300);
+        doc.MarkSaved();
+
+        // It only changes tables, so writing it asks for nothing more than a tune does. What it does to the car is said there too.
+        SimulatedDrive.StartAt = 13;
+        main.SelectSimulator();
+        await main.ConnectAsync();
+        await Until(() => main.Log.Buffer?.RowCount > 20, "live data arrives");
+        main.Flash.LoadBackupFile(rom);
+        main.Flash.UseFile(file);
+        main.Go("flash");
+        await Task.Delay(900);
+        Click(ButtonNamed(main.Flash, "Turn the engine off")!);
+        await Until(() => Find<TextBlock>(main.Flash).Any(x => x.Text == "The engine is off."), "the engine is seen off", 10);
+        await Until(() => ButtonNamed(main.Flash, "Write to the car")!.IsEnabled, "pops: it can be written like any tune, with nothing to tick", 10);
+        Check(Says(main.Flash, "Pops and bangs is set to Loud.") && Find<CheckBox>(main.Flash).All(c => (c.Content as TextBlock)?.Text.Contains("recover this ECU") != true), "pops: the Flash page says what it does to the car, and doesn't take it for added code");
+        await Shot(main, "135-pops-flash");
         main.Close();
     }
 
@@ -467,10 +789,12 @@ internal static class Maps
         CheckBox? Box() => Find<CheckBox>(main.Flash).FirstOrDefault(c => (c.Content as TextBlock)?.Text.Contains("recover this ECU") == true);
         await Until(() => Box() != null, what + ": the Flash page asks about recovering the ECU", 10);
         await Task.Delay(500);
-        await Shot(main, $"87-{what}-flash");
+        await Shot(main, $"87-{what.Replace(' ', '-')}-flash");
         Check(Says(main.Flash, "setting the launch rpm from a phone has only run in an emulator") == (what == "rolling"), what + ": it says so if a phone can set the launch rpm, which hasn't run in a real ECU");
         Check(!write.IsEnabled, what + ": it can't be written until that's ticked");
-        Check(Says(main.Flash, "Flex fuel has only run in an emulator, never in a real ECU") == (what == "flex"), what + ": it says so if flex fuel is on, which hasn't run in a real ECU");
+        Check(Says(main.Flash, "Flex fuel has only run in an emulator, never in a real ECU") == (what is "flex" or "cvt") && Says(main.Flash, "flex fuel are on. None of it has run in a real ECU") == what.StartsWith("brz"), what + ": it says so if flex fuel is on, which hasn't run in a real ECU");
+        bool brz = what.StartsWith("brz");
+        Check(Says(main.Flash, $"The {(brz ? "IAM" : "DAM")} warning light is on. It has only run in an emulator") == (brz || what == "light") && (!brz || OnlyIam(main.Flash)), what + ": it says so if the DAM (or IAM) warning light is on, which hasn't run in a real ECU");
         Box()!.IsChecked = true;
         Box()!.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         await Until(() => write.IsEnabled, what + ": ticking it allows the write", 10);

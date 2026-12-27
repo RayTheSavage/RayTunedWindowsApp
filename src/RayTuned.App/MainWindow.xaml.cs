@@ -46,7 +46,7 @@ public partial class MainWindow : Window
 
         ReloadLibraryFolders();
         Adapters.SimulatorRom = () => Doc?.Stock;
-        Adapters.SimulatorFlex = () => Doc?.Flex;
+        Adapters.SimulatorFlex = () => Doc is { Flex: { } f, MapSwitching: { } m } ? (f, m) : null;
         SizeChanged += (_, e) => FitTopBar(e.NewSize.Width);
         Log = new LogSession(Connection);
         Alarms = new AlarmService(Log);
@@ -651,7 +651,7 @@ public partial class MainWindow : Window
         if (Log.Stalled) Add("The ECU isn't answering. Is the ignition on and the cable plugged in?", "Warn");
         else if (Log.Running)
         {
-            string source = Log.UsesSubUds ? "Reading the ECU's own values (SUBUDS)." : "Reading standard OBD-II values. No logger definition matches this ECU, so knock and some other channels are missing.";
+            string source = Log.Match.Explain;
             Add($"{Log.Params.Count} channels{(Log.SpeedText is { Length: > 0 } speed ? $", {speed}" : "")}", "Muted", Log.SpeedTip is { Length: > 0 } tip ? $"{tip}\n\n{source}" : source);
         }
         if (rec) { Add($"● {Log.RecordedFor:m\\:ss}", "Bad", null, true); Add($"{Log.RecordedSamples:N0} samples to {Path.GetFileName(Log.RecordingPath)}", "Text", Log.RecordingPath); if (Log.Markers is > 0 and var m) Add($"{m} marker{(m == 1 ? "" : "s")}"); }

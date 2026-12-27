@@ -59,7 +59,7 @@ public sealed record LogVerdict(LogCall Call, IReadOnlyList<string> Reasons, IRe
     {
         var o = options ?? new();
         static string N(double? v, string f) => v is double x ? x.ToString(f, CultureInfo.InvariantCulture) : "?";
-        var missing = new[] { ("rpm", "engine speed"), ("pedal", "accelerator pedal"), ("fbkc", "feedback knock correction"), ("flkc", "fine learning knock correction"), ("dam", "DAM"), ("boost", "boost"), ("targetBoost", "target boost"), ("afr", "lambda"), ("coolant", "coolant temperature") }
+        var missing = new[] { ("rpm", "engine speed"), ("pedal", "accelerator pedal"), ("fbkc", "feedback knock correction"), ("flkc", "fine learning knock correction"), ("dam", log.DamWord), ("boost", "boost"), ("targetBoost", "target boost"), ("afr", "lambda"), ("coolant", "coolant temperature") }
             .Where(c => !log.Has(c.Item1) && !(c.Item1 == "pedal" && log.Has("throttle"))).Select(c => c.Item2).ToList();
 
         var open = LogAnalyzer.Held(log, r => log.IsWideOpen(r) && !(log.Get("rpm", r) < 1000));   // flooring it with the engine off says nothing
@@ -98,8 +98,8 @@ public sealed record LogVerdict(LogCall Call, IReadOnlyList<string> Reasons, IRe
 
         // ---- DAM ----
         var dam = Enumerable.Range(0, log.RowCount).Select(r => log.Get("dam", r)).Where(v => v != null).Select(v => v!.Value).ToList();
-        if (dam.Count > 0 && dam[^1] < 0.995) stop.Add($"DAM ended the log at {N(dam[^1], "0.00")}. Below 1.00 the ECU doesn't trust the fuel or the tune.");
-        else if (dam.Count > 0 && dam.Min() < 0.995) fix.Add($"DAM dropped to {N(dam.Min(), "0.00")} before it recovered.");
+        if (dam.Count > 0 && dam[^1] < 0.995) stop.Add($"{log.DamWord} ended the log at {N(dam[^1], "0.00")}. Below 1.00 the ECU doesn't trust the fuel or the tune.");
+        else if (dam.Count > 0 && dam.Min() < 0.995) fix.Add($"{log.DamWord} dropped to {N(dam.Min(), "0.00")} before it recovered.");
 
         // ---- fuel and boost, once the throttle has been open long enough for them to settle ----
         var lambda = wide.Where(r => open[r] >= o.SettleS && log.Get("boost", r) >= 5 && log.Get("afr", r) is > 0.5 and < 1.6).ToList();
@@ -127,7 +127,7 @@ public sealed record LogVerdict(LogCall Call, IReadOnlyList<string> Reasons, IRe
             var lam = rows.Where(settled.Contains).Select(r => log.Get("afr", r)).ToList();
             string why = !log.Has("fbkc") || !log.Has("flkc") || !log.Has("dam") ? "knock wasn't logged"
                 : worst <= Step ? $"knock correction of {N(worst, "0.0")}°"
-                : Min("dam") < 0.995 ? "DAM was below 1.00"
+                : Min("dam") < 0.995 ? $"{log.DamWord} was below 1.00"
                 : Min("coolant") is double c && c < WarmF - 0.5 ? $"coolant was only {N(c, "0")} °F"
                 : lam.Count(v => v > o.LeanLambda + 0.005) >= o.MinSamples ? "too lean"
                 : "";
@@ -141,7 +141,7 @@ public sealed record LogVerdict(LogCall Call, IReadOnlyList<string> Reasons, IRe
         else if (wide.Count < o.MinSamples || !log.Has("fbkc") || !log.Has("flkc") || !log.Has("dam"))
         {
             call = LogCall.CantTell;
-            reasons.Add(wide.Count < o.MinSamples ? "There's no full throttle in this log." : "Feedback knock, fine learning knock and DAM all have to be logged to call a pull clean.");
+            reasons.Add(wide.Count < o.MinSamples ? "There's no full throttle in this log." : $"Feedback knock, fine learning knock and {log.DamWord} all have to be logged to call a pull clean.");
         }
         else call = judged.Count(p => p.Clean) >= PullsNeeded ? LogCall.Clean : LogCall.NeedMorePulls;
         if (small.Count == 1 && twice == null) reasons.Add($"One small correction, {Where(small[0])}. Normal if it doesn't come back.");

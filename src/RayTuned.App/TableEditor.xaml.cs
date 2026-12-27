@@ -66,7 +66,7 @@ public partial class TableEditor : UserControl
             var size = t.Cells == 1 ? "single value" : t.Cols > 1 ? $"{t.Rows} × {t.Cols}" : $"{t.Rows} rows";
             TxtUnits.Text = (t.Codec.Units.Length > 0 ? t.Codec.Units + ", " : "") + size;
             _locator = new CellLocator(t, Doc.Work);
-            CmbOverlay.ItemsSource = OverlayChannel.All;
+            CmbOverlay.ItemsSource = OverlayChannel.All.Select(o => o.Role == "dam" ? o with { Label = $"{Doc.DamWord}, lowest" } : o).ToArray();
             CmbOverlay.IsEnabled = _locator.CanTrace;
             _lastOverlay = OverlayChannel.For(t);
             CmbOverlay.SelectedItem = _locator.CanTrace ? _lastOverlay : OverlayChannel.Off;

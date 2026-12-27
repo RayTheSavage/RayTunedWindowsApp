@@ -46,7 +46,7 @@ value and the change for the selected cell.
 RayTuned keeps a copy of each factory ROM you open. That's how it can show a tune against its own stock ROM later, even if
 you only open the tune.
 
-## Launch control, rolling launch, map switching, flex fuel and boost by gear
+## ROM features
 
 On a 2015–2021 WRX with a manual gearbox, RayTuned can add [launch control](launch-control.md), a [rolling launch](rolling-launch.md), or
 [more maps in one ROM](map-switching.md) with both of those included. They're under **ROM features**, at the bottom left, and a ROM has
@@ -56,6 +56,17 @@ one of the three. [Which calibrations](launch-control.md#which-cars).
 
 [Boost by gear](boost-by-gear.md) is there too. It's a factory table that lowers boost in the
 gears you pick, and it goes with any of them.
+
+[Pops and bangs](pops-and-bangs.md) makes the exhaust pop when you lift off the gas. It only changes factory tables, and goes with any of them too.
+
+The [DAM warning light](dam-warning-light.md) flashes the check engine light while DAM is under 1.00. It goes with any of them too.
+
+On a 2015–2021 WRX or 2016–2018 Forester XT with a CVT, ROM features has [map switching without the launch parts](map-switching.md#with-a-cvt),
+flex fuel, pops and bangs, and the DAM warning light.
+[Which calibrations](supported-cars.md#rom-features-with-a-cvt).
+
+On a 2013–2020 BRZ, FR-S or 86 it has map switching, flex fuel, pops and bangs, the IAM warning light (their name for DAM), and launch control if the car is a manual.
+[What's different on these cars](brz-frs-86.md).
 
 ## Compare with another ROM
 
@@ -88,7 +99,9 @@ RayTuned looks through what you changed and warns you about:
 - a boost target higher than the ECU can read, or above the overboost cut
 - a MAF curve that stops rising
 - a torque table that no longer matches its *Monitor* copy, which can make the ECU cut power
-- [launch control](launch-control.md), [rolling launch](rolling-launch.md), [map switching](map-switching.md) and [flex fuel](flex-fuel.md), because they add code, and have run on one car at most
+- [launch control](launch-control.md), [rolling launch](rolling-launch.md), [map switching](map-switching.md), [flex fuel](flex-fuel.md) and the [DAM warning light](dam-warning-light.md), because they add code, and have run on one car at most
+- the DAM warning light in a tune that starts DAM under 1, because the light will flash on every drive until DAM climbs
+- [pops and bangs](pops-and-bangs.md), because it makes the catalytic converter and the turbo much hotter
 - [flex fuel](flex-fuel.md) set to use more ethanol than the factory fuel system can feed
 - a launch boost target that [boost by gear](boost-by-gear.md) may not let the car reach
 

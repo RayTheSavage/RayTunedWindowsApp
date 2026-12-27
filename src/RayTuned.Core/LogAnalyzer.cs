@@ -78,7 +78,7 @@ public static class LogAnalyzer
         string? NeedsTime() => fueled.Count < o.MinSamples ? "Full throttle wasn't held long enough to judge" : null;
 
         Run("Knock", () => log.Has("fbkc") || log.Has("flkc") ? null : "Needs Feedback or Fine Learning Knock Correction", () => Knock(log, o, found), "Nothing past one small step");
-        Run("DAM", () => log.Has("dam") ? null : "Needs Knock Learning (DAM)", () => Dam(log, found), "Stayed at 1.00");
+        Run(log.DamWord, () => log.Has("dam") ? null : "Needs Knock Learning (DAM, or IAM on a BRZ, FR-S or 86)", () => Dam(log, found), "Stayed at 1.00");
         Run("Full-throttle fuel", () => !log.Has("afr") ? "Needs a measured lambda or AFR" : NeedsPull() ?? (boosted ? NeedsTime() : "No boost over 5 psi in this log"),
             () => Fuel(log, fueled, o, found), $"lambda {o.RichLambda:0.00}–{o.LeanLambda:0.00}");
         Run("Fuel vs. commanded", () => !log.Has("afr") || !log.Has("cmdAfr") ? "Needs measured and commanded fuel" : NeedsPull() ?? NeedsTime(), () => FuelVsTarget(log, fueled, o, found), "Matched the commanded fuel");
@@ -179,7 +179,7 @@ public static class LogAnalyzer
         for (int r = 0; r < log.RowCount; r++)
             if (log.Get("dam", r) is double d && d < 0.995) { n++; if (d < min) { min = d; row = r; } }
         if (row >= 0)
-            found.Add(At(log, row, InsightSeverity.Warning, "Knock", "DAM is below 1.00",
+            found.Add(At(log, row, InsightSeverity.Warning, "Knock", $"{log.DamWord} is below 1.00",
                 $"It dropped to {min:0.00}. The ECU doesn't trust the fuel or tune and is holding timing back everywhere.", n, "Primary Ignition"));
     }
 

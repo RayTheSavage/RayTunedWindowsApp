@@ -305,7 +305,9 @@ public sealed class SaveTuneWindow : RtDialog
     public SaveTuneWindow(TuneDocument doc, IReadOnlyList<string> warnings) : base("Save tune", 560)
     {
         var changed = doc.ChangedTables();
-        Para($"{(changed.Count == 1 ? "1 table differs" : $"{changed.Count} tables differ")} from stock{(doc.Added is { } on ? $", and {on.Name.ToLowerInvariant()}{(doc.FlexOn ? " and flex fuel are" : " is")} on" : "")}. The checksums are fixed as it saves.", false);
+        var on = new[] { doc.Added?.Name.ToLowerInvariant(), doc.FlexOn ? "flex fuel" : null, doc.LightState == FeatureState.On ? "the " + doc.Light!.Name : null, doc.PopsOn ? "pops and bangs" : null }.OfType<string>().ToList();
+        string features = on.Count == 0 ? "" : $", and {(on.Count == 1 ? on[0] + " is" : string.Join(", ", on.SkipLast(1)) + " and " + on[^1] + " are")} on";
+        Para($"{(changed.Count == 1 ? "1 table differs" : $"{changed.Count} tables differ")} from stock{features}. The checksums are fixed as it saves.", false);
         var list = new ListBox { MaxHeight = 220, ItemsSource = changed, Margin = new Thickness(0, 2, 0, 8) };
         Body.Children.Add(list);
         if (warnings.Count > 0)

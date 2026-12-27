@@ -98,8 +98,11 @@ Every tune you save, read or write is kept, car by car, with what changed and yo
 ### And the rest
 
 - **ROM features** for the 2015–2021 WRX with a manual gearbox: [launch control](docs/launch-control.md),
-  [rolling launch](docs/rolling-launch.md), [map switching](docs/map-switching.md), [flex fuel](docs/flex-fuel.md) and
-  [boost by gear](docs/boost-by-gear.md).
+  [rolling launch](docs/rolling-launch.md), [map switching](docs/map-switching.md), [flex fuel](docs/flex-fuel.md),
+  [boost by gear](docs/boost-by-gear.md), [pops and bangs](docs/pops-and-bangs.md) and a
+  [warning light for low DAM](docs/dam-warning-light.md). Map switching, flex fuel and the last two are also there for the 2015–2021 WRX
+  and 2016–2018 Forester XT [with a CVT](docs/supported-cars.md#rom-features-with-a-cvt). The 2013–2020 [BRZ, FR-S and 86](docs/brz-frs-86.md) have
+  map switching, flex fuel, pops and bangs and the warning light, and launch control with a manual.
 - Compare two ROMs and copy tables between them.
 - A look through your changes before every save: lean fuel, a lot of timing, boost past the sensor's range, and other common slips.
 - Read and clear [trouble codes](docs/codes.md).

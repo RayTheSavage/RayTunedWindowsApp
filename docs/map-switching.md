@@ -9,7 +9,8 @@ feature adds launch control that builds boost, flat-foot shift, and a [rolling l
 > start. The code sleeps while the engine is off, so you should still be able to write another ROM, but nobody has tried that.
 > [What could go wrong](launch-control.md#if-something-goes-wrong). Have your backup ready, and another way to recover the ECU if you can.
 
-It works on the 2015–2021 WRX with a manual gearbox. [Which calibrations](launch-control.md#which-cars). The 2019–2021 cars get four maps.
+It works on the 2015–2021 WRX with a manual gearbox. [Which calibrations](launch-control.md#which-cars). Ten calibrations with a CVT have the
+maps too, without the launch parts: see [With a CVT](#with-a-cvt). So do the 2013–2020 BRZ, FR-S and 86: [what's different there](brz-frs-86.md#map-switching). The 2019–2021 cars get four maps.
 The 2015–2018 ECU has a smaller ROM with room for **two**, so where this page says maps 2 to 4, those have only map 2.
 
 If you don't need the maps, [launch control](launch-control.md) and [rolling launch](rolling-launch.md) are on their own too, and add far less
@@ -85,6 +86,24 @@ The map number is saved in memory the ECU keeps with the key off, next to what i
 battery was disconnected, or the number is damaged, it starts on map 1. After you write a ROM it could start on either, so look.
 That the ECU keeps this spot with the key off comes from the chip's manual and from reading the ECU's program. **It hasn't been tried in a
 car.**
+
+## With a CVT
+
+On [ten calibrations with a CVT](supported-cars.md#rom-features-with-a-cvt) of the 2015–2021 WRX and 2016–2018 Forester XT, you get the maps and
+[flex fuel](flex-fuel.md). The rest of this page goes for them too, except for this:
+
+- **No launch control, rolling launch or flat-foot shift.** They need a clutch. There are no launch settings, and nothing for a phone to set.
+- **Requested torque** comes twice in these ROMs. A CVT car goes by the tables with **AT/CVT** in their name, so those are the ones that
+  each map has. The others do nothing in this car.
+- The 2019–2021 WRX gets four maps, the older cars and every Forester XT two.
+- Under **Map Switching** there are three settings: **Number of Maps**, **Start on the Last Map** and **Map Change Hold Time**.
+
+> **It has never run on a car with a CVT.** It passes the same kind of tests as on the manual cars, in an emulator that runs each
+> calibration's own program. The transmission's own computer isn't in there, so nobody knows yet how it takes a change of map. The maps only
+> change while the car is stopped.
+
+Whether cruise **Cancel** gets to the ECU the same way on a car with EyeSight hasn't been checked on a car either. If the rev counter doesn't move
+when you tap it while stopped, the maps can't be changed there, and the car stays on map 1.
 
 ## The launch settings
 

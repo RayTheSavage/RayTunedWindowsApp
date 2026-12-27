@@ -324,7 +324,7 @@ public sealed partial class LogsView : Grid, IWorkspace
         }
         Row("boost", "Highest boost (psi)", "0.0", true); Row("maf", "Highest airflow (g/s)", "0", true); Row("load", "Highest load (g/rev)", "0.00", true);
         Row("afr", "Leanest lambda", "0.00", true, v => v > 0.80); Row("afr", "Richest lambda", "0.00", false, v => v < 0.73);
-        Row("fbkc", "Worst feedback knock (°)", "0.0", false, v => v <= -2.05); Row("flkc", "Worst fine knock (°)", "0.0", false, v => v <= -2.05); Row("dam", "Lowest DAM", "0.00", false, v => v < 0.995);
+        Row("fbkc", "Worst feedback knock (°)", "0.0", false, v => v <= -2.05); Row("flkc", "Worst fine knock (°)", "0.0", false, v => v <= -2.05); Row("dam", $"Lowest {log.DamWord}", "0.00", false, v => v < 0.995);
         Row("iat", "Highest intake air (°F)", "0", true);
     }
 

@@ -12,12 +12,16 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Data\stock_roms.csv" LogicalName="stock_roms.csv" />
+    <!-- The ECU ID of each calibration, so a tuned car is logged with its own addresses. -->
+    <EmbeddedResource Include="Data\ecu-ids.csv" LogicalName="ecu-ids.csv" />
     <!-- RayTuned's own code for map switching, and where it goes. No factory code or tables. Made by RayTuned-Notes, ecu-features/tools/make_app_data.py. -->
     <EmbeddedResource Include="Data\map-switching.json" LogicalName="map-switching.json" />
     <!-- The same for launch control on its own. Made by RayTuned-Notes, ecu-features/tools/make_launch_control.py. -->
     <EmbeddedResource Include="Data\launch-control.json" LogicalName="launch-control.json" />
     <!-- And for rolling launch. Made by make_rolling_launch.py, in the same place. -->
     <EmbeddedResource Include="Data\rolling-launch.json" LogicalName="rolling-launch.json" />
+    <!-- The code for the DAM warning light and where it goes. -->
+    <EmbeddedResource Include="Data\dam-light.json" LogicalName="dam-light.json" />
     <EmbeddedResource Include="Resources\DIT_Logger_SUBUDS.xml" LogicalName="DIT_Logger_SUBUDS.xml" />
     <EmbeddedResource Include="Resources\H4NA_Logger_SUBUDS.xml" LogicalName="H4NA_Logger_SUBUDS.xml" />
     <!-- What the AI helper reads before it may suggest anything. -->

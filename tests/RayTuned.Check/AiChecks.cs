@@ -25,9 +25,9 @@ static class AiChecks
     }
 
     /// <summary>A drive: steady cruising through the MAF's low voltages, then full-throttle pulls with a rest between them.</summary>
-    private static LoggedData Log(Drive d)
+    private static LoggedData Log(Drive d, string dam = "Dynamic Advance Multiplier (multiplier)")
     {
-        var l = new List<string> { Head };
+        var l = new List<string> { Head.Replace("Dynamic Advance Multiplier (multiplier)", dam) };
         int t = 0;
         void Row(double rpm, double pedal, double boost, double target, double lambda, double fb, double fl, double load, double volts, double trim) =>
             l.Add($"{t += 50},{string.Join(",", new[] { rpm, pedal, boost, target, lambda, fb, fl, d.Dam, load, pedal > 90 ? 14 : 30, d.Coolant, 80, volts, trim, 0 }.Select(N))}");
@@ -63,6 +63,15 @@ static class AiChecks
         check(Of(new() { Fbkc = (p, r) => p == 0 ? At(r, 3600, -1.41) : p == 1 ? At(r, 5400, -1.41) : 0 }).Call == LogCall.NeedMorePulls, "verdict: -1.4° at two far-apart speeds isn't");
         check(Of(new() { Flkc = (_, r) => At(r, 4400, -2.81, 200) }).Call == LogCall.Stop, "verdict: a learned correction counts as well");
         check(Of(new() { Dam = 0.75 }) is { Call: LogCall.Stop } dam && dam.Reasons.Any(r => r.Contains("DAM")), "verdict: DAM below 1 at the end means stop");
+        // A BRZ, FR-S or 86 logs it as IAM, with or without a unit behind it, and then that's what everything about the log says.
+        foreach (var (name, word) in new[] { ("Knock Learning (IAM) (multiplier)", "IAM"), ("Knock Learning (IAM)", "IAM"), ("IAM (multiplier)", "IAM"), ("Knock Learning (DAM) (multiplier)", "DAM"), ("Knock Learning (DAM)", "DAM"), ("Dynamic Advance Multiplier (multiplier)", "DAM") })
+        {
+            var log = Log(new() { Dam = 0.75 }, name);
+            string other = word == "IAM" ? "DAM" : "IAM";
+            var report = LogAnalyzer.Analyze(log);
+            string all = string.Join(" ", LogVerdict.Of(log).Reasons.Concat(LogVerdict.Of(log).Pulls.Select(p => p.Why)).Concat(report.Checks.Select(c => c.Name + " " + c.Note)).Concat(report.Insights.Select(i => i.Title + " " + i.Detail)));
+            check(log.DamWord == word && all.Contains($"{word} ended the log at 0.75") && all.Contains($"{word} was below 1.00") && all.Contains($"{word} is below 1.00") && !all.Contains(other), $"a log with \"{name}\" is told about {word}");
+        }
         check(Of(new() { Lambda = 0.87 }).Call == LogCall.Stop && Of(new() { Lambda = 0.82 }).Call == LogCall.FixFirst, "verdict: lean at full throttle");
         check(Of(new() { Under = -4.5 }).Call == LogCall.Stop && Of(new() { Under = -2.5 }).Call == LogCall.FixFirst && Of(new() { Under = -1 }).Call == LogCall.Clean, "verdict: boost over target");
         // Too low and short to be a pull, and the worst place to knock.

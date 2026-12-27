@@ -5,7 +5,7 @@ using RayTuned.Core;
 // "--part flash" (or roms, logging, features and so on) runs one group; the groups share nothing, so tests/run-checks.ps1 runs them side by side.
 int partAt = Array.IndexOf(args, "--part");
 string? partName = partAt >= 0 ? args[partAt + 1] : null;
-if (partName is not (null or "flash" or "flash2" or "roms" or "logging" or "rest" or "brz" or "brz2" or "cars" or "cars15" or "cars40" or "defs" or "features" or "ai" or "maps")) { Console.WriteLine($"Unknown part {partName}"); return 2; }
+if (partName is not (null or "flash" or "flash2" or "roms" or "logging" or "rest" or "brz" or "brz2" or "cars" or "cars15" or "cars40" or "defs" or "features" or "ai" or "maps" or "light" or "pops" or "cvt" or "na")) { Console.WriteLine($"Unknown part {partName}"); return 2; }
 bool Part(string name) => partName == null || partName == name;
 var rootArg = args.Where((_, i) => partAt < 0 || (i != partAt && i != partAt + 1)).FirstOrDefault();
 var root = rootArg ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "GT86 Files");
@@ -528,16 +528,14 @@ if (Part("logging"))
         var forEcu = SubUdsDef.ForEcu(defs, "A629A07407"); // an ECU id listed in the file
         Check(forEcu.Any(p => p.Name.Contains("Feedback Knock")) && forEcu.Any(p => p.Name.Contains("Fine Learning Knock")),
             "SUBUDS knock corrections available for a real ECU id");
-        var tunedId = SubUdsDef.ForEcu(defs, "A629A074FF"); // a flashed (Cobb) ROM bumps the last byte; base layout unchanged
-        Check(tunedId.Any(p => p.Name.Contains("Feedback Knock")), "SUBUDS matches a flashed/Cobb ROM ID by its first 4 bytes");
+        var tunedId = SubUdsDef.ForEcu(defs, "A629A074FF", "LF75500G"); // a flashed (Cobb) ROM changes the last byte; the calibration says which it was
+        Check(tunedId.Any(p => p.Name.Contains("Feedback Knock")), "SUBUDS matches a flashed/Cobb ROM ID by its calibration");
 
-        // The owner's real Cobb-flashed 2020 WRX reports CD29B07087. The def groups the stock CD29B07207 with
-        // CD29B07007/CD29A07107/CD29B07107 at one shared address, so the longest-leading-run resolver matches the
-        // flashed id to that group and lands on the same RAM addresses.
-        var stockCd29 = SubUdsDef.ForEcu(defs, "CD29B07207");
-        var cobbCd29 = SubUdsDef.ForEcu(defs, "CD29B07087");
+        // The owner's real Cobb-flashed 2020 WRX reports CD29B07087. Its calibration, LF9G002T, is CD29B07107 stock.
+        var stockCd29 = SubUdsDef.ForEcu(defs, "CD29B07107");
+        var cobbCd29 = SubUdsDef.ForEcu(defs, "CD29B07087", "LF9G002T");
         Check(cobbCd29.Any(p => p.Name.Contains("Feedback Knock")) && cobbCd29.Any(p => p.Name.Contains("Fine Learning Knock")),
-            "SUBUDS matches the owner's Cobb ROM ID CD29B07087 (near-match)");
+            "SUBUDS matches the owner's Cobb ROM ID CD29B07087");
         // FBKC/FLKC default on, resolved by name — independent of the ecuparam id scheme.
         Check(cobbCd29.Where(p => p.Name.Contains("Feedback Knock") || p.Name.Contains("Fine Learning Knock")).All(p => p.DefaultOn)
               && cobbCd29.Any(p => p.DefaultOn),
@@ -545,10 +543,9 @@ if (Part("logging"))
         var sFbkc = stockCd29.FirstOrDefault(p => p.Name.Contains("Feedback Knock"));
         var cFbkc = cobbCd29.FirstOrDefault(p => p.Name.Contains("Feedback Knock"));
         Check(sFbkc != null && cFbkc != null && (cFbkc.Source as ParamSource.SubUds)?.Address == (sFbkc.Source as ParamSource.SubUds)?.Address,
-            "Cobb CD29B07087 resolves to the SAME FBKC RAM address as stock CD29B07207");
+            "Cobb CD29B07087 resolves to the SAME FBKC RAM address as stock CD29B07107");
 
-        // Safety: a near-match must not guess when the shortened prefix spans different addresses, and an ID
-        // sharing nothing with the def resolves to nothing (falls back to OBD/SSM rather than wrong RAM).
+        // An ID sharing nothing with the def resolves to nothing (falls back to OBD/SSM rather than wrong RAM). LoggerMatchChecks has the rest.
         Check(SubUdsDef.ForEcu(defs, "FFFFFFFFFF").Count == 0, "an unknown ECU id matches no SUBUDS params (no bad guess)");
     }
     else Console.WriteLine("SKIP  DIT_Logger_SUBUDS.xml not found");
@@ -562,6 +559,7 @@ if (Part("logging"))
 
         var brz = SubUdsDef.ForEcu(embedded, "86E4307007"); // an FR-S/BRZ/86 ECU id listed in H4NA_Logger_SUBUDS.xml
         Check(brz.Count > 10, $"H4 NA ECU resolves SUBUDS params ({brz.Count})");
+        Check(ChannelMap.ForParams(brz).DamWord == "IAM" && !brz.Any(p => (p.Name + p.Unit).Contains("DAM")) && ChannelMap.ForParams(SubUdsDef.ForEcu(embedded, "CD29B07207")).DamWord == "DAM", "a real FR-S, BRZ or 86 is told about IAM, and a WRX about DAM");
         var rpm = brz.FirstOrDefault(p => p.Id == "subuds_P8"); // Engine Speed, expr "x", storagetype float
         Check(rpm != null && (rpm.Source as ParamSource.SubUds) is { Length: 4 }, "H4 NA Engine Speed is a 4-byte float param");
         // 3000.0f big-endian in RAM = 45 3B 80 00; expr "x" → 3000 rpm. Proves float reassembly + endianness.
@@ -685,6 +683,7 @@ if (Part("logging"))
     Check(probe.Contains("22 F182") && probe.Contains($"=> ECU id = {info.RomId}"), "EcuDiag probe reports the resolved ECU id");
     sim.CloseAsync().GetAwaiter().GetResult();
     EthanolChecks.Run(Check);
+    LoggerMatchChecks.Run(Check, new[] { frsRoms, wrxRoms, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "party pack") }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, "*.bin", SearchOption.AllDirectories)));
 }
 
 // ---- Flash crypto: SSM4 block cipher and Feistel seed/key, against the bootloader's own vectors ----
@@ -1239,6 +1238,23 @@ if (Part("maps"))
     else if (File.ReadAllBytes(file) is var rom && lib.MatchesFor(rom).FirstOrDefault() is { } match) { MapSwitchChecks.Run(Check, rom, lib.Resolve(match)); LaunchChecks.Run(Check, rom, lib.Resolve(match)); RollingChecks.Run(Check, rom, lib.Resolve(match)); FlexChecks.Run(Check, rom, lib.Resolve(match)); PhoneRpmChecks.Run(Check, rom, lib.Resolve(match)); GearChecks.Run(Check, rom, lib.Resolve(match)); GearChecks.Others(Check, lib, others); OtherRomChecks.Run(Check, lib, others.Prepend(file)); }
     else Console.WriteLine($"SKIP  no LF9G002T definition in {folder}");
 }
+
+// ---- the DAM warning light, pops and bangs, and the maps for a CVT, on every WRX ROM here ----
+if (Part("light") || Part("pops") || Part("cvt"))
+{
+    string folder = Path.Combine(root, "wrx-2015-2021", "subaru-dit-defs", "definitions", "ecuflash", "Imperial");
+    string mine = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "ROM_LF9G002T_2026-11-28_14-29-44.bin");
+    var lib = new DefinitionLibrary();
+    if (Directory.Exists(folder)) { lib.Folders.Add(folder); lib.Refresh(); }
+    var files = new[] { wrxRoms, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "party pack") }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, "*.bin", SearchOption.AllDirectories)).ToList();
+    if (File.Exists(mine)) files.Insert(0, mine);
+    if (Part("light")) DamLightChecks.Run(Check, lib, files);
+    if (Part("pops")) PopsChecks.Run(Check, lib, files);
+    if (Part("cvt")) CvtMapChecks.Run(Check, lib, files);
+}
+
+// ---- the features for the US BRZ, FR-S and 86, on every ROM of them here ----
+if (Part("na")) BrzFeatureChecks.Run(Check, frsRoms);
 
 // ---- 2.5 MB tune editing (2019–2021 WRX): the owner's real LF9G002T ROM through the full editor ----
 if (Part("roms"))

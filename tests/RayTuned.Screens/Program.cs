@@ -14,7 +14,7 @@ namespace RayTuned.Screens;
 /// <summary>
 /// Runs the real app off screen on the simulator, walks through every workspace, checks what happens and saves a picture
 /// of each. It keeps its data in a folder beside this program, never in the user's own.
-/// Usage: RayTuned.Screens --rom=stock.bin --defs=folder [--log=pull.csv] [--subuds=folder] [--out=folder] [--size=1440x860] [--scale=1.5] [--part=edit|live|logs|history|flash|small|ai|chat|beta|brz|docs]
+/// Usage: RayTuned.Screens --rom=stock.bin --defs=folder [--log=pull.csv] [--subuds=folder] [--out=folder] [--size=1440x860] [--scale=1.5] [--part=edit|live|logs|history|flash|small|ai|chat|beta|brz|docs|docsbrz]
 /// The parts don't depend on each other; tests/run-screens.ps1 runs them side by side, each from its own copy.
 /// </summary>
 public static class Program
@@ -38,9 +38,11 @@ public static class Program
 
         _part = Opt("--part") ?? "";
         _scale = double.Parse(Opt("--scale") ?? "1", CultureInfo.InvariantCulture);
+        // An enlarged picture gets text that isn't fitted to the pixels of this screen, so it looks the same whatever the screen's scale is.
+        if (_scale != 1) EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((w, _) => TextOptions.SetTextFormattingMode((Window)w, TextFormattingMode.Ideal)));
         _out = Path.GetFullPath(Opt("--out") ?? Path.Combine(exe, "shots"));
         Directory.CreateDirectory(_out);
-        if (Opt("--defs") is { } defs) if (_part == "docs") Docs.Install(defs); else CopyAll(defs, Path.Combine(AppPaths.Definitions, "test"));
+        if (Opt("--defs") is { } defs) if (_part.StartsWith("docs")) Docs.Install(defs); else CopyAll(defs, Path.Combine(AppPaths.Definitions, "test"));
         if (Opt("--subuds") is { } sub) CopyAll(sub, AppPaths.SubUds);
         string? log = null;
         if (Opt("--log") is { } l) { log = Path.Combine(AppPaths.Logs, Path.GetFileName(l)); File.Copy(l, log); }
@@ -125,6 +127,7 @@ public static class Program
     private static async Task Run(MainWindow main, string? rom, string? log)
     {
         if (_part == "docs") { await Docs.Run(main, rom!); return; }
+        if (_part == "docsbrz") { await Docs.Brz(main, rom!); return; }
         if (Part("edit")) await Empty(main);
         if (rom == null) return;
         await main.OpenRomAsync(rom);
@@ -132,12 +135,16 @@ public static class Program
         if (main.Tune.Session is not { } session) return;
         var doc = session.Doc;
         if (_part == "brz") { await Brz(main, doc); return; }
+        if (_part is "brzfeatures" or "brzauto") { await Maps.Brz(main, doc, rom); return; }
         if (_part == "ai") { await Ai.Run(main, doc); return; }
         if (_part == "maps") { await Maps.Run(main, doc, rom); return; }
         if (_part == "launch") { await Maps.Launch(main, doc, rom); return; }
         if (_part == "rolling") { await Maps.Rolling(main, doc, rom); return; }
         if (_part == "flex") { await Maps.Flex(main, doc, rom); return; }
+        if (_part == "cvt") { await Maps.Cvt(main, doc, rom); return; }
         if (_part == "gears") { await Maps.Gears(main, doc, rom); return; }
+        if (_part == "light") { await Maps.Light(main, doc, rom); return; }
+        if (_part == "pops") { await Maps.Pops(main, doc, rom); return; }
         if (_part == "old") { await Beta.Note(main, rom); await Maps.Older(main, doc, rom); return; }
         if (_part == "chat") { await Chat.Run(main, doc, log); return; }
         if (_part == "beta") { await Beta.Run(main, rom); return; }
@@ -260,6 +267,15 @@ public static class Program
         await Until(() => main.Log.Buffer?.RowCount > 60, "live data arrives in a small window");
         await Shot(main, "63-small-live-table");
         main.Go("live"); await Task.Delay(400); await Shot(main, "64-small-live");
+        // A tuned car matched another way, and one that couldn't be: the longest texts that line gets.
+        var match = typeof(LogSession).GetProperty(nameof(LogSession.Match))!;
+        var was = main.Log.Match;
+        var changed = typeof(LogSession).GetField("Changed", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        void Show(EcuMatch m) { match.SetValue(main.Log, m); ((Action?)changed.GetValue(main.Log))?.Invoke(); }
+        Show(new EcuMatch(EcuMatchKind.Calibration, "CD29B07107")); await Task.Delay(300); await Shot(main, "64-small-live-matched");
+        Show(new EcuMatch(EcuMatchKind.Unsure, null)); await Task.Delay(300); await Shot(main, "64-small-live-unsure");
+        Show(new EcuMatch(EcuMatchKind.None, null)); await Task.Delay(300); await Shot(main, "64-small-live-none");
+        Show(was);
         main.Go("flash"); await Task.Delay(700); await Shot(main, "65-small-flash");
         await main.Logs.OpenAsync(Directory.EnumerateFiles(AppPaths.Logs, "*.csv").First());
         main.Go("logs"); await Shot(main, "66-small-logs");

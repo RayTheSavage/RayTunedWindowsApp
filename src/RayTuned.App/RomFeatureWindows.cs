@@ -5,7 +5,7 @@ using RayTuned.Core;
 
 namespace RayTuned.App;
 
-/// <summary>What the map switching, launch control and rolling launch dialogs have in common: how it works in the car, what hasn't been proven, and turning it on and off.</summary>
+/// <summary>What the map switching, launch control, rolling launch and DAM warning light dialogs have in common: how it works in the car, what hasn't been proven, and turning it on and off.</summary>
 public abstract class RomFeatureWindow : RtDialog
 {
     protected readonly TuneDocument Doc;
@@ -149,7 +149,7 @@ public sealed class LaunchControlWindow : LaunchCodeWindow
 
     protected override LaunchCode Code => Doc.Launch!;
     protected override void Set(LaunchSettings? settings, bool phone) => Doc.SetLaunchControl(settings);
-    protected override string Before => "This cuts fuel to hold the rpm and doesn't build extra boost. The launch control in rolling launch and in map switching does.";
+    protected override string Before => Code.Turbo ? "This cuts fuel to hold the rpm and doesn't build extra boost. The launch control in rolling launch and in map switching does." : "This cuts fuel to hold the rpm. Map switching has the same launch control, with an rpm for each map.";
     protected override string OffWarning => "The launch settings are removed from this tune. Everything else stays as it is.";
 }
 
@@ -173,20 +173,21 @@ public sealed class RollingLaunchWindow : LaunchCodeWindow
     protected override string OffWarning => "Rolling launch, launch control and their settings are removed from this tune. Everything else stays as it is.";
 }
 
-/// <summary>Map switching, with the launch control, rolling launch and flat-foot shift that come with it: what they do, turning them on and off, and copying one map to another.</summary>
+/// <summary>Map switching, with the launch control, rolling launch and flat-foot shift that come with it on a manual car: what they do, turning them on and off, and copying one map to another.</summary>
 public sealed class MapSwitchingWindow : RomFeatureWindow
 {
     private const string LastMap = "Start on the last map used", LastMapNote = "If you tick this, the rev counter shows the map at every start. Check it after you change fuel, because the car starts on the map you left it on.";
 
-    public MapSwitchingWindow(TuneDocument doc) : base(doc, "Map switching and launch control", 600)
+    public MapSwitchingWindow(TuneDocument doc) : base(doc, doc.MapSwitching!.Automatic ? "Map switching" : "Map switching and launch control", 600)
     {
         var m = doc.MapSwitching!;
-        Para($"Puts {m.Maps} maps in the ECU, so you can change between them from the driver's seat. It also adds launch control that builds boost, flat-foot shift, and rolling launch if you want it. It's for cars with a manual gearbox.", false);
-        InTheCar(("Change the map", "Stopped, with the engine running and your foot off the gas, hold the cruise Cancel button. The rev counter jumps to the new map's number: 1,000 rpm for map 1, 2,000 for map 2" + (m.Maps > 2 ? ", and so on." : ".")),
-            ("See the map", "Tap Cancel while stopped. The engine always starts on map 1, unless you tick the option below."),
-            ("Launch", "Stopped, clutch in, foot flat. It holds the launch rpm and pulls timing to build boost."),
-            ("Rolling launch", "If you turn it on: in gear between 25 and 110 mph, hold Cancel and floor it to build boost, then let go of Cancel. It ends by itself after 5 seconds, and full power comes back at once. It may jerk hard."),
-            ("Flat-foot shift", "While driving, keep your foot flat and push the clutch in to change gear."));
+        Para($"Puts {m.Maps} maps in the ECU, so you can change between them from the driver's seat. " + (m.Automatic ? $"This is the version for a car with {m.Gearbox}. {m.NoLaunch}" : m.Turbo ? "It also adds launch control that builds boost, flat-foot shift, and rolling launch if you want it. It's for cars with a manual gearbox." : "It also adds launch control and flat-foot shift, with their own settings for each map. It's for cars with a manual gearbox."), false);
+        var lines = new List<(string, string)> { ("Change the map", "Stopped, with the engine running and your foot off the gas, hold the cruise Cancel button. The rev counter jumps to the new map's number: 1,000 rpm for map 1, 2,000 for map 2" + (m.Maps > 2 ? ", and so on." : ".")),
+            ("See the map", "Tap Cancel while stopped. The engine always starts on map 1, unless you tick the option below.") };
+        if (!m.Automatic) lines.Add(("Launch", "Stopped, clutch in, foot flat. It holds the launch rpm" + (m.Turbo ? " and pulls timing to build boost." : ". Let the clutch out to go.")));
+        if (m.CanRoll) lines.Add(("Rolling launch", "If you turn it on: in gear between 25 and 110 mph, hold Cancel and floor it to build boost, then let go of Cancel. It ends by itself after 5 seconds, and full power comes back at once. It may jerk hard."));
+        if (!m.Automatic) lines.Add(("Flat-foot shift", (m.Turbo ? "While" : "If you set an rpm for it once it's on: while") + " driving, keep your foot flat and push the clutch in to change gear."));
+        InTheCar(lines.ToArray());
         Warn($"{m.Tried} {m.IfItFails}");
         Fill();
     }
@@ -202,28 +203,26 @@ public sealed class MapSwitchingWindow : RomFeatureWindow
             TextBox? rpm = Doc.Launch == null ? null : RpmBox(State, Ui.Text("Launch rpm"), Doc.Added is LaunchCode had ? had.Read(Doc.Work).Rpm : 4000);
             if (rpm != null) Say("Every map starts with this launch rpm. You can change each one later.", "Muted");
             var rolling = new CheckBox { Content = "Rolling launch", IsChecked = Doc.RollingOn, IsEnabled = Doc.CanEdit, Margin = new Thickness(0, 3, 0, 5) };
-            State.Children.Add(rolling);
+            if (m.CanRoll) State.Children.Add(rolling);
             var last = new CheckBox { Content = LastMap, IsEnabled = Doc.CanEdit, Margin = new Thickness(0, 3, 0, 5) };
-            State.Children.Add(last);
-            Say(LastMapNote, "Muted");
+            State.Children.Add(last); Say(LastMapNote, "Muted");
             var app = m.CanHavePhone ? PhoneTick(State) : null;
             if (app != null) Say(PhoneNote(m), "Muted");
-            TurnOnButton(() => Doc.SetMapSwitching(true, rpm == null ? null : Rpm(rpm), rolling.IsChecked == true, last.IsChecked == true, app?.IsChecked == true));
+            TurnOnButton(() => Doc.SetMapSwitching(true, rpm == null ? null : Rpm(rpm), m.CanRoll ? rolling.IsChecked == true : null, last.IsChecked == true, app?.IsChecked == true));
             return;
         }
         bool flex = Doc.FlexOn;
         string Map(int i) => flex && i == m.Maps ? "Ethanol map" : $"Map {i}";
         string others = flex ? (m.Maps == 2 ? "The ethanol map has its own folder" : $"Maps {string.Join(", ", Enumerable.Range(2, m.Maps - 2))} and the ethanol map have their own folders") : m.Maps == 2 ? "Map 2 has its own folder" : $"Maps 2 to {m.Maps} have their own folders";
-        Say($"It's on. The tables you already know are map 1. {others} in the table list, and the launch settings are under {MapSwitching.Category}.");
-        Say("Each map has its own boost, torque, timing and fuel tables. The rev limit, MAF scaling, injectors and cam timing are shared, and so is what the ECU has learned about knock. "
-            + (flex ? "Flex fuel is on, so you can't pick the ethanol map with Cancel: the ECU mixes it in by itself." : "Don't use maps for different fuels without allowing for that, or turn on flex fuel."), "Muted");
+        Say($"It's on. The tables you already know are map 1. {others} in the table list, and {(m.Automatic ? "its own" : "the launch")} settings are under {MapSwitching.Category}.");
+        Say((m.Turbo ? "Each map has its own boost, torque, timing and fuel tables. The rev limit, MAF scaling, injectors and cam timing are shared" : "Each map has its own torque, timing, fuel and cam tables. The rev limit, MAF scaling and injectors are shared") + ", and so is what the ECU has learned about knock. "
+            + (flex ? "Flex fuel is on, so you can't pick the ethanol map with Cancel: the ECU mixes it in by itself." : "Don't use maps for different fuels without allowing for that" + (m.CanHaveFlex ? ", or turn on flex fuel." : ".")), "Muted");
         var roll = new CheckBox { Content = "Rolling launch", IsChecked = Doc.RollingWorks, IsEnabled = Doc.CanEdit, Margin = new Thickness(0, 3, 0, 3) };
         roll.Click += (_, _) => Try(() => Doc.SetMapRolling(roll.IsChecked == true));
-        State.Children.Add(roll);
+        if (m.CanRoll) State.Children.Add(roll);
         var start = new CheckBox { Content = LastMap, IsChecked = Doc.StartsOnLastMap, IsEnabled = Doc.CanEdit, Margin = new Thickness(0, 3, 0, 3) };
         start.Click += (_, _) => Try(() => Doc.SetStartOnLastMap(start.IsChecked == true));
-        State.Children.Add(start);
-        Say(LastMapNote, "Muted");
+        State.Children.Add(start); Say(LastMapNote, "Muted");
         if (m.CanHavePhone)
         {
             var phone = PhoneTick(State);
@@ -247,19 +246,23 @@ public sealed class MapSwitchingWindow : RomFeatureWindow
         from.SelectionChanged += (_, _) => Check(); to.SelectionChanged += (_, _) => Check();
         copy.Click += (_, _) => Try(() => { Doc.CopyMap(from.SelectedIndex + 1, to.SelectedIndex + 1); done.Text = $"{(Map(to.SelectedIndex + 1) is ['E', ..] ? "The ethanol map" : Map(to.SelectedIndex + 1))} now matches {(Map(from.SelectedIndex + 1) is ['E', ..] ? "the ethanol map" : $"map {from.SelectedIndex + 1}")}."; });
         State.Children.Add(row);
-        TurnOffButton("Turn off map switching?", $"{(flex && m.Maps == 2 ? "The ethanol map" : m.Maps == 2 ? "Map 2" : $"Maps 2 to {m.Maps}")}{(flex ? ", flex fuel" : "")} and the launch settings are removed from this tune. Map 1 stays as it is.", () => Doc.SetMapSwitching(false), Fill);
+        TurnOffButton("Turn off map switching?", $"{(flex && m.Maps == 2 ? "The ethanol map" : m.Maps == 2 ? "Map 2" : $"Maps 2 to {m.Maps}")}{(m.Automatic ? $"{(flex ? " and flex fuel" : "")} {(m.Maps == 2 && !flex ? "is" : "are")}" : $"{(flex ? ", flex fuel" : "")} and the launch settings are")} removed from this tune. Map 1 stays as it is.", () => Doc.SetMapSwitching(false), Fill);
     }
 }
 
 /// <summary>Flex fuel: where the ethanol content comes from, when the ethanol map mixes in, and turning it on and off. It turns map switching on too.</summary>
 public sealed class FlexFuelWindow : RomFeatureWindow
 {
-    private const int Zeitronix = 0, Mission = 1, OtherBox = 2, LeftTumble = 3, RightTumble = 4, RearO2 = 5;
+    private const int Zeitronix = 0, Mission = 1, OtherBox = 2, LeftTumble = 3, RightTumble = 4, RearO2 = 5, Evap = 6;
     private static readonly string[] Inputs =
     {
         "CAN box: Zeitronix ECA-2 CAN, or Total Racing Products kit", "CAN box: Total Racing Products Mission Control", "CAN box: another one",
         "0–5 V sensor on the left tumble valve wire", "0–5 V sensor on the right tumble valve wire", "0–5 V sensor on the rear O2 wire",
+        "0–5 V sensor on the EVAP pressure sensor wire",
     };
+    private static EthanolInput InputOf(int i) => i switch { LeftTumble => EthanolInput.LeftTumbleValve, RightTumble => EthanolInput.RightTumbleValve, RearO2 => EthanolInput.RearO2, Evap => EthanolInput.EvapPressure, _ => EthanolInput.Can };
+    /// <summary>The ones this car can have, in the order they're listed.</summary>
+    private int[] Offered => Enumerable.Range(0, Inputs.Length).Where(i => Doc.MapSwitching!.Takes(InputOf(i))).ToArray();
 
     public FlexFuelWindow(TuneDocument doc) : base(doc, "Flex fuel", 620)
     {
@@ -267,7 +270,7 @@ public sealed class FlexFuelWindow : RomFeatureWindow
         Para($"Reads how much ethanol is in the tank from a sensor you add. The engine gets the fuel that mixture needs, and the ECU mixes in an ethanol map as the content goes up. It's part of map switching: map {m.Maps} becomes the ethanol map, so the Cancel button {(m.Maps == 2 ? "keeps map 1" : $"goes through maps 1 to {m.Maps - 1}")}.", false);
         InTheCar(("See the ethanol", "Tap Cancel while stopped, with the engine running. The rev counter shows the map, then the ethanol content: 1,000 rpm for each 10%, up to 8,000. Without a reading it drops to 0."),
             ("Lost reading", "The fuel amount stays as it was, and the ECU goes back to the map you picked."),
-            ("Cold starts", "Cranking fuel isn't changed. At 30% ethanol it's about 8% short. For more than that, raise the Cranking Fuel Pulse Width tables yourself."));
+            ("Cold starts", $"Cranking fuel isn't changed. At 30% ethanol it's about 8% short{(m.Turbo ? ". For more than that, raise the Cranking Fuel Pulse Width tables yourself." : ", and at 85% about 29%. For more than 30%, raise the Cranking Fuel Multiplier (RPM) table yourself.")}"));
         Warn($"{MapSwitching.FlexTried} {MapSwitching.IfFlexFails}");
         Fill();
     }
@@ -277,7 +280,8 @@ public sealed class FlexFuelWindow : RomFeatureWindow
         var m = Doc.MapSwitching!;
         if (!Begin(m)) return;
         if (!Doc.FlexOn && Doc.WhyNoFlex() is { } no) { Say(no, Doc.CanEdit ? "Bad" : "Muted"); return; }
-        var now = Doc.Flex ?? FlexSettings.Usual;
+        var now = Doc.Flex ?? m.UsualFlex;
+        var offered = Offered;
         bool edit = Doc.CanEdit;
 
         StackPanel Row(string label)
@@ -300,12 +304,12 @@ public sealed class FlexFuelWindow : RomFeatureWindow
 
         var from = Row("Ethanol sensor");
         var input = new ComboBox { Width = 400, IsEnabled = edit };
-        foreach (var i in Inputs) input.Items.Add(i);
-        input.SelectedIndex = now.Input switch
+        foreach (int i in offered) input.Items.Add(Inputs[i]);
+        input.SelectedIndex = Array.IndexOf(offered, now.Input switch
         {
-            EthanolInput.LeftTumbleValve => LeftTumble, EthanolInput.RightTumbleValve => RightTumble, EthanolInput.RearO2 => RearO2,
+            EthanolInput.LeftTumbleValve => LeftTumble, EthanolInput.RightTumbleValve => RightTumble, EthanolInput.RearO2 => RearO2, EthanolInput.EvapPressure => Evap,
             _ => now.Box == CanBox.Zeitronix ? Zeitronix : now.Box == CanBox.MissionControl ? Mission : OtherBox,
-        };
+        });
         from.Children.Add(input);
 
         var volts = Row("Sensor voltage");
@@ -323,17 +327,18 @@ public sealed class FlexFuelWindow : RomFeatureWindow
         var start = Box(mix, now.Start.ToString(), "% starts to mix in", 46); var full = Box(mix, now.Full.ToString(), "% and up, by itself", 46);
         var most = Row("Highest ethanol");
         var limit = Box(most, now.Limit.ToString(), "%. Above it the ECU goes back to the map you picked.", 46);
-        Say("The factory fuel system can feed the engine up to about 30% ethanol. Set these higher only if yours has been upgraded.", "Muted");
+        Say(m.Turbo ? "The factory fuel system can feed the engine up to about 30% ethanol. Set these higher only if yours has been upgraded." : MapSwitching.FuelNotTested, "Muted");
 
         void Show()
         {
-            int i = input.SelectedIndex;
+            int i = offered[input.SelectedIndex];
             volts.Show(i >= LeftTumble); message.Show(i == OtherBox); worth.Show(i == OtherBox); status.Show(i == OtherBox);
             note.Text = i switch
             {
                 Zeitronix => "Leave the box on its usual CAN ID, 0EC. It has to be on the same CAN bus as the ECU, and its maker can tell you where to connect it.",
                 Mission => "It sends on CAN ID 0E1. It has to be on the same CAN bus as the ECU, and its maker can tell you where to connect it.",
                 OtherBox => "For any box that sends the ethanol content in one byte, on an 11-bit ID at 500 kbit/s. Its maker can tell you what the message looks like. If it has no byte that says the sensor is OK, leave that one empty.",
+                Evap => "The ethanol sensor takes the place of the pressure sensor in the EVAP leak check pump, and the ECU sees a steady normal pressure there. It can't check the fuel tank for leaks any more, so EVAP codes may come on, and the car may not pass an emissions test. With a CAN box every factory sensor keeps working.",
                 RearO2 => "The sensor takes the place of the rear O2 sensor's signal, so the ECU can't check the catalytic converter any more. Codes for the rear O2 sensor or the catalyst may come on, and the car may not pass an emissions test.",
                 _ => "The sensor takes the place of that side's tumble valve position signal. The ECU goes by the other side for both, so that one has to stay connected and work.",
             };
@@ -345,10 +350,10 @@ public sealed class FlexFuelWindow : RomFeatureWindow
         {
             static double Num(TextBox b, string what) => double.TryParse(b.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : throw new InvalidOperationException($"{what} isn't a number.");
             static int Whole(TextBox b, string what) => int.TryParse(b.Text, NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, CultureInfo.InvariantCulture, out var v) ? v : throw new InvalidOperationException($"{what} isn't a whole number.");
-            int i = input.SelectedIndex;
+            int i = offered[input.SelectedIndex];
             var s = now with
             {
-                Input = i switch { LeftTumble => EthanolInput.LeftTumbleValve, RightTumble => EthanolInput.RightTumbleValve, RearO2 => EthanolInput.RearO2, _ => EthanolInput.Can },
+                Input = InputOf(i),
                 Start = Whole(start, "Where the ethanol map starts"), Full = Whole(full, "Where the ethanol map is by itself"), Limit = Whole(limit, "The highest ethanol"),
             };
             if (i >= LeftTumble) return s with { LowVolts = Math.Round(Num(low, "The voltage at 0%"), 2), HighVolts = Math.Round(Num(high, "The voltage at 100%"), 2) };
@@ -357,7 +362,7 @@ public sealed class FlexFuelWindow : RomFeatureWindow
             int? check = statusAt.Text.Trim().Length == 0 ? null : Whole(statusAt, "The sensor check byte");
             return s with { Box = new CanBox(x, Whole(at, "The ethanol byte"), Num(per, "What one count is"), Num(zero, "What a 0 means"), check, check == null ? 0 : Whole(good, "What the check byte holds")) };
         }
-        Say("The EGR valve can't be used: it's a stepper motor, so it has no 0–5 V wire.", "Muted");
+        if (m.Turbo) Say((!m.Takes(EthanolInput.Can) ? MapSwitching.NoCanBox + " " : "") + "The EGR valve can't be used: it's a stepper motor, so it has no 0–5 V wire.", "Muted");
         if (!Doc.FlexOn)
         {
             Say(Doc.MapsOn ? $"Map {m.Maps} keeps the tables it has now. {(m.Maps == 2 ? "You won't be able to pick it any more." : "You won't be able to pick it with Cancel any more.")} Ctrl+Z undoes it."
@@ -369,6 +374,78 @@ public sealed class FlexFuelWindow : RomFeatureWindow
         TurnOffButton("Turn off flex fuel?", $"The fuel goes back to what the injector scaling says, for pump gas. {(m.Maps == 2 ? "Map 2 keeps the ethanol map's tables, but the driver can't pick it until you raise Number of Maps." : $"Map {m.Maps} keeps the ethanol map's tables, so Cancel skips it until you raise Number of Maps.")} Map switching stays on.", () => Doc.SetFlexFuel(null), Fill);
         var save = AddButton("Apply", () => Try(() => { Doc.SetFlexFuel(Wanted()); DialogResult = true; }), primary: true);
         save.IsDefault = true; save.IsEnabled = edit;
+    }
+}
+
+/// <summary>The DAM warning light: what it says to the driver, turning it on and off, and the starting DAM it needs.</summary>
+public sealed class DamLightWindow : RomFeatureWindow
+{
+    /// <summary>The user wants to go to the table with the starting DAM.</summary>
+    public bool ToStart { get; private set; }
+
+    public DamLightWindow(TuneDocument doc) : base(doc, doc.Light!.Name, 560)
+    {
+        var dam = doc.DamWord;
+        Para($"Flashes the check engine light while {dam} is under 1.00, so you know the engine has knocked without watching a log.", false);
+        InTheCar(("Flashing", $"{dam} is under 1.00. Lift, and look for the knock in a log. It stops when {dam} is back at 1.00."),
+            ("At every start", "It flashes three times once the engine runs, which shows that it works."),
+            ("A misfire", $"The car flashes the same light for a bad misfire. Lift then too, and check for codes. Low {dam} doesn't store one."));
+        Warn(DamLight.Tried);
+        Fill();
+    }
+
+    private void Fill()
+    {
+        State.Children.Clear();
+        Buttons.Children.Clear();
+        AddButton("Close", () => DialogResult = false).IsCancel = true;
+        bool on = Doc.LightState == FeatureState.On;
+        if (!on && Doc.WhyNoLight() is { } no) { Say(no, Doc.CanEdit ? "Bad" : "Muted"); return; }
+        var start = DamLight.AboutStart(Doc);
+        Say(start ?? $"This tune starts {Doc.DamWord} at 1.00, so the light only flashes when {Doc.DamWord} drops. Leave {DamLight.StartTableIn(Doc)} at 1.", start == null ? "Muted" : "Warn");
+        if (start != null && DamLight.StartIn(Doc) != null) AddButton("Open the table", () => { ToStart = true; DialogResult = true; });
+        if (!on) { TurnOnButton(() => Doc.SetDamLight(true)); return; }
+        Say("It's on. It has no settings of its own.", "Muted");
+        TurnOffButton($"Turn off the {Doc.Light!.Name}?", "The check engine light works the way the factory has it again. Everything else stays as it is.", () => Doc.SetDamLight(false), Fill);
+    }
+}
+
+/// <summary>Pops and bangs: one pick from Off to Extreme, with what each of them sets beside it.</summary>
+public sealed class PopsAndBangsWindow : RomFeatureWindow
+{
+    public PopsAndBangsWindow(TuneDocument doc) : base(doc, PopsAndBangs.Name, 580)
+    {
+        bool brz = doc.Pops is BrzPops;
+        Para("Keeps the fuel on for a moment after you lift off the gas, and fires it so late that it's still burning when it reaches the exhaust.", false);
+        Para($"No code is added to the ROM. A level changes numbers in tables the ECU already has, and Off puts the factory numbers back.{(doc.MapsOn ? " All maps share it." : "")}", false);
+        InTheCar(("When it pops", $"Each time you lift all the way off the gas, until the fuel is cut. {(doc.Pops!.Automatic ? "It has to be in Drive or manual mode" : "The car has to be in gear")}{(brz && doc.Pops.Automatic ? "." : " and the engine warm.")} {(brz ? "It doesn't pop in neutral or when the car stands still." : "In neutral it's shorter.")}"),
+            ("Slowing down", "The engine holds the car back less until the fuel is cut."),
+            ("Cruise control", "Loud and Extreme can also pop when cruise control lets off, such as downhill."));
+        Warn($"{doc.Pops!.Wear} {PopsAndBangs.Tried} How loud it gets also depends on your exhaust. Factory catalytic converters make it quieter.");
+
+        var now = doc.PopsNow;
+        var no = doc.WhyNoPops();
+        var g = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+        foreach (double w in new double[] { 120, 130, 90, 170 }) g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(w) });
+        void Cell(int row, int col, FrameworkElement what) { while (g.RowDefinitions.Count <= row) g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); Grid.SetRow(what, row); Grid.SetColumn(what, col); g.Children.Add(what); }
+        string[] heads = { "Level", "Fuel stays on for", "Fired at", "When you lift above" };
+        for (int c = 0; c < heads.Length; c++) Cell(0, c, Ui.Text(heads[c], "Muted", 11.5).With(0, 0, 0, 3));
+        PopsLevel? picked = now;
+        AddButton("Cancel", () => DialogResult = false).IsCancel = true;
+        var set = AddButton("Set", () => { if (picked is { } p) Try(() => { Doc.SetPops(p); DialogResult = true; }); }, primary: true);
+        (set.IsDefault, set.IsEnabled) = (true, false);
+        void Row(int row, PopsLevel level, params string[] what)
+        {
+            var pick = new RadioButton { Content = level.ToString(), GroupName = "pops", IsChecked = now == level, IsEnabled = no == null, Margin = new Thickness(0, 4, 0, 4) };
+            pick.Checked += (_, _) => { picked = level; set.IsEnabled = level != now; };
+            Cell(row, 0, pick);
+            for (int c = 0; c < what.Length; c++) { var t = Ui.Text(what[c], level == PopsLevel.Off ? "Muted" : "Text"); t.VerticalAlignment = VerticalAlignment.Center; Cell(row, c + 1, t); }
+        }
+        Row(1, PopsLevel.Off, "Factory", "Factory", "Factory");
+        foreach (var (l, i) in doc.Pops!.Levels.Select((l, i) => (l, i))) Row(i + 2, l.Level, $"{l.Seconds:0.0} s", $"{l.Timing}°", $"{l.From:N0} rpm");
+        State.Children.Add(g);
+        if (no != null) Say(no, doc.CanEdit ? "Bad" : "Muted");
+        else if (now == null) Say("These tables have other numbers in this tune, so it has none of the levels. Picking one replaces those numbers.", "Warn");
     }
 }
 

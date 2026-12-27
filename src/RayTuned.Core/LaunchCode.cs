@@ -36,6 +36,7 @@ public abstract class LaunchCode : AddedCode
                 End = Hex(r.GetProperty("end")),
                 SettingsAt = Hex(r.GetProperty("settingsAt")),
                 _revLimit = Hex(r.GetProperty("revLimit")),
+                Turbo = TurboIn(r),
             };
             t.ReadParts(r, new[] { (t.SettingsAt, Blob(r.GetProperty("settings"))) });
             return t;
@@ -71,8 +72,8 @@ public abstract class LaunchCode : AddedCode
 
     // ------------------------------------------------------------ its two speeds
 
-    /// <summary>The factory rev limit in this ROM. Launch control only works below it.</summary>
-    public double RevLimit(byte[] rom) => Bytes.U16(rom, _revLimit) * RpmPerCount;
+    /// <summary>The factory rev limit in this ROM. Launch control only works below it. A BRZ stores it as a plain number of rpm.</summary>
+    public double RevLimit(byte[] rom) => Turbo ? Bytes.U16(rom, _revLimit) * RpmPerCount : BitConverter.UInt32BitsToSingle(Bytes.U32(rom, _revLimit));
 
     /// <summary>The highest launch rpm worth setting in this ROM: just under the rev limit, in steps of 50.</summary>
     public double HighestRpm(byte[] rom) => Math.Min(HighestLaunchRpm, Math.Floor((RevLimit(rom) - 1) / 50) * 50);

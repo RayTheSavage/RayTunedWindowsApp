@@ -18,9 +18,12 @@ New here? Read [Getting started](getting-started.md), then the page for your cab
 | [Editing a tune](tuning.md) | Tables, editing tools, comparing ROMs, saving, the checks before a save |
 | [Launch control](launch-control.md) | Holding a launch rpm, and flat-foot shift, for the 2015–2021 WRX with a manual gearbox |
 | [Rolling launch](rolling-launch.md) | Building boost while you're moving, with launch control and flat-foot shift, for the same cars |
-| [Map switching and launch control](map-switching.md) | Four maps in one ROM, or two on the 2015–2018 WRX, with launch control and flat-foot shift |
+| [Map switching and launch control](map-switching.md) | Four maps in one ROM, or two on the 2015–2018 WRX, with launch control and flat-foot shift. The maps are also there for [ten with a CVT](supported-cars.md#rom-features-with-a-cvt) |
 | [Boost by gear](boost-by-gear.md) | Less boost in the gears you pick, for the 2015–2021 WRX with a manual gearbox |
-| [Flex fuel](flex-fuel.md) | Fuel and an ethanol map that follow an ethanol sensor, for the same cars |
+| [Flex fuel](flex-fuel.md) | Fuel and an ethanol map that follow an ethanol sensor, for the same cars, the ten with a CVT, and the 2013–2020 BRZ, FR-S and 86 |
+| [Pops and bangs](pops-and-bangs.md) | Pops from the exhaust when you lift off the gas, from mild to extreme, for the same cars and [ten with a CVT](supported-cars.md#rom-features-with-a-cvt) |
+| [DAM warning light](dam-warning-light.md) | The check engine light flashes while DAM is under 1.00, for the same cars and [ten with a CVT](supported-cars.md#rom-features-with-a-cvt) |
+| [ROM features on a BRZ, FR-S or 86](brz-frs-86.md) | Map switching, flex fuel, launch control, pops and bangs and the IAM warning light for the 2013–2020 cars, and what's different there |
 | [Live data and logging](logging.md) | Channels, graphs, the knock panel, alarms, recording, wideband |
 | [Reviewing a log](log-review.md) | Automatic checks, charts, power, acceleration times, comparing pulls, math channels |
 | [Logs on your tables and auto-tune](auto-tune.md) | See a log in the cells, and get suggestions for MAF scaling and timing |

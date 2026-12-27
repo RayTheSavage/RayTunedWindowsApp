@@ -200,6 +200,7 @@ public sealed class SimulatedEcu
     private byte[] HandleCore(byte[] req)
     {
         if (req.Length == 0) return B(0x7F, 0x00, 0x13);
+        if (FlexMark is { } mark && !_inKernel && req.Length == 7 && req.U(0) == 0x23 && req.U(1) == 0x14 && (req.U(2) << 24 | req.U(3) << 16 | req.U(4) << 8 | req.U(5)) == mark.At && req.U(6) == mark.Bytes.Length) return Concat(B(0x63), mark.Bytes);
         if (Denso?.Handle(req, out _later) is { } denso) return denso;
         if (Sh7058?.Handle(req) is { } sh7058) return sh7058;
         // Boot-looped: the kernel doesn't run the normal diagnostic stack — no OBD-II, SSM or UDS identity answers.
@@ -455,6 +456,8 @@ public sealed class SimulatedEcu
 
     /// <summary>The tune in it has flex fuel, so it has the six ethanol values: see <see cref="EthanolChannels"/>.</summary>
     public bool FlexFuel { get; set; }
+    /// <summary>The same for a BRZ, FR-S or 86, which has a mark in its ROM that anyone may read.</summary>
+    public (int At, byte[] Bytes)? FlexMark { get; set; }
 
     /// <summary>SSM read-addresses (A8 00 [addr x3]…): one byte back per address, in order.</summary>
     private byte[] AddressRead(byte[] req)
