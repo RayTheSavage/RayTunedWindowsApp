@@ -5,7 +5,7 @@ using RayTuned.Core;
 // "--part flash" (or roms, logging, features and so on) runs one group; the groups share nothing, so tests/run-checks.ps1 runs them side by side.
 int partAt = Array.IndexOf(args, "--part");
 string? partName = partAt >= 0 ? args[partAt + 1] : null;
-if (partName is not (null or "flash" or "flash2" or "roms" or "logging" or "rest" or "brz" or "brz2" or "cars" or "cars15" or "cars40" or "defs" or "features" or "ai" or "maps" or "light" or "pops" or "cvt" or "na")) { Console.WriteLine($"Unknown part {partName}"); return 2; }
+if (partName is not (null or "flash" or "flash2" or "roms" or "logging" or "rest" or "brz" or "brz2" or "cars" or "cars15" or "cars40" or "defs" or "features" or "ai" or "maps" or "others" or "others2" or "others3" or "others4" or "light" or "pops" or "cvt" or "na")) { Console.WriteLine($"Unknown part {partName}"); return 2; }
 bool Part(string name) => partName == null || partName == name;
 var rootArg = args.Where((_, i) => partAt < 0 || (i != partAt && i != partAt + 1)).FirstOrDefault();
 var root = rootArg ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "GT86 Files");
@@ -20,6 +20,12 @@ void Check(bool ok, string what)
 string wrxRoms = Path.Combine(root, "wrx-2015-2021", "stock-roms");
 string wrxOwn = Path.Combine(root, "wrx-2015-2021", "raytuned-defs", "own");
 string frsRoms = Path.Combine(root, "brz-frs-stock-roms", "roms");
+// Every Subaru ROM there is, of any market. Nearly two thousand files, so only the ones a check needs are opened.
+string masterRoms = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "Stock ROMS (Master)", "Subaru");
+string[] master = Directory.Exists(masterRoms) ? Directory.GetFiles(masterRoms, "*", SearchOption.AllDirectories) : Array.Empty<string>();
+// The calibrations whose ROM is only there.
+string[] alone = { "LF75301K", "LF75400S", "LF75402S", "LF75403S", "LF75402H", "LF79101P", "LF9C101P", "LF9G001T" };
+var added = master.Where(f => alone.Any(Path.GetFileName(f).StartsWith)).ToList();
 string frsEf = Path.Combine(root, "brz-frs-definitions", "EcuFlash", "subaru standard");
 
 // ---- Scaling expressions ----
@@ -683,7 +689,8 @@ if (Part("logging"))
     Check(probe.Contains("22 F182") && probe.Contains($"=> ECU id = {info.RomId}"), "EcuDiag probe reports the resolved ECU id");
     sim.CloseAsync().GetAwaiter().GetResult();
     EthanolChecks.Run(Check);
-    LoggerMatchChecks.Run(Check, new[] { frsRoms, wrxRoms, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "party pack") }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, "*.bin", SearchOption.AllDirectories)));
+    LoggerMatchChecks.Run(Check, new[] { frsRoms, wrxRoms, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "party pack") }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, "*.bin", SearchOption.AllDirectories))
+        .Concat(master.Where(f => Path.GetFileName(f) is var n && (n.StartsWith("L") || n.StartsWith("AF") || n.StartsWith("AV")))));
 }
 
 // ---- Flash crypto: SSM4 block cipher and Feistel seed/key, against the bootloader's own vectors ----
@@ -1227,15 +1234,16 @@ if (Part("rest"))
 }
 
 // ---- map switching, launch control, rolling launch and boost by gear, on the owner's real LF9G002T ROM ----
-if (Part("maps"))
+string[] shares = { "others", "others2", "others3", "others4" };
+if (Part("maps") || shares.Any(Part))
 {
     string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "ROM_LF9G002T_2026-11-28_14-29-44.bin");
     string folder = Path.Combine(root, "wrx-2015-2021", "subaru-dit-defs", "definitions", "ecuflash", "Imperial");
     var lib = new DefinitionLibrary();
     if (Directory.Exists(folder)) { lib.Folders.Add(folder); lib.Refresh(); }
-    var others = new[] { wrxRoms, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "party pack") }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, "*.bin", SearchOption.AllDirectories)).ToList();
+    var others = new[] { wrxRoms, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "party pack") }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, "*.bin", SearchOption.AllDirectories)).Concat(added).ToList();
     if (!File.Exists(file)) Console.WriteLine($"SKIP  {file} not found");
-    else if (File.ReadAllBytes(file) is var rom && lib.MatchesFor(rom).FirstOrDefault() is { } match) { MapSwitchChecks.Run(Check, rom, lib.Resolve(match)); LaunchChecks.Run(Check, rom, lib.Resolve(match)); RollingChecks.Run(Check, rom, lib.Resolve(match)); FlexChecks.Run(Check, rom, lib.Resolve(match)); PhoneRpmChecks.Run(Check, rom, lib.Resolve(match)); GearChecks.Run(Check, rom, lib.Resolve(match)); GearChecks.Others(Check, lib, others); OtherRomChecks.Run(Check, lib, others.Prepend(file)); }
+    else if (File.ReadAllBytes(file) is var rom && lib.MatchesFor(rom).FirstOrDefault() is { } match) { if (Part("maps")) { MapSwitchChecks.Run(Check, rom, lib.Resolve(match)); LaunchChecks.Run(Check, rom, lib.Resolve(match)); RollingChecks.Run(Check, rom, lib.Resolve(match)); FlexChecks.Run(Check, rom, lib.Resolve(match)); PhoneRpmChecks.Run(Check, rom, lib.Resolve(match)); GearChecks.Run(Check, rom, lib.Resolve(match)); GearChecks.Others(Check, lib, others); } for (int n = 0; n < shares.Length; n++) if (Part(shares[n])) OtherRomChecks.Run(Check, lib, others.Prepend(file), n, shares.Length); }
     else Console.WriteLine($"SKIP  no LF9G002T definition in {folder}");
 }
 
@@ -1246,7 +1254,7 @@ if (Part("light") || Part("pops") || Part("cvt"))
     string mine = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "ROM_LF9G002T_2026-11-28_14-29-44.bin");
     var lib = new DefinitionLibrary();
     if (Directory.Exists(folder)) { lib.Folders.Add(folder); lib.Refresh(); }
-    var files = new[] { wrxRoms, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "party pack") }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, "*.bin", SearchOption.AllDirectories)).ToList();
+    var files = new[] { wrxRoms, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "party pack") }.Where(Directory.Exists).SelectMany(d => Directory.GetFiles(d, "*.bin", SearchOption.AllDirectories)).Concat(added).ToList();
     if (File.Exists(mine)) files.Insert(0, mine);
     if (Part("light")) DamLightChecks.Run(Check, lib, files);
     if (Part("pops")) PopsChecks.Run(Check, lib, files);

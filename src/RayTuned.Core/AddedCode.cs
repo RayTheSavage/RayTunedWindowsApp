@@ -27,7 +27,9 @@ public abstract class AddedCode
     /// <summary>Whether the car a data file's entry is for has a turbo. All do that don't say otherwise.</summary>
     protected static bool TurboIn(JsonElement rom) => !rom.TryGetProperty("turbo", out var t) || t.GetBoolean();
     /// <summary>How far setting the launch rpm from a phone has got on a car. It needs a little more code than the feature by itself.</summary>
-    public virtual string PhoneTried => $"{(Driven ? "With " + Name.ToLowerInvariant() : "In this ROM")}, setting the launch rpm from a phone has only run in an emulator, never in a real ECU.";
+    public string PhoneTried => PhoneDriven ? "Setting the launch rpm from a phone has worked on one 2020 WRX." : $"{(Driven ? "With " + Name.ToLowerInvariant() : "In this ROM")}, setting the launch rpm from a phone has only run in an emulator, never in a real ECU.";
+    /// <summary>Whether a phone has set the launch rpm on the car, in this feature.</summary>
+    protected virtual bool PhoneDriven => false;
     /// <summary>Whether it has run on a car at all.</summary>
     protected virtual bool OnTheRoad => true;
 
@@ -56,7 +58,7 @@ public abstract class AddedCode
     /// <summary>Said wherever a ROM with it is saved or written: how much it has been tried, and what a fault could do.</summary>
     public string NotProven => $"{Contents} on. {Tried} {IfItFails}";
     /// <summary>The same for what's in this ROM: a phone may set the launch rpm in it.</summary>
-    public virtual string NotProvenIn(byte[] rom) => PhoneIn(rom) && Driven && !OneForAllIn(rom) ? $"{Contents} on. {Tried} {PhoneTried} {IfThisFails(false)}" : NotProven;
+    public virtual string NotProvenIn(byte[] rom) => PhoneIn(rom) && Driven && !PhoneDriven ? $"{Contents} on. {Tried} {PhoneTried} {IfThisFails(false)}" : NotProven;
     /// <summary>What's in the ROM when it's on, up to the "is" or "are".</summary>
     protected virtual string Contents => Name + " is";
     /// <summary>Said when only part of it is in the ROM.</summary>

@@ -4,8 +4,8 @@ RayTuned can put four maps in one ROM, or two on the 2015–2018 WRX, so you can
 feature adds launch control that builds boost, flat-foot shift, and a [rolling launch](rolling-launch.md) if you want it.
 
 > **It has run on one 2020 WRX so far**, on two drives on December 25, 2026. The map changed from the driver's seat, and the logs show the
-> car using map 2's boost and wastegate tables, and holding a launch rpm set from a phone. That car has calibration `LF9G002T`. On the others, and for flat-foot shift, a different
-> launch rpm for each map (from the tune or a phone), and **Start on the last map used**, it has only run in an emulator. Unlike a change to a table, map switching adds code. If that code has a fault, the engine may stall or not
+> car using map 2's boost and wastegate tables, and holding a launch rpm set from a phone. Since then the phone has set one for each map too. That car has calibration
+> `LF9G002T`. On the others, and for flat-foot shift and **Start on the last map used**, it has only run in an emulator. Unlike a change to a table, map switching adds code. If that code has a fault, the engine may stall or not
 > start. The code sleeps while the engine is off, so you should still be able to write another ROM, but nobody has tried that.
 > [What could go wrong](launch-control.md#if-something-goes-wrong). Have your backup ready, and another way to recover the ECU if you can.
 

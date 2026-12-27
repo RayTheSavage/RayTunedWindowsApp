@@ -39,6 +39,17 @@ static class FlexChecks
     private const int Boot = 0x6000;
     private static string? Says(Action a) { try { a(); return null; } catch (InvalidOperationException e) { return e.Message; } }
 
+    /// <summary>A calibration it's left out for: map switching works, and nothing can turn flex fuel on.</summary>
+    public static void None(Action<bool, string> check, string id, byte[] rom, ResolvedDefinition def)
+    {
+        var doc = new TuneDocument("noflex.bin", (byte[])rom.Clone(), def, null);
+        check(doc.MapSwitching is { CanHaveFlex: false } && doc.WhyNoFlex() == MapSwitching.NoFlexHere && !doc.FlexOn && doc.Flex == null, $"{id}: flex fuel isn't offered ({doc.WhyNoFlex()})");
+        check(Says(() => doc.SetFlexFuel(FlexSettings.Usual)) != null && doc.Work.SequenceEqual(rom), $"{id}: and can't be turned on in the factory ROM");
+        doc.SetMapSwitching(true, null, true, true);
+        var maps = (byte[])doc.Work.Clone();
+        check(Says(() => doc.SetFlexFuel(FlexSettings.Usual with { Input = EthanolInput.LeftTumbleValve })) != null && doc.Work.SequenceEqual(maps) && doc.MapsToPick == doc.MapSwitching!.Maps && doc.Definition.Tables.All(t => t.Category != MapSwitching.FlexFolder), $"{id}: nor with map switching on, where every map can be picked");
+    }
+
     /// <summary>What's checked on every ROM.</summary>
     public static void Each(Action<bool, string> check, string id, byte[] rom, ResolvedDefinition def)
     {

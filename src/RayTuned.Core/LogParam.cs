@@ -242,11 +242,14 @@ public static class SsmAddressBook
     /// <summary>Start of the boost block (low 24 bits of the RAM address) per calibration ID.</summary>
     private static readonly Dictionary<string, int> BoostBlock = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["LF75200S"] = 0xF8B322, ["LF75300H"] = 0xF8B396, ["LF75300S"] = 0xF8B396,
-        ["LF79002P"] = 0xF8B9C4, ["LF79100P"] = 0xF8BA14,
-        ["LF9C001P"] = 0xF8C858, ["LF9C100P"] = 0xF8C858,
+        ["LF75200S"] = 0xF8B322, ["LF75300H"] = 0xF8B396, ["LF75300S"] = 0xF8B396, ["LF75301K"] = 0xF8B396,
+        ["LF79002P"] = 0xF8B9C2, ["LF79100P"] = 0xF8BA12, ["LF79101P"] = 0xF8BA12,
+        ["LF9C001P"] = 0xF8C856, ["LF9C100P"] = 0xF8C856, ["LF9C101P"] = 0xF8C856,
         ["LV9N100B"] = 0xF8A770, ["LV9N101C"] = 0xF8A770, ["LV9N101F"] = 0xF8A770,
     };
+
+    /// <summary>The calibrations whose boost block is known here.</summary>
+    public static IReadOnlyCollection<string> BoostCalibrations => BoostBlock.Keys;
 
     /// <summary>The 24-bit address of <paramref name="key"/> on this ROM, or null if RayTuned doesn't know it.</summary>
     public static int? Address(string? romId, string key, string? calId = null)

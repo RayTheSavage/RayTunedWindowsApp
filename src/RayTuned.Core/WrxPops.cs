@@ -40,12 +40,12 @@ public sealed class WrxPops : PopsAndBangs
 
     internal static IReadOnlyList<WrxPops> Cars { get; } = new WrxPops[]
     {
-        new(0x259B8, 0x289DC, 0x11C98, "LF9G002T", "LF9G003T", "LF9K000E"),
+        new(0x259B8, 0x289DC, 0x11C98, "LF9G001T", "LF9G002T", "LF9G003T", "LF9K000E"),
         new(0x25758, 0x2877C, 0x11C98, "LF9D010h", "LF9D012h"),
-        new(0x243CC, 0x273F0, 0x11C98, "LF9C001P", "LF9C100P", "LF9C102P"),
-        new(0x2438C, 0x273B0, 0x11C98, "LF79100P", "LF79103P"),
+        new(0x243CC, 0x273F0, 0x11C98, "LF9C001P", "LF9C100P", "LF9C101P", "LF9C102P"),
+        new(0x2438C, 0x273B0, 0x11C98, "LF79100P", "LF79101P", "LF79103P"),
         new(0x23BCC, 0x26BF0, 0x11C98, "LF79002P"),
-        new(0x1DE9C, 0x20EC0, 0x11B34, "LF75300S", "LF75300H", "LF75404S", "LF75404H"),
+        new(0x1DE9C, 0x20EC0, 0x11B34, "LF75300S", "LF75300H", "LF75301K", "LF75400S", "LF75402S", "LF75403S", "LF75404S", "LF75402H", "LF75404H"),
         new(0x1D418, 0x2043C, null, "LF75200S"),
         new(0x259B8, 0x289DC, 0x11C98, "LF9G002S", "LF9K000D") { Automatic = true },
         new(0x25758, 0x2877C, 0x11C98, "LF9D030g") { Automatic = true },

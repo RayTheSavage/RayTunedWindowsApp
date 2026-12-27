@@ -570,6 +570,14 @@ internal static class Maps
             await Shot(w, "114-old-maps-dialog");
         });
         await ShotDialog(new SaveTuneWindow(doc, TuneChecks.Run(doc)), "115-old-save");
+        if (doc.MapSwitching is { CanHaveFlex: false })      // left out for this calibration
+        {
+            Check(RowOf(tune, "Flex fuel") == null && RowOf(tune, "Map switching") != null, "old: flex fuel isn't in the list for this ROM");
+            while (doc.CanUndo) doc.Undo();
+            doc.MarkSaved();
+            main.Close();
+            return;
+        }
         await InDialog<FlexFuelWindow>(() => Click(RowOf(tune, "Flex fuel")!), async w =>
         {
             Check(Says(w, "map 2 becomes the ethanol map, so the Cancel button keeps map 1") && Says(w, "Map 2 keeps the tables it has now."), "old: flex fuel takes the second of two maps, and says so");
@@ -688,7 +696,7 @@ internal static class Maps
         await InDialog(main, async w =>
         {
             await Shot(w, "81-maps-dialog-off");
-            Check(Says(w, "Map switching has only run on one 2020 WRX so far.") && Says(w, "can then pick another one for each map, from 2,000 to 6,000 rpm, without writing the ROM again. One launch rpm for all maps, set from a phone, has worked on one 2020 WRX. One for each map has only run in an emulator, never in a real ECU."), "maps: the dialog says how little it has run on a car, and that a phone can set each map");
+            Check(Says(w, "Map switching has only run on one 2020 WRX so far.") && Says(w, "can then pick another one for each map, from 2,000 to 6,000 rpm, without writing the ROM again. Setting the launch rpm from a phone has worked on one 2020 WRX."), "maps: the dialog says how little it has run on a car, and that a phone can set each map");
             // On a small screen the text scrolls and the buttons stay.
             Check(w.MaxHeight == SystemParameters.WorkArea.Height, "maps: the dialog can't be taller than the screen");
             double most = w.MaxHeight;

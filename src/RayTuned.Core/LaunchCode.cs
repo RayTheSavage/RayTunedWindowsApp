@@ -25,11 +25,18 @@ public abstract class LaunchCode : AddedCode
     {
         using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(file) ?? throw new InvalidOperationException(file + " is missing from the build");
         using var doc = JsonDocument.Parse(s);
-        return doc.RootElement.GetProperty("roms").EnumerateArray().Select(r =>
+        static string[] Ids(JsonElement list) => list.EnumerateArray().Select(x => x.GetString()!).ToArray();
+        // A calibration with the same program as the car's hasn't run on a car itself. It gets an entry of its own, so the app can say so.
+        return doc.RootElement.GetProperty("roms").EnumerateArray().SelectMany(r =>
         {
+            var apart = r.TryGetProperty("onlyEmulated", out var e) ? Ids(e) : Array.Empty<string>();
+            return new[] { Ids(r.GetProperty("calIds")).Except(apart).ToArray(), apart }.Where(ids => ids.Length > 0).Select(ids => (r, ids));
+        }).Select(entry =>
+        {
+            var (r, ids) = entry;
             var t = new T
             {
-                CalIds = r.GetProperty("calIds").EnumerateArray().Select(x => x.GetString()!).ToArray(),
+                CalIds = ids,
                 Program = (Hex(r.GetProperty("program")[0]), Hex(r.GetProperty("program")[1])),
                 ProgramSha = r.GetProperty("programSha256").GetString()!,
                 Start = Hex(r.GetProperty("start")),

@@ -90,9 +90,9 @@ writing the ROM again. [Map switching](map-switching.md) has the same tick. It's
 - The ECU keeps the numbers with the key off, next to what it has learned. It forgets them when the battery is disconnected, and when you
   write a tune with another launch rpm on any map.
 
-> **One number for all maps has worked on a real 2020 WRX** (`LF9G002T`): the phone set 3,200 rpm, and the log shows the engine
-> held just above that. RayTuned gives each map its own now. That, the option with rolling launch, and every other calibration
-> have only run in an emulator.
+> **With map switching, it has worked on a real 2020 WRX** (`LF9G002T`): first with one number for all maps, where the phone set 3,200 rpm
+> and the log shows the engine held just above that, and since then with one for each map. The option with rolling launch, and every
+> other calibration, have only run in an emulator.
 
 A phone app has to know about the maps to set them. One that only knows a single launch rpm finds nothing to set in a ROM with map
 switching, so it can't change the wrong map.

@@ -177,7 +177,7 @@ static class MapSwitchChecks
         check(maps.StateOf(hook) == FeatureState.Damaged && maps.StateOf(rom) == FeatureState.Off, "maps: so does one with part of it missing");
         var dam = Open(half);
         check(!dam.MapsOn && dam.StateOf(maps) == FeatureState.Damaged && TuneChecks.Run(dam).Contains(MapSwitching.Broken) && Throws(() => dam.SetMapSwitching(true)), "maps: and RayTuned says so and leaves it alone");
-        check(MapSwitching.For("LF9G001T") == null && MapSwitching.For("LF79110P") == null && MapSwitching.For(new byte[0x200000]) == null, "maps: a calibration it hasn't been worked out for doesn't get it");
+        check(MapSwitching.For("LF9J001E") == null && MapSwitching.For("LF79110P") == null && MapSwitching.For(new byte[0x200000]) == null, "maps: a calibration it hasn't been worked out for doesn't get it");
         check(MapSwitching.For(rom[..0x200000]) == null, "maps: nor does a read that stops after 2 MB");
     }
 

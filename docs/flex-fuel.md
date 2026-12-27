@@ -8,7 +8,8 @@ engine the fuel that mixture needs, and mixes in a second set of boost, timing a
 > [map switching](map-switching.md), it adds code, and a fault in that could make the engine stall or not start.
 > [What could go wrong](launch-control.md#if-something-goes-wrong). Try it on a bench ECU first, and have your backup ready.
 
-It works on the 2015–2021 WRX with a manual gearbox. [Which calibrations](launch-control.md#which-cars). It's also there for
+It works on the 2015–2021 WRX with a manual gearbox, but not on every calibration that has the other features:
+[which ones](launch-control.md#which-cars). It's also there for
 [ten calibrations with a CVT](supported-cars.md#rom-features-with-a-cvt), but only with a **0–5 V sensor**, not with a CAN box. The 2013–2020
 BRZ, FR-S and 86 have it too, with either: [what's different there](brz-frs-86.md#flex-fuel).
 

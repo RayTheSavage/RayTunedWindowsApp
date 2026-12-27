@@ -113,8 +113,8 @@ static class GearChecks
     {
         var known = new Dictionary<string, int>
         {
-            ["LF75200S"] = 0x1D476, ["LF75300H"] = 0x1DEFA, ["LF75300S"] = 0x1DEFA, ["LF75404S"] = 0x1DEFA, ["LF75404H"] = 0x1DEFA, ["LF79002P"] = 0x23C2A, ["LF79100P"] = 0x243EA, ["LF79103P"] = 0x243EA,
-            ["LF9C001P"] = 0x2442A, ["LF9C100P"] = 0x2442A, ["LF9C102P"] = 0x2442A, ["LF9D010h"] = 0x257B6, ["LF9D012h"] = 0x257B6, ["LF9G003T"] = 0x25A16, ["LF9K000E"] = 0x25A16,
+            ["LF75200S"] = 0x1D476, ["LF75300H"] = 0x1DEFA, ["LF75300S"] = 0x1DEFA, ["LF75301K"] = 0x1DEFA, ["LF75400S"] = 0x1DEFA, ["LF75402S"] = 0x1DEFA, ["LF75403S"] = 0x1DEFA, ["LF75402H"] = 0x1DEFA, ["LF75404S"] = 0x1DEFA, ["LF75404H"] = 0x1DEFA, ["LF79002P"] = 0x23C2A, ["LF79100P"] = 0x243EA, ["LF79101P"] = 0x243EA, ["LF79103P"] = 0x243EA,
+            ["LF9C001P"] = 0x2442A, ["LF9C100P"] = 0x2442A, ["LF9C101P"] = 0x2442A, ["LF9C102P"] = 0x2442A, ["LF9D010h"] = 0x257B6, ["LF9D012h"] = 0x257B6, ["LF9G001T"] = 0x25A16, ["LF9G003T"] = 0x25A16, ["LF9K000E"] = 0x25A16,
             ["LF75500T"] = 0x1DEFA, ["LF79110N"] = 0x243EA, ["LF9C200N"] = 0x2442A, ["LF9D030g"] = 0x257B6, ["LF9G002S"] = 0x25A16, ["LF9K000D"] = 0x25A16,
         };
         int manual = 0, other = 0; var wrong = new List<string>(); var seen = new HashSet<string>();

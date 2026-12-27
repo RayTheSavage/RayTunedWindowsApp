@@ -37,7 +37,8 @@ public sealed class MapSwitching : AddedCode
     private sealed record Switched(int Address, int Size, bool TwoAxes, int[] Descriptors);
 
     public override string Name => "Map switching";
-    public override string PhoneTried => Driven ? "One launch rpm for all maps, set from a phone, has worked on one 2020 WRX. One for each map has only run in an emulator, never in a real ECU." : base.PhoneTried;
+    /// <summary>One for all maps on 25 December 2026, and since then one for each map.</summary>
+    protected override bool PhoneDriven => Driven;
     public override string Folder => Category;
     protected override string Contents => Automatic ? "Map switching is" : "Map switching and launch control are";
     public override string Tried => Automatic && Turbo ? "Map switching has run on one 2020 WRX with a manual gearbox. For a CVT it has only run in an emulator, never in a real ECU, and the gearbox's own computer wasn't part of that." : base.Tried;
@@ -50,7 +51,7 @@ public sealed class MapSwitching : AddedCode
     public string NoLaunch => $"Launch control{(Turbo ? ", rolling launch" : "")} and flat-foot shift need a clutch, so there are none for a car with {Gearbox}.";
     /// <summary>Whether it can come with rolling launch, which builds boost.</summary>
     public bool CanRoll => Turbo && !Automatic;
-    /// <summary>Whether flex fuel has been worked out for this car.</summary>
+    /// <summary>Whether flex fuel has been worked out for this car, and is offered for it.</summary>
     public bool CanHaveFlex => _flex != null;
     public const string NoFlexHere = "Flex fuel hasn't been worked out for this car.";
     public const string NoCanBox = "A CAN box can't be used on a car with a CVT, because the ECU needs its CAN mailboxes for the gearbox. Use a 0–5 V sensor.";
@@ -88,11 +89,19 @@ public sealed class MapSwitching : AddedCode
     {
         using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("map-switching.json") ?? throw new InvalidOperationException("map-switching.json is missing from the build");
         using var doc = JsonDocument.Parse(s);
-        return doc.RootElement.GetProperty("roms").EnumerateArray().Select(r =>
+        static string[] Ids(JsonElement list) => list.EnumerateArray().Select(x => x.GetString()!).ToArray();
+        // Flex fuel can be left out for some of the calibrations that share a program. Those get an entry of their own, the same in all else.
+        return doc.RootElement.GetProperty("roms").EnumerateArray().SelectMany(r =>
         {
+            var without = r.TryGetProperty("withoutFlex", out var w) ? Ids(w) : Array.Empty<string>();
+            var with = Ids(r.GetProperty("calIds")).Except(without).ToArray();
+            return new[] { (Ids: with, Flex: true), (Ids: without, Flex: false) }.Where(x => x.Ids.Length > 0).Select(x => (r, x.Ids, x.Flex));
+        }).Select(entry =>
+        {
+            var (r, ids, withFlex) = entry;
             var m = new MapSwitching
             {
-                CalIds = r.GetProperty("calIds").EnumerateArray().Select(x => x.GetString()!).ToArray(),
+                CalIds = ids,
                 Automatic = r.TryGetProperty("cvt", out _) || r.TryGetProperty("automatic", out _),
                 Turbo = TurboIn(r),
                 Maps = r.GetProperty("maps").GetInt32(),
@@ -111,7 +120,7 @@ public sealed class MapSwitching : AddedCode
                 _tables = r.GetProperty("tables").EnumerateArray().Select(t => new Switched(Hex(t[0]), t[1].GetInt32() * t[2].GetInt32() * t[3].GetInt32(), t[2].GetInt32() > 1, t[4].EnumerateArray().Select(Hex).ToArray())).ToArray(),
             };
             m.ReadParts(r, Blocks(r.GetProperty("settings")));
-            m._flex = r.TryGetProperty("flex", out var flex) ? m.ReadFlex(flex) : null;
+            m._flex = withFlex && r.TryGetProperty("flex", out var flex) ? m.ReadFlex(flex) : null;
             return m;
         }).ToArray();
     }
@@ -196,7 +205,7 @@ public sealed class MapSwitching : AddedCode
     }
 
     public override string NotProvenIn(byte[] rom) => !FlexIn(rom) ? base.NotProvenIn(rom) : $"Map switching{(Automatic ? "" : ", launch control")} and flex fuel are on. "
-        + (Turbo ? $"{Tried} {(PhoneIn(rom) ? PhoneTried + " " : "")}{FlexTried}" : "None of it has run in a real ECU, only in an emulator. " + WrongReading) + " " + IfThisFails(false);
+        + (Turbo ? $"{Tried} {(PhoneIn(rom) && !PhoneDriven ? PhoneTried + " " : "")}{FlexTried}" : "None of it has run in a real ECU, only in an emulator. " + WrongReading) + " " + IfThisFails(false);
 
     // ------------------------------------------------------------ on, off, or neither
 

@@ -9,16 +9,24 @@ static class DamLightChecks
     {
         ["LF75200S"] = "63bf3d297d8c0c52d6567decc2b0a4632e7b1dd578dbb7c7b524ddca87deb90b",
         ["LF75300H"] = "ad90514ebf690f3a9c75522dbac20f581362560c9d2ffca84d69b75f2c934e58",
+        ["LF75301K"] = "7d356baf1d4163694ebeeb228173fdb867dfbdca406ca12ef9e34d83400ce058",
+        ["LF75400S"] = "6a4daff2693ae1fbac4dab625a880fec61c4adc4c2511377b35e649f380edc67",
+        ["LF75402H"] = "17ba5c7779d3bfe77b72db80a433d97b4d7901bce9242c1e575372ddfcdd1034",
+        ["LF75402S"] = "7106f070d0f90ffe668233b022ada46bc5cff8d41ddb1b53e4cc372edac13837",
+        ["LF75403S"] = "8a628e32f4b0befea175581c58de233af00d321306ac59379dc6a0f072fb0ddb",
         ["LF75300S"] = "b88b434d05bfbb28b2a4a08ab851d3364a0187139e0765d9dbadccec2de03676",
         ["LF75404H"] = "8e797129cae62b428d8b6f9daa420535b640542c3834bc6b9ea7c5a52e5e56d7",
         ["LF75404S"] = "4270d964d8514d76f28ad6d5e66b74ed7cf59510aa5ffb1e26ff5239fa416882",
         ["LF79002P"] = "822b72c2ead2b0b0a83942e89a82175fbede12bbf4197a413fbc185711a72fbb",
         ["LF79100P"] = "106b246d78a88d259ff941f81262720c1db0276c6ebad452522396fe72f5c84f",
+        ["LF79101P"] = "3f89edff3edfbe51673686241731c8d075db48201b919a968c1b09a8bc37ca23",
         ["LF79103P"] = "a9483eaaf97aae60b0c50d185d9e44d0350272eaeba87159b26347aee7f74633",
         ["LF9C001P"] = "f8288a972b889f34392dac738b334d37694c4d7f1eb0ad39fadcba10d0a1aeb1",
         ["LF9C100P"] = "63e8ad939934e07f33c7f4c4ae638eecede64cc252d07b2077b3f788b489fa20",
+        ["LF9C101P"] = "d1fb6ec524e0696c5d44526b98ad7cf8a7b3c083f81d19ca745c1795466c9f24",
         ["LF9C102P"] = "d2d6fe937a872e6e97aca110ed030df0e4e5c8280275575265671b219b710cd3",
         ["LF9D012h"] = "118b382b005c96e883c0b7f303c8f56fe02542f0ea8fe3a1b0079f46465d2d7d",
+        ["LF9G001T"] = "1dc741cd337ea4c3a07bf36e6d2181a9a5dc4f097b5bb7d2351109728b46876e",
         ["LF9G002T"] = "c891968169ceb7e81a9da20bf72cc1f8e92b82633e3d2fa9b15f41c8e09b01ff",
         ["LF9G003T"] = "f209486fa0eebe2674f81906e0f7da02ff3458f803ecf9a9f4c43460fa634b26",
         ["LF9K000E"] = "3b3a6739fb7c721bbe52b0ce3f009d90fbefd78aa413a736b04e3a679e524603",
@@ -80,6 +88,7 @@ static class DamLightChecks
             ("map switching", (d, on) => d.SetMapSwitching(on)),
             ("flex fuel", (d, on) => { if (on) d.SetFlexFuel(d.MapSwitching!.UsualFlex); else d.SetMapSwitching(false); }),
         };
+        if (doc.MapSwitching?.CanHaveFlex == false) others = others.Where(o => o.Name != "flex fuel").ToArray();
         foreach (var (name, set) in others)
         {
             var only = Open(rom); set(only, true); var alone = (byte[])only.Work.Clone();

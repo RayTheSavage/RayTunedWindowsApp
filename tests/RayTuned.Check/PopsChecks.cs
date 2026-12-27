@@ -9,16 +9,24 @@ static class PopsChecks
     {
         ["LF75200S"] = "12c1ecb0faf91086ab87d46d17ac8a1ac8808ae46f6b828771a18f25b3342f2e",
         ["LF75300H"] = "b73468ff776e0ff3ef18aa79eaa6a7f9c4a27c3d921d02da53f4ad8fb10ea63e",
+        ["LF75301K"] = "49eecf480842081169087d0c947630d8f2feebd8fd890ba1c0ca74e23ca0b4ea",
+        ["LF75400S"] = "b5dd7fe543a298b958a556b47699b5f13a0518f66fab09195f64436adc5b7c69",
+        ["LF75402H"] = "a1f87afba74a60e2cbfc18b97e05e06446e03fbe4aaf26772e47cb941f293a1d",
+        ["LF75402S"] = "7951bbf5d2e7458c82ad47e5f7e2cb9d64b2587e3f6b25e7aacabeb70489316a",
+        ["LF75403S"] = "334e9bfe34b8643ebbd9c2eae1096476df835712a072ead94d769f447484e010",
         ["LF75300S"] = "b8d75f614bcaf7f2bdc6670c15a1164db1da48cb1fefa166af0393e3bb34166c",
         ["LF75404H"] = "ae7fcd6d5318040a52091c02024eb022f3416f747de9b652d61b2b4ec23a02cc",
         ["LF75404S"] = "24f303ba70f7413c2cf54a913004b49c2b55932464d774016c9881d84fa2c862",
         ["LF79002P"] = "8d65c061d5494ad99e4d5412893ad10b4f13c58ed1fa07cc60a8111471314a01",
         ["LF79100P"] = "668f67223c4d60218dd0f0fcc0e0ccfbd80da91bcd91570eaaca8e2518b22655",
+        ["LF79101P"] = "432d3e0b01bfe58f0f21b65e3340bd0d683acdea93972c430384bc0f33fc21cc",
         ["LF79103P"] = "df843bd598d8709508708dae7d039d0a9cf393a6c7032e39c92829d2a1b3de9f",
         ["LF9C001P"] = "35e91c6ec8a227f0f4271c8d1d8e26cfa45a036362d4232b45e9ca2fc6121792",
         ["LF9C100P"] = "731a779d50f3fd7eba73dbc3d2fff3524ef01dc2a75fba506e3cb6b65cf34b7e",
+        ["LF9C101P"] = "987d7123cd45ab0c2227f8a845074cda01fdc0bd46a025be1c6fbc65777592de",
         ["LF9C102P"] = "d4d18ace4908071ee188222387da1c6cd2e1768835186efa542d327008b625fa",
         ["LF9D012h"] = "636f983472decdd95f1254180fc2f058ed42ce87c675541f965f7e1f8fc0ddaf",
+        ["LF9G001T"] = "f430365e44c3c6096e0c61fef2c381edd2ac5a3dee9d126b93a2c6236d4fa449",
         ["LF9G002T"] = "96562cd8944fe4aad0eb44d934a6e3b0067c133182682f0e5ad80d11425ab418",
         ["LF9G003T"] = "f170e684939ae2428a1583e19994d262aba3fe0724533c620a0f94cc97cfa31c",
         ["LF9K000E"] = "3187f21925faf828b4d9bbd151c731eba8144ec4d048519e2ff008e2f44204ba",
@@ -95,6 +103,7 @@ static class PopsChecks
             ("map switching", (d, on) => d.SetMapSwitching(on)),
             ("flex fuel", (d, on) => { if (on) d.SetFlexFuel(d.MapSwitching!.UsualFlex); else d.SetMapSwitching(false); }), others[^1],
         };
+        if (doc.MapSwitching?.CanHaveFlex == false) others = others.Where(o => o.Name != "flex fuel").ToArray();
         foreach (var (name, set) in others)
         {
             var last = New(rom); set(last, true); var alone = (byte[])last.Work.Clone(); last.SetPops(PopsLevel.Extreme);

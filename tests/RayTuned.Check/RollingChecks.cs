@@ -170,7 +170,7 @@ static class RollingChecks
             var call = (byte[])doc.Work.Clone(); Array.Copy(rom, at, call, at, at == 0x8ED90 ? 4 : 6);
             check(AddedCode.In(call) is (RollingLaunch, FeatureState.Damaged), $"rolling: so does one without its change at {at:X}");
         }
-        check(RollingLaunch.For("LF9G001T") == null && RollingLaunch.For(new byte[0x200000]) == null && RollingLaunch.For(rom[..0x200000]) == null, "rolling: other calibrations and part reads don't get it");
+        check(RollingLaunch.For("LF9J001E") == null && RollingLaunch.For(new byte[0x200000]) == null && RollingLaunch.For(rom[..0x200000]) == null, "rolling: other calibrations and part reads don't get it");
     }
 
     /// <summary>What it says as it refuses, or null if it doesn't.</summary>

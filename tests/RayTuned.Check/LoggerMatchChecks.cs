@@ -43,7 +43,7 @@ static class LoggerMatchChecks
                 var got = SubUdsDef.ForEcu(defs, make(i), cal);
                 if (got.Count == 0) unsure++; else if (Right(i, got)) same++; else wrong++;
             }
-            check(wrong == 0 && same > 100, $"logger match: tuned ({name}), ID not known: {same} of {open.Count} matched, {unsure} left on standard OBD-II, {wrong} wrong");
+            check(wrong == 0 && same > open.Count / 3, $"logger match: tuned ({name}), ID not known: {same} of {open.Count} matched, {unsure} left on standard OBD-II, {wrong} wrong");
         }
 
         // The ID isn't in the file: an ECU newer than the definitions, or an old file. This is what used to log another car's knock.
@@ -72,13 +72,22 @@ static class LoggerMatchChecks
         check(EcuMatch.Find(defs, "CD29B07087", "LF9G002T") is { Note.Length: > 0 } m && m.Explain.Contains("CD29B07107") && EcuMatch.Find(defs, "CD29B07107", "LF9G002T").Note == ""
               && EcuMatch.Find(defs, "A929703087", "ZA1JF00C").WhyStandard.Contains("tune changed"), "logger match: the screen says when a car was matched another way, and why it wasn't");
 
+        check(EcuMatch.Find(defs, "A669B07007", "LF75301K").Kind == EcuMatchKind.Exact && EcuMatch.Find(defs, "A669B06F87", "LF75301K") is { Kind: EcuMatchKind.Calibration, EcuId: "A669B07007" }, "logger match: a 2016 WRX from Singapore, stock and tuned");
+
+        // Without a match in the logger file, target boost and wastegate duty come from our own table. The two have to agree.
+        long? Listed(string cal, string id) => defs.Where(d => d.Id == id && d.Addresses.ContainsKey(EcuIds.ForCalibration(cal)!)).Select(d => (long?)d.Addresses[EcuIds.ForCalibration(cal)!].Address).FirstOrDefault();
+        var apart = SsmAddressBook.BoostCalibrations.Where(c => (0xFF000000L | SsmAddressBook.Address(null, "targetBoost", c)!.Value) != Listed(c, "E6")
+            || (0xFF000000L | SsmAddressBook.Address(null, "wgdc", c)!.Value) != Listed(c, "L13")).ToList();
+        check(SsmAddressBook.BoostCalibrations.Count >= 13 && apart.Count == 0, $"logger match: our own boost addresses are the logger file's, on {SsmAddressBook.BoostCalibrations.Count} calibrations{(apart.Count > 0 ? ", but not " + string.Join(", ", apart) : "")}");
+
         // Each stock ROM holds its own ID after the same few bytes. It has to be the table's.
         int read = 0; var off = new List<string>();
         foreach (var f in roms)
         {
             if (new FileInfo(f).Length is not (0x140000 or 0x200000 or 0x280000)) continue;
             var b = File.ReadAllBytes(f);
-            var name = Regex.Match(System.Text.Encoding.Latin1.GetString(b), @"ZA1J[A-Z0-9]{4}|(?<![A-Z0-9])L[FVTG][0-9A-Z]{2}[0-9A-F][0-9]{2}[A-Za-z](?![A-Za-z0-9])").Value;
+            var called = Path.GetFileName(f) is { Length: > 8 } n && EcuIds.Calibrations.ContainsKey(n[..8]) && b.AsSpan().IndexOf(System.Text.Encoding.ASCII.GetBytes(n[..8])) >= 0 ? n[..8] : null;
+            var name = called ?? Regex.Match(System.Text.Encoding.Latin1.GetString(b), @"ZA1J[A-Z0-9]{4}|(?<![A-Z0-9])L[FVTG][0-9A-Z]{2}[0-9A-F][0-9]{2}[A-Za-z](?![A-Za-z0-9])").Value;
             if (EcuIds.ForCalibration(name) is not { Length: > 0 } id) continue;
             read++;
             if (b.AsSpan().IndexOf(Convert.FromHexString(id)) < 0) off.Add(name);

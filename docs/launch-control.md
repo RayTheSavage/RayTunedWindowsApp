@@ -100,25 +100,27 @@ Select **Manage…**, then **Turn off…**. The program is the factory one again
 
 ## Which cars
 
-Launch control, [rolling launch](rolling-launch.md) and [map switching](map-switching.md) are there for these calibrations, all US cars with a
-manual gearbox:
+Launch control, [rolling launch](rolling-launch.md) and [map switching](map-switching.md) are there for these calibrations, all with a manual
+gearbox. All but one are US cars:
 
-Year | Calibrations | Maps
----|---|---
-2015 | `LF75200S`, `LF75300S`, `LF75404S` | 2
-2016 | `LF75300H`, `LF75404H` | 2
-2017 | `LF79002P`, `LF79100P`, `LF79103P` | 2
-2018 | `LF9C001P`, `LF9C100P`, `LF9C102P` | 2
-2019 | `LF9D010h`, `LF9D012h` | 4
-2020 | `LF9G002T`, `LF9G003T` | 4
-2021 | `LF9K000E` | 4
+Year | Calibrations | Without flex fuel | Maps
+---|---|---|---
+2015 | `LF75200S`, `LF75300S`, `LF75404S` | `LF75400S`, `LF75402S`, `LF75403S` | 2
+2016 | `LF75300H`, `LF75404H` | `LF75402H`, and `LF75301K` from Singapore | 2
+2017 | `LF79002P`, `LF79100P`, `LF79103P` | `LF79101P` | 2
+2018 | `LF9C001P`, `LF9C100P`, `LF9C102P` | `LF9C101P` | 2
+2019 | `LF9D010h`, `LF9D012h` | | 4
+2020 | `LF9G002T`, `LF9G003T` | `LF9G001T` | 4
+2021 | `LF9K000E` | | 4
+
+The ones under **Without flex fuel** have everything else. [Flex fuel](flex-fuel.md) is left out of them for now.
 
 **Only `LF9G002T` has been tried in a car**, with rolling launch and map switching. On all the others they've only run in an emulator, on
 that calibration's own program. They all passed the same tests, but an emulator isn't a car. If you try one of these, have a way to
 recover the ECU, and [tell us how it went](testing.md).
 
 The code is made for each program separately, because each is laid out differently. RayTuned offers it only where that has been worked
-out and tested, and refuses a ROM whose program another tool has changed. For other calibrations it needs a factory ROM to work from, and we
-don't have one of those. Cars with a CVT have no clutch to launch with, but some of them have
+out and tested, and refuses a ROM whose program another tool has changed. Another calibration has to go
+through the same tests first, with its own factory ROM. Cars with a CVT have no clutch to launch with, but some of them have
 [the maps and three other features](supported-cars.md#rom-features-with-a-cvt). The BRZ, FR-S and 86 have
 [a page of their own](brz-frs-86.md).

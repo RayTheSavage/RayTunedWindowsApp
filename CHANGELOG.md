@@ -27,8 +27,14 @@
 - **Live data and logs never use another car's addresses.** When the logger definitions didn't list an ECU's ID, RayTuned went by the most
   similar one, and could show wrong knock or timing without saying so. That could happen with a calibration that isn't in the definitions, and
   with some tunes, because they change the ID. Now it goes by the calibration, and the live screen says so. If it can't be sure, it reads the
-  standard OBD-II values. **Some tuned turbo cars that showed knock before won't until their calibration is added.** The 2020 WRX (`LF9G002T`)
-  was right all along, and still is.
+  standard OBD-II values. The table of ECU IDs behind it covers 213 of the 292 older turbo calibrations. **Some tuned cars with one of the other 79
+  that showed knock before won't until it's added.** The 2020 WRX (`LF9G002T`) was right all along, and still is.
+- **Eight more manual WRX calibrations have the ROM features**: launch control, rolling launch, map switching, boost by gear, pops and bangs and the
+  DAM warning light. They're the US `LF75400S`, `LF75402S` and `LF75403S` (2015), `LF75402H` (2016), `LF79101P` (2017), `LF9C101P` (2018) and
+  `LF9G001T` (2020), and `LF75301K` (2016) from Singapore. Each runs the same program as one that had them already. Flex fuel is left out of these
+  eight for now. **Emulator only, never on a car.**
+- **Target boost and wastegate duty on the 2017 and 2018 WRX** came from a place 2 bytes off, on a car that isn't in the logger definitions. A car
+  that is, which is nearly every one, was right all along.
 
 ## 0.2.1
 
@@ -47,8 +53,8 @@
   control that builds boost, flat-foot shift, and rolling launch if you want it. It starts on map 1, or on the last map used if you tick
   that. See [Map switching and launch control](docs/map-switching.md).
 - **The launch rpm from a phone**, for rolling launch and map switching: tick it, write the ROM once, and a phone app that supports it can change
-  the launch rpm without another write. With map switching, each map has its own. It's off until you tick it. One number for all maps has
-  worked on one 2020 WRX. One for each map has only run in an emulator. See [The launch rpm from a phone](docs/rolling-launch.md#the-launch-rpm-from-a-phone).
+  the launch rpm without another write. With map switching, each map has its own. It's off until you tick it. It has worked on one
+  2020 WRX with map switching. With rolling launch by itself it has only run in an emulator. See [The launch rpm from a phone](docs/rolling-launch.md#the-launch-rpm-from-a-phone).
 - **Boost by gear** for every 2015–2021 WRX with a manual gearbox. It uses the ECU's own torque limit for each gear, a
   table Jengacat found, and says what boost each gear gets. No code is added. See
   [Boost by gear](docs/boost-by-gear.md).

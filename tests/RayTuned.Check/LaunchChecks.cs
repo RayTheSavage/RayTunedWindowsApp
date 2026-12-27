@@ -111,7 +111,7 @@ static class LaunchChecks
         check(Says(() => dam.SetLaunchControl(new(4000))) == LaunchControl.Broken && Says(() => dam.SetMapSwitching(true)) == LaunchControl.Broken, "launch: and leaves it alone, for map switching too");
         var call = (byte[])doc.Work.Clone(); Array.Copy(rom, 0xDE59C, call, 0xDE59C, 6);
         check(launch.StateOf(call) == FeatureState.Damaged, "launch: so does one with one of its two calls missing");
-        check(LaunchControl.For("LF9G001T") == null && LaunchControl.For(new byte[0x200000]) == null && LaunchControl.For(rom[..0x200000]) == null, "launch: other calibrations and part reads don't get it");
+        check(LaunchControl.For("LF9J001E") == null && LaunchControl.For(new byte[0x200000]) == null && LaunchControl.For(rom[..0x200000]) == null, "launch: other calibrations and part reads don't get it");
     }
 
     /// <summary>What it says as it refuses, or null if it doesn't.</summary>
