@@ -33,9 +33,9 @@ public sealed record EcuInfo(
     /// <summary>The ECU can be read with one of FastECU's methods.</summary>
     public bool CanRead => Layout is { Method: not EcuMethod.None };
 
-    /// <summary>Why RayTuned won't write to this car, or null. 2022 and newer cars aren't written yet, whatever they report.</summary>
+    /// <summary>Why RayTuned won't write to this car, or null. 2022 and newer cars aren't written yet, whatever they report, nor is the Legacy XT or Outback XT.</summary>
     public string? NoWrite =>
-        Family is { Is2022OrNewer: true } || Vehicle.Year >= 2022 || Vehicle.Platform is Platform.WrxVb or Platform.BrzGen2 ? CalFamily.NoWrite2022 : null;
+        Vehicle.Year >= 2022 || Vehicle.Platform is Platform.WrxVb or Platform.BrzGen2 ? CalFamily.NoWrite2022 : Family?.NoWrite;
 
     /// <summary>A Subaru engine ECU answered (ROM ID or cal ID) and the VIN isn't some other make.</summary>
     public bool IsSubaruEcu =>

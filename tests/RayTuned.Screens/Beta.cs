@@ -38,7 +38,35 @@ internal static class Beta
     private static bool Shows(DependencyObject root, string text) => Find<TextBlock>(root).Any(x => x.IsVisible && x.Text.Contains(text));
     private static ReportWindow? Report => Application.Current.Windows.OfType<ReportWindow>().SingleOrDefault();
 
-    private const string NotWritten = "hasn't written to this kind of ECU";
+    private const string NotWritten = "Beta: RayTuned hasn't written to";
+
+    /// <summary>A Legacy XT or Outback XT, which can be read but not written: the Flash page says why, before anything is sent. Needs the ROM of one.</summary>
+    public static async Task NotYet(MainWindow main, string rom)
+    {
+        var bytes = File.ReadAllBytes(rom);
+        var flashing = new List<string>();   // connecting starts live data, which unlocks the ECU for that, so only what a write sends counts
+        var ecu = new SimulatedEcu(() => bytes) { EngineRpm = 0 };
+        ecu.Answer = q => { if (q is [0x10, 0x02 or 0x42 or 0x43, ..] or [0x34 or 0x31 or 0xB6 or 0x37, ..]) lock (flashing) flashing.Add(Convert.ToHexString(q)); return null; };
+        var cable = (ComboBox)main.FindName("CmbCable");
+        var pretend = new AdapterChoice { Name = "Test cable (COM9)", Detail = "", Wired = true, Create = () => new SimulatedTransport(ecu) };
+        cable.ItemsSource = new[] { pretend, Adapters.Simulator }; cable.SelectedItem = pretend;
+        await main.ConnectAsync();
+        main.Go("flash");
+        main.Flash.LoadBackupFile(rom);
+        main.Flash.UseFile(rom);
+        await Until(() => Shows(main.Flash, CalFamily.NoWriteLegacyXt), "not yet: the Flash page says why this car isn't written", 10);
+        await Task.Delay(500);
+        Check(Find<TextBlock>(main.Flash).Count(x => x.IsVisible && x.Text.Contains(CalFamily.NoWriteLegacyXt)) == 1 && !Shows(main.Flash, NotWritten), "not yet: once, and without a note about trying it");
+        Check(new[] { "Write to the car", "Test write" }.All(b => ButtonNamed(main.Flash, b) is not { IsEnabled: true }) && ButtonNamed(main.Flash, "Read from the car") is { IsEnabled: true }, "not yet: it can be read, but not written or test-written");
+        await Shot(main, "85-not-yet");
+        var said = Press("OK");
+        Click(ButtonNamed(main.Flash, "Write the backup back")!);
+        await Until(() => said() != null, "not yet: writing the backup back answers", 10);
+        Check(said()!.Contains(CalFamily.NoWriteLegacyXt) && !said()!.Contains("This erases"), "not yet: with a no, not a question");
+        await main.ConnectAsync();
+        Check(flashing.Count == 0 && ecu.WrittenCode().Length == 0, $"not yet: nothing of a write was sent {string.Join(" ", flashing)}");
+        main.Go("tune");
+    }
 
     /// <summary>The note about a kind of ECU that hasn't been written in a real car. Needs the ROM of one.</summary>
     public static async Task Note(MainWindow main, string rom)
@@ -50,7 +78,7 @@ internal static class Beta
         await main.ConnectAsync();
         main.Go("flash");
         await Until(() => Shows(main.Flash, NotWritten), "note: the Flash page says writing isn't proven on this kind of ECU", 10);
-        Check(Shows(main.Flash, "hasn't read this kind of ECU"), "note: nor reading");
+        Check(Shows(main.Flash, "Beta: RayTuned hasn't read"), "note: nor reading");
         main.Flash.LoadBackupFile(rom);
         main.Flash.UseFile(rom);
         var write = ButtonNamed(main.Flash, "Write to the car")!;

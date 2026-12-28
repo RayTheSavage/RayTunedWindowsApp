@@ -34,6 +34,8 @@ public sealed class HistoryEntry
     public string File { get; set; } = "";
     public string Sha { get; set; } = "";
     public int Size { get; set; }
+    /// <summary>The hash of what the file had ahead of the ROM, which is kept beside it. Null for a file that is only the ROM. See <see cref="RomFile"/>.</summary>
+    public string? Front { get; set; }
     public string Note { get; set; } = "";
     /// <summary>What changed since <see cref="Against"/>. Null until it has been worked out, or when there's nothing to compare with.</summary>
     public List<HistoryChange>? Changes { get; set; }
@@ -77,7 +79,7 @@ public sealed class TuneHistory
     }
 
     /// <summary>Adds an entry with its ROM. A save of exactly what was saved last isn't a new entry. Never throws: a full disk mustn't look like a failed write to the car.</summary>
-    public HistoryEntry? Add(HistoryKind kind, byte[] rom, string file, string? car = null, string? vin = null, bool simulated = false, string note = "", DateTime? when = null)
+    public HistoryEntry? Add(HistoryKind kind, byte[] rom, string file, string? car = null, string? vin = null, bool simulated = false, string note = "", DateTime? when = null, byte[]? front = null)
     {
         HistoryEntry e;
         try
@@ -86,11 +88,11 @@ public sealed class TuneHistory
             e = new HistoryEntry
             {
                 When = when ?? DateTime.Now, Kind = kind, Car = car, VinEnd = LogMeta.EndOf(vin), Simulated = simulated,
-                CalId = RomLayout.For(rom)?.CalId(rom)?.Trim() ?? "", File = file, Sha = sha, Size = rom.Length, Note = note.Trim(),
+                CalId = RomLayout.For(rom)?.CalId(rom)?.Trim() ?? "", File = file, Sha = sha, Size = rom.Length, Note = note.Trim(), Front = front == null ? null : Hash(front),
             };
             lock (_lock)
             {
-                if (kind == HistoryKind.Saved && _all.LastOrDefault(x => x.Kind == HistoryKind.Saved && x.CalId == e.CalId) is { } last && last.Sha == sha && last.File == file)
+                if (kind == HistoryKind.Saved && _all.LastOrDefault(x => x.Kind == HistoryKind.Saved && x.CalId == e.CalId) is { } last && last.Sha == sha && last.File == file && last.Front == e.Front)
                 {
                     if (e.Note.Length == 0) return last;
                     last.Note = last.Note.Length == 0 ? e.Note : last.Note + "\n" + e.Note;
@@ -100,12 +102,8 @@ public sealed class TuneHistory
                 else
                 {
                     Directory.CreateDirectory(Folder);
-                    var to = RomPath(sha);
-                    if (!System.IO.File.Exists(to))
-                    {
-                        using (var f = System.IO.File.Create(to + ".new")) using (var z = new GZipStream(f, CompressionLevel.Fastest)) z.Write(rom);
-                        System.IO.File.Move(to + ".new", to, true);
-                    }
+                    Keep(rom, sha);
+                    if (front != null) Keep(front, e.Front!);
                     _all.Add(e);
                     Save();
                 }
@@ -116,19 +114,33 @@ public sealed class TuneHistory
         return e;
     }
 
+    private void Keep(byte[] bytes, string sha)
+    {
+        var to = RomPath(sha);
+        if (System.IO.File.Exists(to)) return;
+        using (var f = System.IO.File.Create(to + ".new")) using (var z = new GZipStream(f, CompressionLevel.Fastest)) z.Write(bytes);
+        System.IO.File.Move(to + ".new", to, true);
+    }
+
     private static string Hash(byte[] rom) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom)).ToLowerInvariant();
     private string RomPath(string sha) => Path.Combine(Folder, sha + ".gz");
 
     /// <summary>The ROM of an entry, or null if its copy is gone or damaged.</summary>
-    public byte[]? Rom(HistoryEntry e)
+    public byte[]? Rom(HistoryEntry e) => Kept(e.Sha, e.Size);
+
+    /// <summary>The file of an entry, as it was. Null if any of it is gone or damaged.</summary>
+    public RomFile? FileOf(HistoryEntry e) =>
+        Rom(e) is not { } rom ? null : e.Front == null ? new(rom) : Kept(e.Front, RomFile.FrontSize) is { } front ? new(rom, front) : null;
+
+    private byte[]? Kept(string sha, int size)
     {
         try
         {
-            using var z = new GZipStream(System.IO.File.OpenRead(RomPath(e.Sha)), CompressionMode.Decompress);
-            var m = new MemoryStream(e.Size);
+            using var z = new GZipStream(System.IO.File.OpenRead(RomPath(sha)), CompressionMode.Decompress);
+            var m = new MemoryStream(size);
             z.CopyTo(m);
-            var rom = m.ToArray();
-            return Hash(rom) == e.Sha ? rom : null;
+            var bytes = m.ToArray();
+            return Hash(bytes) == sha ? bytes : null;
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException) { return null; }
     }
@@ -162,7 +174,8 @@ public sealed class TuneHistory
         lock (_lock)
         {
             if (!_all.Remove(e)) return;
-            if (TrySave() && _all.All(x => x.Sha != e.Sha)) try { System.IO.File.Delete(RomPath(e.Sha)); } catch { /* in use: it stays, which does no harm */ }
+            if (TrySave()) foreach (var sha in new[] { e.Sha, e.Front }.OfType<string>().Where(s => _all.All(x => x.Sha != s && x.Front != s)))
+                try { System.IO.File.Delete(RomPath(sha)); } catch { /* in use: it stays, which does no harm */ }
         }
         Changed?.Invoke();
     }

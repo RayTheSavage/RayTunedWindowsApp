@@ -39,6 +39,16 @@
   Before, it tried an older way of reading that some ECUs refuse. A tune changes the ID, so this works while the ECU has a factory one. If
   RayTuned can't place the ID either, the message now has it, so that car can be added. **Tested on a pretend ECU, not on a car.**
 - **A VIN of all zeros counts as no VIN.** The car was shown as another make, and every car like it would have shared one tune history.
+- **Whole 4 MB files of the 2022+ WRX open**, and of the 2023+ Ascent, Legacy XT and Outback XT. Before, only the 4,032 KB kind did. The extra
+  64 KB at the front is kept as it was, and a tune is saved at the size its file was opened. These ROMs show their calibration now too, which
+  they didn't at either size. RayTuned still doesn't read or write these cars.
+- **The 2019–2021 Ascent can be written.** The list said so before, but RayTuned couldn't find the calibration in these ROMs, so it refused them all.
+  The flashing code from eight real Ascent ROMs took the write in an emulator, and each ROM started afterward. **It hasn't been tried on a real Ascent**,
+  and the **Flash** page says so. Do a test write first.
+- **The 2020–2021 Legacy XT and Outback XT are "not yet" for writing.** The list said they worked, and that was wrong: their ECU has to be written a different
+  way. RayTuned refused their ROMs before as well, but now it says why. They can still be edited, logged and read.
+- **A WRX's file is never written to an Ascent, or the other way around.** They're the same size, so RayTuned only asked if you were sure. In the emulator, the
+  ECU takes the wrong one, its checksum is right, and then it doesn't start.
 
 ## 0.2.1
 

@@ -147,7 +147,9 @@ public static class Program
         if (_part == "pops") { await Maps.Pops(main, doc, rom); return; }
         if (_part == "old") { await Beta.Note(main, rom); await Maps.Older(main, doc, rom); return; }
         if (_part == "chat") { await Chat.Run(main, doc, log); return; }
+        if (_part == "whole") { await Whole.Run(main, doc, rom); return; }
         if (_part == "beta") { await Beta.Run(main, rom); return; }
+        if (_part == "sisters") { await (doc.Status.CalId!.StartsWith("LG7") ? Beta.NotYet(main, rom) : Beta.Note(main, rom)); return; }
         _ign = doc.Definition.Tables.First(t => t.Name.StartsWith("Primary Ignition")).Name;
         // A tune with timing pulled in 25 cells, for every part to work on.
         var t = doc.Table(_ign)!;

@@ -329,10 +329,10 @@ public partial class MainWindow : Window
         SetBusy($"Opening {Path.GetFileName(path)}…");
         try
         {
-            var rom = await ReadRomAsync(path);
-            var doc = await ResolveAsync(path, rom, quiet, extra);
+            var file = await Task.Run(() => RomFile.Read(path));
+            var doc = await ResolveAsync(path, file, quiet, extra);
             if (doc == null) return;
-            if (!quiet) StockStore.Default.Remember(rom);
+            if (!quiet) StockStore.Default.Remember(file.Rom);
             Tune.Open(new TuneSession(doc, Log));
             Settings.Current.AddRecent(path);
             if (!quiet) Go("tune");
@@ -341,15 +341,10 @@ public partial class MainWindow : Window
         finally { _opening = false; SetBusy(null); UpdateDoc(); }
     }
 
-    private static async Task<byte[]> ReadRomAsync(string path)
-    {
-        if (new FileInfo(path).Length > 8_000_000) throw new InvalidDataException("That file is too big to be an ECU ROM.");
-        return await File.ReadAllBytesAsync(path);
-    }
-
     /// <summary>Finds the definition for a ROM. Null if there is none and the user gave up.</summary>
-    private async Task<TuneDocument?> ResolveAsync(string path, byte[] rom, bool quiet, IReadOnlyList<Definition>? extra)
+    private async Task<TuneDocument?> ResolveAsync(string path, RomFile file, bool quiet, IReadOnlyList<Definition>? extra)
     {
+        var rom = file.Rom;
         while (true)
         {
             var use = extra;
@@ -370,7 +365,7 @@ public partial class MainWindow : Window
                 if (pick.ShowDialog() != true || pick.Chosen == null) return null;
                 def = pick.Chosen;
             }
-            return await Task.Run(() => new TuneDocument(path, rom, Library.Resolve(def, use), StockStore.Default));
+            return await Task.Run(() => new TuneDocument(path, file, Library.Resolve(def, use), StockStore.Default));
         }
     }
 
@@ -383,8 +378,8 @@ public partial class MainWindow : Window
 
     public async Task CompareWithAsync(string path)
     {
-        byte[] rom;
-        try { rom = await ReadRomAsync(path); }
+        RomFile rom;
+        try { rom = await Task.Run(() => RomFile.Read(path)); }
         catch (Exception ex) { Ui.Tell(this, "Couldn't compare", ex.Message); return; }
         await CompareWithAsync(rom, path);
     }
@@ -431,11 +426,11 @@ public partial class MainWindow : Window
         }
         try
         {
-            WriteSafely(path, bytes);
+            WriteSafely(path, doc.ToFile(bytes));
             doc.FilePath = path;
             doc.MarkSaved(bytes);
             Settings.Current.AddRecent(path);
-            Remember(HistoryKind.Saved, bytes, path, note);
+            Remember(HistoryKind.Saved, bytes, path, note, doc.Front);
             UpdateDoc();
             return true;
         }
@@ -443,15 +438,15 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Adds a ROM to the history, with the car it belongs to when one of that calibration is connected.</summary>
-    public void Remember(HistoryKind kind, byte[] rom, string file, string note = "")
+    public void Remember(HistoryKind kind, byte[] rom, string file, string note = "", byte[]? front = null)
     {
         var info = Connection.IsConnected && !(kind == HistoryKind.Saved && Connection.Simulated) ? Connection.Info : null;
         if (kind == HistoryKind.Saved && info?.CalId?.Trim() != RomLayout.For(rom)?.CalId(rom)?.Trim()) info = null;
-        History.Add(kind, rom, file, info?.Vehicle.Name, info?.Vin?.Trim(), kind != HistoryKind.Saved && Connection.Simulated, note);
+        History.Add(kind, rom, file, info?.Vehicle.Name, info?.Vin?.Trim(), kind != HistoryKind.Saved && Connection.Simulated, note, front: front);
     }
 
     /// <summary>Opens a ROM from the history. It has no file of its own, so saving it asks for a name.</summary>
-    public async Task OpenCopyAsync(byte[] rom, string name)
+    public async Task OpenCopyAsync(RomFile rom, string name)
     {
         if (_opening || Connection.Writing || !ConfirmLeave()) return;
         _opening = true;
@@ -467,7 +462,7 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Compares the open tune with a ROM that isn't a file.</summary>
-    public async Task CompareWithAsync(byte[] rom, string name)
+    public async Task CompareWithAsync(RomFile rom, string name)
     {
         SetBusy("Comparing…");
         try
@@ -482,14 +477,14 @@ public partial class MainWindow : Window
 
     private static bool IsFactoryFile(string path)
     {
-        try { return File.Exists(path) && new FileInfo(path).Length < 8_000_000 && RomCheck.Classify(File.ReadAllBytes(path), StockStore.Default).Kind == RomKind.Stock; }
+        try { return File.Exists(path) && new FileInfo(path).Length <= RomFile.MostBytes && RomCheck.Classify(RomFile.Read(path).Rom, StockStore.Default).Kind == RomKind.Stock; }
         catch { return true; }   // can't tell: treat it as one and ask for a name
     }
 
     /// <summary>The ROM as it was first opened, when no factory copy of it is known.</summary>
     private static bool IsOnlyCopy(TuneDocument doc, string path)
     {
-        try { return File.Exists(path) && doc.IsUnlistedOriginal(File.ReadAllBytes(path)); }
+        try { return File.Exists(path) && doc.IsUnlistedOriginal(RomFile.Read(path).Rom); }
         catch { return true; }
     }
 
@@ -511,7 +506,7 @@ public partial class MainWindow : Window
         if (Doc?.FactoryRom is not { } rom) return;
         var dlg = new SaveFileDialog { Title = "Save the factory ROM", Filter = "ROM (*.bin)|*.bin", FileName = $"{Doc.FactoryRomId}_stock.bin" };
         if (dlg.ShowDialog(this) != true) return;
-        try { WriteSafely(dlg.FileName, rom); } catch (Exception ex) { Ui.Tell(this, "Not saved", ex.Message); }
+        try { WriteSafely(dlg.FileName, Doc.ToFile(rom)); } catch (Exception ex) { Ui.Tell(this, "Not saved", ex.Message); }
     }
 
     private void UpdateDoc()

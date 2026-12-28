@@ -159,11 +159,11 @@ public sealed class HistoryView : Grid, IWorkspace
 
     private void KeepNote() { if (_entry is { } e) History.SetNote(e, _note.Text); }
 
-    private byte[]? Rom()
+    private RomFile? Rom()
     {
         KeepNote();
         if (_entry is not { } e) return null;
-        if (History.Rom(e) is { } rom) return rom;
+        if (History.FileOf(e) is { } rom) return rom;
         Ui.Tell(_main, "Its copy is gone", "The copy of this ROM is missing from the history folder, or it's damaged.");
         return null;
     }
@@ -175,7 +175,7 @@ public sealed class HistoryView : Grid, IWorkspace
         if (Rom() is not { } rom) return;
         var dlg = new SaveFileDialog { Title = "Save a copy", Filter = "ROM (*.bin)|*.bin", FileName = CopyName() };
         if (dlg.ShowDialog(_main) != true) return;
-        try { MainWindow.WriteSafely(dlg.FileName, rom); } catch (Exception ex) { Ui.Tell(_main, "Not saved", ex.Message); }
+        try { MainWindow.WriteSafely(dlg.FileName, rom.ToBytes()); } catch (Exception ex) { Ui.Tell(_main, "Not saved", ex.Message); }
     }
 
     private void Remove()

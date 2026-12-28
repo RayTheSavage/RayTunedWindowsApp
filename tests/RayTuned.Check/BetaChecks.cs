@@ -59,18 +59,20 @@ static class BetaChecks
 
     public static void Proof(Action<bool, string> check)
     {
-        check(Proven.ReadNote(RomLayout.Wrx2_5Mb) == null, "proven: a 2019–2021 WRX's ECU has been read in a real car");
-        var others = RomLayout.All.Where(l => l != RomLayout.Wrx2_5Mb && l.Method != EcuMethod.None).ToList();
-        check(others.Count == 6 && others.All(l => Proven.ReadNote(l)!.Contains(l.Name)), "proven: every other kind says it hasn't been read, by name");
-        check(Proven.WriteNote(RomLayout.Wrx2_5Mb) == null && others.All(l => Proven.WriteNote(l)!.Contains(l.Name)), "proven: a 2019–2021 WRX's ECU has been written in a real car, and every other kind says it hasn't");
-        check(Proven.ReadNote(null) != null && Proven.WriteNote(null) != null, "proven: an ECU that isn't recognized isn't taken for a proven one");
-        check(RomLayout.All.All(l => Proven.WriteNote(l, Array.Empty<RomLayout>())!.Contains("a real car yet, on any model")), "proven: with nothing written yet, every kind says so");
-        var one = new[] { RomLayout.Wrx2_5Mb };
-        check(Proven.WriteNote(RomLayout.Wrx2_5Mb, one) == null && Proven.WriteNote(RomLayout.Sh72531, one) is { } n && n.Contains("SH72531") && !n.Contains("any model"), "proven: once one kind is written, only the others still warn");
+        var wrx = CalFamily.For("LF9G002T")!;
+        check(Proven.ReadNote(wrx) == null && Proven.ReadNote(wrx, wrx.Layout) == null, "proven: a 2019–2021 WRX's ECU has been read in a real car");
+        var others = CalFamily.All.Where(f => f.CanRead && f.Layout != RomLayout.Wrx2_5Mb).ToList();
+        check(others.Select(f => f.Layout).Distinct().Count() == 6 && others.All(f => Proven.ReadNote(f)!.Contains($"this kind of ECU ({f.Layout.Name}) in a real car yet")), "proven: every other kind says it hasn't been read, by name");
+        check(Proven.WriteNote(wrx) == null && others.All(f => Proven.WriteNote(f)!.Contains(f.Layout.Name)), "proven: a 2019–2021 WRX's ECU has been written in a real car, and every other kind says it hasn't");
+        var same = CalFamily.All.Where(f => f != wrx && f.Layout == wrx.Layout).ToList();
+        check(same.Count == 3 && same.All(f => Proven.ReadNote(f)!.Contains($"hasn't read a real car of this kind yet ({f.Cars})") && Proven.WriteNote(f)!.Contains($"hasn't written to a real car of this kind yet ({f.Cars})")), "proven: an Ascent, Legacy XT or Outback XT isn't taken for proven because a WRX has the same chip");
+        check(Proven.ReadNote(null) != null && Proven.WriteNote(null) != null && Proven.WriteNote(null, RomLayout.Sh72531)!.Contains("SH72531"), "proven: an ECU that isn't recognized isn't taken for a proven one");
+        check(CalFamily.All.All(f => Proven.WriteNote(f, null, Array.Empty<CalFamily>())!.Contains("a real car yet, on any model")), "proven: with nothing written yet, every kind says so");
+        check(CalFamily.All.Where(f => f != wrx).All(f => Proven.WriteNote(f, null, new[] { wrx }) is { } n && !n.Contains("any model")), "proven: once one kind is written, only the others still warn");
         // The page testers read has to say the same as the program.
         var page = Repo() is { } root ? File.ReadAllText(Path.Combine(root, "docs", "supported-cars.md")) : null;
         var writing = page?.Split('\n').FirstOrDefault(l => l.StartsWith("| Writing the ECU |"));
-        check(writing != null && writing.Contains("**Worked on a real 2020 WRX.**") == Proven.Written.Contains(RomLayout.Wrx2_5Mb) && writing.Contains("on any model") == (Proven.Written.Count == 0), "proven: the documentation agrees about writing");
+        check(writing != null && writing.Contains("**Worked on a real 2020 WRX.**") == Proven.Written.Contains(wrx) && writing.Contains("on any model") == (Proven.Written.Count == 0), "proven: the documentation agrees about writing");
     }
 
     private static string? Repo()

@@ -4,6 +4,14 @@ namespace RayTuned.Core;
 public sealed record WriteImage(RomLayout Layout, byte[] Full, string CalId)
 {
     public CalFamily? Family => CalFamily.For(CalId);
+
+    /// <summary>The cars it's for, in words: "the 2019–2021 Ascent".</summary>
+    public string Cars => Family is { } f ? "the " + f.Cars : Layout.Car;
+
+    /// <summary>Why this file is never written, or null.</summary>
+    public string? NoWrite =>
+        Family?.NoWrite ?? (Family?.Loader is int known && Bytes.U16(Full, 0x6010) is var needs && needs != known
+            ? $"This ROM needs an ECU with other flashing code (0x{needs:X4}) than the one RayTuned knows how to write in {Cars} (0x{known:X4})." : null);
 }
 
 /// <summary>
@@ -57,7 +65,7 @@ public static class WritePreflight
         if (!link.Wired || !link.CanWriteTunes)
             return "Writing a tune is only allowed over a wired cable, never Bluetooth. Nothing was changed.";
 
-        if (image.Family is { Is2022OrNewer: true }) return CalFamily.NoWrite2022 + " Nothing was changed.";
+        if (image.NoWrite is { } no) return no + " Nothing was changed.";
 
         if (backup != null)
         {
@@ -125,9 +133,11 @@ public static class EcuFlasher
 
     /// <summary>
     /// True when the ECU's calibration shows it's another kind of ECU than the file is for: a WRX file for a BRZ, say, or a
-    /// 2018 WRX file for a 2020 one. Unlike another calibration of the same kind of car, this is never allowed.
+    /// 2018 WRX file for a 2020 one. An Ascent has the same chip as the 2020 WRX but other flashing code, and wouldn't start with
+    /// its ROM, so that counts too. Unlike another calibration of the same kind of car, this is never allowed.
     /// </summary>
-    public static bool IsOtherKindOfEcu(string? ecuCalId, WriteImage image) => CalFamily.For(ecuCalId) is { } f && f.Layout != image.Layout;
+    public static bool IsOtherKindOfEcu(string? ecuCalId, WriteImage image) =>
+        CalFamily.For(ecuCalId) is { } f && (f.Layout != image.Layout || f.Loader != image.Family?.Loader);
 
     /// <summary>
     /// Boot-loop recovery: an ECU left in its onboard kernel by an interrupted write answers nothing normal — no
@@ -144,6 +154,7 @@ public static class EcuFlasher
             throw new FlashException("This backup is incomplete, so it can't bring the ECU back. Nothing was changed.");
         if (!RomReader.SelfVerifies(backup.Rom))
             throw new FlashException("This backup isn't a full ROM with valid factory checksums, so it can't be trusted to bring the ECU back. Use your saved stock backup. Nothing was changed.");
+        if (WritePreflight.PrepareImage(backup.Rom)?.NoWrite is { } no) throw new FlashException(no + " Nothing was changed.");
         if (!session.Link.Wired || !session.Link.CanWriteTunes)
             throw new FlashException("Recovery is only allowed over a wired cable, never Bluetooth. Nothing was changed.");
 
@@ -196,7 +207,7 @@ public static class EcuFlasher
         if (!recovering && session.Info?.NoWrite is { } no) throw new FlashException(no + " Nothing was changed.");
 
         if (!recovering && IsOtherKindOfEcu(session.Info?.CalId, image))
-            throw new FlashException($"This file is for {image.Layout.Car}, but the connected ECU is {session.Info!.CalId}, a different kind of ECU. Nothing was changed.");
+            throw new FlashException($"This file is for {image.Cars}, but the connected ECU is {session.Info!.CalId}, a different kind of ECU. Nothing was changed.");
 
         if (!recovering && !allowDifferentCalId && IsDifferentCalId(session.Info?.CalId, image.CalId))
             throw new FlashException($"This file is for calibration {image.CalId}, but the connected ECU is {session.Info!.CalId}. Nothing was changed.");

@@ -10,7 +10,8 @@ changed it. The car's VIN isn't needed.
 |---|---|---|---|:---:|:---:|:---:|:---:|
 | 2014–2018 WRX, WRX S4, Forester XT, Levorg, turbo Legacy and Outback | SH72543R | 2 MB | LF73, LF75–LF79, LF9B, LF9C, LV9H, LV9N, LV3C, AV9D | ✓ | ✓ | ✓ | ✓ |
 | 2019–2021 WRX, 2019–2020 Levorg | SH72544R | 2.5 MB | LF9D, LF9F, LF9G, LF9J, LF9K, LF9L | ✓ | ✓ | ✓ | ✓ |
-| 2019–2021 Ascent, 2020–2021 Legacy XT and Outback XT | SH72544R | 2.5 MB | LT8D, LT8F, LT8H, LG7D, LG7F | ✓ | ✓ | ✓ | ✓ |
+| 2019–2021 Ascent | SH72544R | 2.5 MB | LT8D, LT8F, LT8H | ✓ | ✓ | ✓ | ✓ |
+| 2020–2021 Legacy XT and Outback XT | SH72544R | 2.5 MB | LG7D, LG7F | ✓ | ✓ | ✓ | not yet |
 | 2013–2015 Forester XT | SH7059 | 1.5 MB | AF56, AF5G, AF6A, LF61, LF6A, LF7B | ✓ | ✓ | ✓ | ✓ |
 | 2022 Ascent, Legacy XT and Outback XT | SH72544R | 2.5 MB | LT8J, LG7G | ✓ | ✓ | ✓ | not yet |
 | 2022+ WRX, 2023+ Ascent, Legacy XT and Outback XT | RH850 | 4 MB | LHB | ✓ | OBD-II | – | – |
@@ -34,7 +35,11 @@ changed it. The car's VIN isn't needed.
   backed up and restored.
 - **Log ✓** means the ECU's own values, such as knock correction. **OBD-II** means the standard values only, without knock.
 - **Own ROM only** means the first 32 KB of the file must match what's in the car, because that part is never erased.
+- **A 2022+ WRX ROM**, or one of a 2023+ Ascent, Legacy XT or Outback XT, opens as a whole 4 MB file or as the 4,032 KB kind without the first
+  64 KB. It's saved at the size you opened. RayTuned can't get it out of the car or put it back yet, so that takes another tool.
 - **Not yet** covers every car from 2022 on. RayTuned also refuses to write any car whose VIN says 2022 or later.
+- **The 2020–2021 Legacy XT and Outback XT** aren't written yet either. Their ECU has the same chip as the 2019–2021 WRX's, but it has to be written a
+  different way, which hasn't been worked out. RayTuned says so on the **Flash** page and sends nothing.
 
 Capitals matter: `LF9C000B` and `LF9C000b` are different calibrations.
 
@@ -85,7 +90,7 @@ RayTuned is at version 0.2.1. Here is exactly how far it has been tested.
 | [Flex fuel](flex-fuel.md) | **Never run in a real ECU.** It passes every test in an emulator that runs each 2015–2021 WRX ROM's own program, and with a CVT the 2016–2018 Forester XT's too, with each kind of ethanol sensor the car can have. The same goes for the [BRZ, FR-S and 86](brz-frs-86.md#flex-fuel). No sensor or CAN box has been connected to a car with it yet |
 | [Pops and bangs](pops-and-bangs.md) | **Never run on a car**, so nobody has heard the levels or measured the heat. It's only factory tables, with no code added. In an emulator that runs each 2015–2021 WRX ROM's own program, and with a CVT the 2016–2018 Forester XT's too, the fuel cut and the timing do what each level says, alone and with each of the others. The same goes for the [BRZ, FR-S and 86](brz-frs-86.md#pops-and-bangs) |
 | [DAM warning light](dam-warning-light.md) | **Never run in a real ECU.** It passes every test in an emulator that runs each 2015–2021 WRX ROM's own program, and with a CVT the 2016–2018 Forester XT's too, alone and with each of the others. The same goes for the [BRZ, FR-S and 86](brz-frs-86.md) |
-| Writing the ECU | **Worked on a real 2020 WRX.** A whole tune went in over USB in just over three minutes, and the ECU's own checksum was right. It hasn't been tried on a car with any other kind of ECU. Those follow FastECU's method, and pass every check against a simulated one |
+| Writing the ECU | **Worked on a real 2020 WRX.** A whole tune went in over USB in just over three minutes, and the ECU's own checksum was right. It hasn't been tried on any other kind of car. Those follow FastECU's method, and pass every check against a simulated ECU. The flashing code from real 2019–2021 Ascent ROMs also took a whole write in an emulator, and the ROM started afterward |
 
 The 2020 WRX has calibration `LF9G002T`. It was read and logged on December 23, 2026. The log used an OBDX Pro VX through
 OBDX Pro's own J2534 driver. It was written on December 25, 2026, with the same adapter in RayTuned's direct USB mode. Writing through

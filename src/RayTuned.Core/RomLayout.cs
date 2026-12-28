@@ -47,9 +47,12 @@ public sealed class RomLayout
 
     /// <summary>
     /// The last character can be a small letter (every 2019 WRX: "LF9D010h"), and capitals matter: LF9C000B and
-    /// LF9C000b are two different calibrations. Compare calibration IDs exactly.
+    /// LF9C000b are two different calibrations. Compare calibration IDs exactly. The Ascent, Legacy XT and Outback XT have
+    /// more behind theirs: "LT8F101C00G", where the definitions have the first 8, or the engine's name with nothing between
+    /// ("LT8DA00A2.4 TURBO").
     /// </summary>
-    private static readonly Regex HitachiCalId = new(@"(?<![A-Za-z0-9])(?:L[FVHGT]|AF|AV)[0-9A-Z]{5}[0-9A-Za-z](?![A-Za-z0-9])", RegexOptions.Compiled);
+    private static readonly Regex HitachiCalId = new(
+        @"(?<![A-Za-z0-9])(?:(?:L[FVHGT]|AF|AV)[0-9A-Z]{5}[0-9A-Za-z](?![A-Za-z0-9])|L(?:T8|G7)[0-9A-Z]{4}[0-9A-Za-z](?:[0-9]{2}[A-Z](?![A-Za-z0-9])|(?=2\.4 TURBO)))", RegexOptions.Compiled);
 
     /// <summary>The first ID of a family RayTuned knows; if there's none, the first that looks like a WRX one.</summary>
     private static string? FindHitachi(byte[] rom, int from, int to)
@@ -64,6 +67,9 @@ public sealed class RomLayout
         }
         return looksRight;
     }
+
+    /// <summary>A 2022+ one: "LHBHB10B00G" in the ROM, where the definitions have its first 8 characters.</summary>
+    private static readonly Regex Rh850CalId = new(@"(?<![A-Za-z0-9])LHB[0-9A-Z]{4}[0-9A-Za-z](?:[0-9A-Z]{3})?(?![A-Za-z0-9])", RegexOptions.Compiled);
 
     /// <summary>A Denso ID at a fixed address: 8 characters, or 11 on some MPC574xR ROMs ("XF2L710e00G"). Small letters count here too.</summary>
     private static string? DensoAt(byte[] rom, int address, bool canBeLong)
@@ -202,7 +208,7 @@ public sealed class RomLayout
         CodeLength = 0x3F0000,
         Checksum = new Sum16LittleEndianChecksum(0x3F0000, 0x3EFF7E),
         DoNotTouch = new[] { (0x3EFF00, 0x3EFFFF) },
-        CalId = rom => FindHitachi(rom, 0x1000, 0x20000),
+        CalId = rom => rom.Length >= 0x20000 && Rh850CalId.Match(Encoding.Latin1.GetString(rom, 0x1000, 0x1F000)) is { Success: true } m ? m.Value : null,
     };
 
     public static readonly RomLayout[] All = { Wrx2Mb, Wrx2_5Mb, Sh7059, Sh72531, Sh7058, Mpc5743, Mpc5746, Rh850 };
@@ -215,19 +221,29 @@ public sealed class RomLayout
 /// is the only list of supported cars; everything that depends on the calibration asks it. From Jengacat's
 /// subaru-dit-defs and subaru-h4na-defs.
 /// </summary>
-public sealed record CalFamily(string Cars, RomLayout Layout, string[] Prefixes, bool Is2022OrNewer = false)
+/// <param name="Loader">
+/// The version of the factory flashing code in the ECU's boot area, which takes the write. The ROM names the one it needs at
+/// 0x6010. Cars with the same chip can have a different one: 0x0506 in the 2019–2021 WRX, 0x0604 in the Ascent, and 0x0605 in the
+/// Legacy XT and Outback XT, which doesn't answer the way RayTuned writes. Null: not checked.
+/// </param>
+/// <param name="NotYet">Why RayTuned doesn't write to these cars, for another reason than their age.</param>
+public sealed record CalFamily(string Cars, RomLayout Layout, string[] Prefixes, bool Is2022OrNewer = false, int? Loader = null, string? NotYet = null)
 {
     public const string NoWrite2022 = "RayTuned doesn't write to 2022 and newer cars yet.";
+    public const string NoWriteLegacyXt = "RayTuned doesn't write to the Legacy XT and Outback XT yet. Their ECU has to be written a different way than a WRX's.";
 
     public bool CanRead => Layout.Method != EcuMethod.None;
-    public bool CanWrite => CanRead && !Is2022OrNewer;
+    public bool CanWrite => CanRead && NoWrite == null;
+    /// <summary>Why RayTuned won't write to these cars, or null.</summary>
+    public string? NoWrite => Is2022OrNewer ? NoWrite2022 : NotYet;
 
     public static readonly IReadOnlyList<CalFamily> All = new CalFamily[]
     {
         new("2014–2018 WRX, WRX S4, Forester XT, Levorg, Legacy and Outback turbo", RomLayout.Wrx2Mb,
             new[] { "LF73", "LF75", "LF76", "LF77", "LF78", "LF79", "LF9B", "LF9C", "LV9H", "LV9N", "LV3C", "AV9D" }),
         new("2019–2021 WRX and 2019–2020 Levorg", RomLayout.Wrx2_5Mb, new[] { "LF9D", "LF9F", "LF9G", "LF9J", "LF9K", "LF9L" }),
-        new("2019–2021 Ascent, 2020–2021 Legacy XT and Outback XT", RomLayout.Wrx2_5Mb, new[] { "LT8D", "LT8F", "LT8H", "LG7D", "LG7F" }),
+        new("2019–2021 Ascent", RomLayout.Wrx2_5Mb, new[] { "LT8D", "LT8F", "LT8H" }, Loader: 0x0604),
+        new("2020–2021 Legacy XT and Outback XT", RomLayout.Wrx2_5Mb, new[] { "LG7D", "LG7F" }, Loader: 0x0605, NotYet: NoWriteLegacyXt),
         new("2022 Ascent, Legacy XT and Outback XT", RomLayout.Wrx2_5Mb, new[] { "LT8J", "LG7G" }, Is2022OrNewer: true),
         new("2013–2015 Forester XT", RomLayout.Sh7059, new[] { "AF56", "AF5G", "AF6A", "LF61", "LF6A", "LF7B" }),
         new("2013–2020 BRZ, FR-S and 86", RomLayout.Sh72531, new[] { "ZA1" }),

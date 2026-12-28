@@ -268,8 +268,7 @@ public sealed class FlashView : ScrollViewer, IWorkspace
     {
         try
         {
-            if (new FileInfo(path).Length > 8_000_000) throw new InvalidDataException("That file is too big to be an ECU ROM.");
-            _file = File.ReadAllBytes(path);
+            _file = RomFile.Read(path).Rom;
             _filePath = path;
             _useOpenTune = false;
         }
@@ -287,7 +286,7 @@ public sealed class FlashView : ScrollViewer, IWorkspace
         if (!_useOpenTune) return _file == null ? (null, "", "Choose the file to write.") : (_file, Path.GetFileName(_filePath)!, null);
         if (OpenDoc is not { } d) return (null, "", "Open a tune, or choose a file.");
         if (d.HasUnsavedEdits) return (null, Path.GetFileName(d.FilePath), "Save the open tune first, so there's a file of exactly what goes in the car.");
-        try { return (File.ReadAllBytes(d.FilePath), Path.GetFileName(d.FilePath), null); }
+        try { return (RomFile.Read(d.FilePath).Rom, Path.GetFileName(d.FilePath), null); }
         catch (Exception e) { return (null, Path.GetFileName(d.FilePath), $"Couldn't read {Path.GetFileName(d.FilePath)}: {e.Message}"); }
     }
 
@@ -319,8 +318,8 @@ public sealed class FlashView : ScrollViewer, IWorkspace
         _load.IsEnabled = !busy;
         _reportRead.Show(_readFailed && !busy); _reportWrite.Show(_writeFailed && !busy && !_erased);   // an erased ECU needs its program first
         bool car = on && !Conn.Simulated && !_erased;
-        _readBeta.Say(car && readable && !_reading && _backup == null ? Proven.ReadNote(info?.Layout) ?? "" : "", "Warn");
-        _writeBeta.Text = car && info?.NoWrite == null && !_writing ? Proven.WriteNote(info?.Layout) ?? "" : "";
+        _readBeta.Say(car && readable && !_reading && _backup == null ? Proven.ReadNote(info?.Family, info?.Layout) ?? "" : "", "Warn");
+        _writeBeta.Text = car && info?.NoWrite == null && !_writing ? Proven.WriteNote(info?.Family, info?.Layout) ?? "" : "";
         _writeBetaBox.Show(_writeBeta.Text.Length > 0);
         _openBackup.Show(_backup is { StoppedAt: null } && !_reading); _showBackup.Show(_backup != null && !_reading);
         _openBackup.IsEnabled = !busy;
@@ -441,7 +440,7 @@ public sealed class FlashView : ScrollViewer, IWorkspace
             Line(good && !asIs ? null : good, asIs ? "The file is a complete ROM and its checksums are right."
                 : good ? "The file's checksums don't match its contents. That's normal for a tune another program saved, and they're corrected as it's written. If you didn't expect it, the file may be damaged."
                 : "The file's checksums can't be made right. It's damaged or saved by another tool.");
-            if (image.Family is { CanWrite: false } || Conn.Info?.NoWrite != null) Line(false, CalFamily.NoWrite2022);
+            if ((image.NoWrite ?? Conn.Info?.NoWrite) is { } no) Line(false, no);
             else if (kind != RomKind.Stock) TuneLines(bytes);
         }
 
@@ -466,7 +465,7 @@ public sealed class FlashView : ScrollViewer, IWorkspace
         {
             var ecu = Conn.Info?.CalId;
             if (string.IsNullOrWhiteSpace(ecu)) Line(null, "The ECU didn't report its calibration, so the file can't be matched to it.", Ack($"I'm sure {image.CalId} is right for this car", _okCal, v => _okCal = v));
-            else if (EcuFlasher.IsOtherKindOfEcu(ecu, image)) Line(false, $"The file is for {image.Layout.Car}, but this ECU has {ecu}, a different kind of ECU.");
+            else if (EcuFlasher.IsOtherKindOfEcu(ecu, image)) Line(false, $"The file is for {image.Cars}, but this ECU has {ecu}, a different kind of ECU.");
             else if (EcuFlasher.IsDifferentCalId(ecu, image.CalId)) Line(null, $"The file is for calibration {image.CalId}, but this ECU has {ecu}. The wrong one can stop the car from running.", Ack($"I'm sure {image.CalId} is right for this car", _okCal, v => _okCal = v));
             else Line(true, $"The file matches this ECU's calibration, {ecu}{(Conn.Info?.CalIdFromEcuId == true ? ", going by its ECU ID" : "")}.");
         }
@@ -483,7 +482,7 @@ public sealed class FlashView : ScrollViewer, IWorkspace
 
         if (_backup is { StoppedAt: null } b)
         {
-            var bad = image == null ? null : WritePreflight.Problem(session.Link, image, b, null);
+            var bad = image is not { NoWrite: null } ? null : WritePreflight.Problem(session.Link, image, b, null);
             var bcal = RomLayout.For(b.Rom)?.CalId(b.Rom);
             if (bad != null) Line(false, bad.Replace(" Nothing was changed.", ""));
             else if (EcuFlasher.IsDifferentCalId(Conn.Info?.CalId, bcal ?? "")) Line(null, $"The backup is {bcal ?? "of an unknown calibration"}, not this ECU's {Conn.Info?.CalId}. It may be from another car.", Ack("I'm sure it's the right backup for this car", _okBackup, x => _okBackup = x));
@@ -502,15 +501,15 @@ public sealed class FlashView : ScrollViewer, IWorkspace
         if (!Check(true)) { NotStarted(); return; }
         var (bytes, name, _) = Chosen();
         if (bytes == null || WritePreflight.PrepareImage(bytes) is not { } image) return;
-        string beta = Beta(image.Layout);
+        string beta = Beta(image.Family);
         string look = _tuneNotes is { Count: > 0 } n ? $"The check found {(n.Count == 1 ? "something" : $"{n.Count} things")} in this tune to look at first. Read step 3 before you go on.\n\n" : "";
         if (!Ui.Ask(_main, "Write to the car?", $"{beta}{look}This erases the engine computer and writes {name} ({image.CalId}).\n\nOnce the erase starts it can't be stopped, and the car can't start until it finishes. Keep the ignition on, the engine off and the charger connected, and don't touch the cable.", "Erase and write", danger: true)) return;
         bool ownTune = _useOpenTune;
         await RunAsync(session, bytes, (note, prog, ct) => EcuFlasher.FlashAsync(session, bytes, _backup, _volts, note, prog, ct, allowDifferentCalId: _okCal), name, ownTune);
     }
 
-    /// <summary>What to know before the first write to this kind of ECU, for the top of the question that comes before one.</summary>
-    private string Beta(RomLayout? ecu) => Conn.Simulated || _erased || Proven.WriteNote(ecu) is not { } n ? "" : n + "\n\n";
+    /// <summary>What to know before the first write to one of these cars, for the top of the question that comes before one.</summary>
+    private string Beta(CalFamily? cars) => Conn.Simulated || _erased || Proven.WriteNote(cars) is not { } n ? "" : n + "\n\n";
 
     /// <summary>The last check before a write found something. Says so, so a press never seems to do nothing.</summary>
     private void NotStarted()
@@ -536,9 +535,11 @@ public sealed class FlashView : ScrollViewer, IWorkspace
         if (Conn.Session is not { } session || _backup is not { } b) return;
         if (!_erased) await ReadStateAsync();
         var cal = RomLayout.For(b.Rom)?.CalId(b.Rom) ?? "?";
-        if (WritePreflight.PrepareImage(b.Rom) is { } image && EcuFlasher.IsOtherKindOfEcu(Conn.Info?.CalId, image)) { Ui.Tell(_main, "That backup is from another car", $"It's for {image.Layout.Car}, but this ECU has {Conn.Info?.CalId}."); return; }
+        var image = WritePreflight.PrepareImage(b.Rom);
+        if ((image?.NoWrite ?? Conn.Info?.NoWrite) is { } no) { Ui.Tell(_main, "Not written", no + " Nothing was changed."); return; }
+        if (image != null && EcuFlasher.IsOtherKindOfEcu(Conn.Info?.CalId, image)) { Ui.Tell(_main, "That backup is from another car", $"It's for {image.Cars}, but this ECU has {Conn.Info?.CalId}."); return; }
         bool other = EcuFlasher.IsDifferentCalId(Conn.Info?.CalId, cal);
-        if (!Ui.Ask(_main, "Write the backup back?", Beta(RomLayout.For(b.Rom)) + (other ? $"Careful: the backup is {cal}, but this ECU reports {Conn.Info?.CalId}. Only go on if you're sure it's from this car.\n\n" : "") +
+        if (!Ui.Ask(_main, "Write the backup back?", Beta(CalFamily.For(cal)) + (other ? $"Careful: the backup is {cal}, but this ECU reports {Conn.Info?.CalId}. Only go on if you're sure it's from this car.\n\n" : "") +
             $"This erases the engine computer and writes {Path.GetFileName(_backupPath)} ({cal}).\n\nOnce the erase starts it can't be stopped. Ignition on, engine off, charger connected." + (_volts == null ? "\n\nThe battery voltage couldn't be read. Measure it first: it should be 12 V or more." : ""), "Erase and restore", danger: true)) return;
         await RunAsync(session, b.Rom, (note, prog, ct) => EcuFlasher.RestoreAsync(session, b, _volts, note, prog, ct, allowDifferentCalId: other), Path.GetFileName(_backupPath)!, false);
     }

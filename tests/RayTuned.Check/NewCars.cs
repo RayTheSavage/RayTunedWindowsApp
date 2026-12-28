@@ -20,7 +20,7 @@ static class NewCars
                 for (int i = 0x90000; i < 0x90000 + 5000; i++) rom[i] = (byte)(i * 7);
                 Bytes.Put16(rom, l.CodeStart, 0x5555);
                 Bytes.Put16(rom, l.Size - 0x0E, 0xAAAA);
-                if (l.Id != "sh7059") { Bytes.Put16(rom, 0x6010, 0xABCD); Bytes.Put16(rom, 0x006C, 0xABCD); Bytes.Put16(rom, l.Size - 0x20, 0x5AA5); Bytes.Put16(rom, l.Size - 0x1E, 0x5AA5); }
+                if (l.Id != "sh7059") { int loader = CalFamily.For(cal)!.Loader ?? 0xABCD; Bytes.Put16(rom, 0x6010, loader); Bytes.Put16(rom, 0x006C, loader); Bytes.Put16(rom, l.Size - 0x20, 0x5AA5); Bytes.Put16(rom, l.Size - 0x1E, 0x5AA5); }
                 Text(l.Id == "sh7059" ? 0x28000 : 0x39CF5);
                 break;
             case "rh850": Text(0x1611); break;
@@ -49,7 +49,7 @@ static class NewCars
     private static string? Why(Func<Task> act)
     {
         try { act().GetAwaiter().GetResult(); return null; }
-        catch (Exception e) when (e is FlashException or RomReadException) { return e.Message; }
+        catch (Exception e) when (e is FlashException or RomReadException or IsoTpException) { return e.Message; }
     }
 
     private static (SimulatedEcu Ecu, EcuSession S) Car(byte[] rom, bool connect = true, bool wired = true)
@@ -76,10 +76,10 @@ static class NewCars
     {
         foreach (var (cal, layout, read, write) in new[]
         {
-            ("LT8D001A", RomLayout.Wrx2_5Mb, true, true), ("LG7F001A", RomLayout.Wrx2_5Mb, true, true), ("LT8J001A", RomLayout.Wrx2_5Mb, true, false), ("LG7G001A", RomLayout.Wrx2_5Mb, true, false),
+            ("LT8D001A", RomLayout.Wrx2_5Mb, true, true), ("LT8F001C00G", RomLayout.Wrx2_5Mb, true, true), ("LG7F001A", RomLayout.Wrx2_5Mb, true, false), ("LG7F001F00G", RomLayout.Wrx2_5Mb, true, false), ("LT8J001A", RomLayout.Wrx2_5Mb, true, false), ("LG7G001A", RomLayout.Wrx2_5Mb, true, false),
             ("AF56001A", RomLayout.Sh7059, true, true), ("EA1M210A", RomLayout.Sh72531, true, true), ("EB4M210A", RomLayout.Sh72531, true, true), ("EP5A210A", RomLayout.Sh7058, true, true),
             ("EH3J280k", RomLayout.Mpc5743, true, true), ("XS1J280k", RomLayout.Mpc5743, true, true), ("XE1L710e", RomLayout.Mpc5746, true, true), ("XF2L710e00G", RomLayout.Mpc5746, true, false),
-            ("ZF2L710e00G", RomLayout.Mpc5746, true, false), ("LHBHB10B", RomLayout.Rh850, false, false),
+            ("ZF2L710e00G", RomLayout.Mpc5746, true, false), ("LHBHB10B", RomLayout.Rh850, false, false), ("LHBHB10B00G", RomLayout.Rh850, false, false), ("LHBT110aA0G", RomLayout.Rh850, false, false),
         })
         {
             var rom = Rom(cal);
@@ -99,7 +99,7 @@ static class NewCars
 
     public static void Hitachi(Action<bool, string> check)
     {
-        foreach (var cal in new[] { "AF56001A", "LT8D001A" })
+        foreach (var cal in new[] { "AF56001A", "LT8D001A", "LT8F001C00G" })
         {
             var rom = Rom(cal);
             var l = RomLayout.For(rom)!;
@@ -122,9 +122,74 @@ static class NewCars
         check(ls.Info is { CanRead: true, NoWrite: not null } && Why(() => EcuFlasher.FlashAsync(ls, late, null, 13.0))?.Contains(CalFamily.NoWrite2022) == true && lateEcu.WrittenCode().Length == 0 && lateEcu.SecurityAccessSeen == 0, "a 2022 Ascent can be read but is never written");
         check(Why(() => EcuFlasher.TestAsync(ls, late, null, 13.0))?.Contains(CalFamily.NoWrite2022) == true, "and doesn't get a test write either");
         ls.CloseAsync().GetAwaiter().GetResult();
+        Loaders(check);
         var (_, rs) = Car(Rom("LHBHB10B"));
         check(rs.Info is { CanRead: false, NoWrite: not null } && Why(() => rs.BackupRomAsync()) != null, "a 2022+ WRX is neither read nor written");
         rs.CloseAsync().GetAwaiter().GetResult();
+    }
+
+    /// <summary>
+    /// Cars with the 2020 WRX's chip but other flashing code in the ECU: the Ascent takes the same write, the Legacy XT and
+    /// Outback XT don't. Found with their real ROMs in the emulator (RayTuned-Notes, ecu-protocol/2015-2021-sh7254x.md).
+    /// </summary>
+    private static void Loaders(Action<bool, string> check)
+    {
+        // The calibration, as each of the real ROMs has it.
+        string? Id(string text)
+        {
+            var rom = Rom("LT8D001A");
+            Array.Fill(rom, (byte)0xFF, 0x39CF0, 40);
+            System.Text.Encoding.ASCII.GetBytes("\0\0U@\x10" + text).CopyTo(rom, 0x39CF0);
+            return RomLayout.Wrx2_5Mb.CalId(rom);
+        }
+        check(Id("LT8DA00A2.4 TURBO     ") == "LT8DA00A" && Id("LT8F101C00G\0\0\0\0\0") == "LT8F101C00G" && Id("LG7D900B00G\0\0\0\0\x002.4 TU") == "LG7D900B00G" && Id("LG7D900B\0") == "LG7D900B", "the Ascent's and Legacy XT's calibration is found with more behind it");
+        check(Id("LT8F101C00G9\0") == null && Id("LT8F101CXYZ\0") == null && Id("LT8DA00A2.5 TURBO") == null && Id("XLT8DA00A2.4 TURBO") == null, "but not in something that only starts like one");
+
+        // An Ascent and a WRX: the same size and chip, never the same ROM.
+        var (ascent, wrx) = (Rom("LT8F001C00G"), Rom("LF9G001A"));
+        foreach (var (car, file, what) in new[] { (ascent, wrx, "a WRX file isn't written to an Ascent"), (wrx, ascent, "an Ascent file isn't written to a WRX") })
+        {
+            var (ecu, s) = Car(car);
+            foreach (var test in new[] { false, true })
+            {
+                var why = Why(() => test ? EcuFlasher.TestAsync(s, file, null, 13.0, allowDifferentCalId: true) : EcuFlasher.FlashAsync(s, file, null, 13.0, allowDifferentCalId: true));
+                check(why?.Contains("different kind of ECU") == true && why.Contains("Nothing was changed") && ecu.SecurityAccessSeen == 0 && ecu.WrittenCode().Length == 0, $"{what}, {(test ? "nor test-written" : "even if you say it's right")}: {why}");
+            }
+            s.CloseAsync().GetAwaiter().GetResult();
+        }
+
+        // The Legacy XT and Outback XT.
+        var legacy = Rom("LG7D001B00G");
+        var (lEcu, ls) = Car(legacy);
+        check(ls.Info is { CanRead: true, NoWrite: CalFamily.NoWriteLegacyXt, Vehicle.Name: "2020 Subaru Legacy" }, "a Legacy XT connects, and says why it isn't written");
+        var backup = ls.BackupRomAsync().GetAwaiter().GetResult();
+        check(backup.StoppedAt == null && backup.Rom.AsSpan().SequenceEqual(legacy), "a Legacy XT can still be read");
+        int unlocks = lEcu.SecurityAccessSeen;
+        check(new[] { Why(() => EcuFlasher.FlashAsync(ls, legacy, backup, 13.0)), Why(() => EcuFlasher.TestAsync(ls, legacy, backup, 13.0)), Why(() => EcuFlasher.RestoreAsync(ls, backup, 13.0)), Why(() => EcuFlasher.FlashAsync(ls, ascent, null, 13.0, allowDifferentCalId: true)) }
+            .All(w => w?.Contains(CalFamily.NoWriteLegacyXt) == true) && lEcu.SecurityAccessSeen == unlocks && lEcu.WrittenCode().Length == 0, "but not written, test-written or restored, and an Ascent's file doesn't get around that");
+        // If something ever got past all that: the ECU says nothing to 34, and the erase comes after it.
+        var past = Why(() => SubaruFlasher.WriteRomCodeAsync(ls, RomLayout.Wrx2_5Mb, legacy[0x6000..], new Ssm4Cipher(), EngineProfile.HitachiTurbo));
+        check(past != null && lEcu.WrittenCode().Length == 0 && !lEcu.WasErased, $"and the write itself would stop before the erase: {past}");
+        ls.CloseAsync().GetAwaiter().GetResult();
+        var (rEcu, rs) = Car(legacy, connect: false);
+        rEcu.SetInKernel(true);
+        check(Why(() => EcuFlasher.RecoverAsync(rs, backup))?.Contains(CalFamily.NoWriteLegacyXt) == true, "recovering one says the same, not that the cable is out");
+        rs.CloseAsync().GetAwaiter().GetResult();
+
+        // An Ascent whose ROM wants flashing code nobody has looked at.
+        var odd = (byte[])ascent.Clone();
+        Bytes.Put16(odd, 0x6010, 0x0607); Bytes.Put16(odd, 0x006C, 0x0607);
+        RomLayout.Wrx2_5Mb.Checksum.Fix(odd);
+        var (oEcu, os) = Car(odd);
+        check(RomLayout.Wrx2_5Mb.Checksum.IsValid(odd) && Why(() => EcuFlasher.FlashAsync(os, odd, null, 13.0)) is { } no && no.Contains("0x0607") && no.Contains("the 2019–2021 Ascent") && no.Contains("Nothing was changed") && oEcu.SecurityAccessSeen == 0, "an Ascent ROM for other flashing code isn't written");
+        os.CloseAsync().GetAwaiter().GetResult();
+
+        // An Ascent left without a program takes its own ROM back.
+        var (aEcu, aSession) = Car(ascent, connect: false);
+        aEcu.SetInKernel(true);
+        var again = Why(() => EcuFlasher.RecoverAsync(aSession, new RomBackup(ascent, null)));
+        check(again == null && aEcu.WrittenCode().AsSpan().SequenceEqual(new Ssm4Cipher().Encrypt(ascent[0x6000..])), $"an Ascent left without a program takes its backup back {again}");
+        aSession.CloseAsync().GetAwaiter().GetResult();
     }
 
     // ---- the Denso ones with a program of their own ----

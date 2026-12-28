@@ -116,11 +116,11 @@ Every tune you save, read or write is kept, car by car, with what changed and yo
 | **2014–2021 WRX**, WRX S4, Levorg, 2014–2018 Forester XT | ✓ | ✓ | ✓ | ✓ |
 | **2013–2020 BRZ, FR-S and 86** | ✓ | ✓ | ✓ | ✓ |
 | 2013–2015 Forester XT | ✓ | ✓ | ✓ | ✓ |
-| Turbo Legacy and Outback, to 2021 | ✓ | ✓ | ✓ | ✓ |
+| 2014–2018 turbo Legacy and Outback | ✓ | ✓ | ✓ | ✓ |
 | 2019–2021 Ascent | ✓ | ✓ | ✓ | ✓ |
 | 2013–2021 non-turbo Impreza, Crosstrek, XV, Forester, Legacy and Outback | ✓ | ✓ | ✓ | ✓ |
 | 2011–2016 non-turbo cars with an SH7058 | ✓ | OBD-II | ✓ | own ROM only |
-| 2022+ BRZ and GR86, 2022 Ascent, Legacy XT and Outback XT | ✓ | ✓ | ✓ | not yet |
+| 2020–2022 Legacy XT and Outback XT, 2022 Ascent, 2022+ BRZ and GR86 | ✓ | ✓ | ✓ | not yet |
 | 2022+ WRX, 2023+ Ascent, Legacy XT and Outback XT | ✓ | OBD-II | – | – |
 
 The years are a guide. What counts is the calibration ID, and editing needs a definition for it. The

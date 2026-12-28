@@ -58,6 +58,8 @@ public sealed class SimulatedEcu
     /// <summary>Flash blocks the tester wrote over 0xB6, by address — so a test can check the exact bytes sent.</summary>
     private readonly SortedDictionary<int, byte[]> _flashWrites = new();
     private bool _erased;
+    /// <summary>True once an erase was asked for and nothing has opened the flash again since.</summary>
+    public bool WasErased => _erased;
     /// <summary>True once the tester has jumped to the onboard kernel (0x10 0x42). A real chip only takes RequestDownload here.</summary>
     private bool _inKernel;
     private int _securityAccessSeen;
@@ -101,6 +103,7 @@ public sealed class SimulatedEcu
         "LF9D" => "JF1VA1A60L9SIM001",
         "LT8D" => "4S4WMAAD5K3SIM001",
         "LT8J" => "4S4WMAAD5N3SIM001",
+        "LG7D" => "4S3BWAG60L3SIM001",
         "LHB" => "JF1VBAA68N9SIM001",
         _ => Vin,
     };
@@ -344,6 +347,7 @@ public sealed class SimulatedEcu
     private byte[] DownloadWindow(byte[] req)
     {
         if (!_inKernel) return B(0x7F, 0x34, 0x22);                 // healthy ECU: no download before the kernel
+        if (_family?.Loader == 0x0605) return Array.Empty<byte>();  // a Legacy XT's own code drops it without a word, and only takes 31 first
         int len = req.Length >= 9 ? (req.U(6) << 16) | (req.U(7) << 8) | req.U(8) : 0;
         var flash = _rom?.Invoke();
         int start = _layout?.CodeStart ?? 0x6000;                    // the writable region of this ECU's flash

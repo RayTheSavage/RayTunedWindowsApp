@@ -7,7 +7,7 @@ Everything that reads or writes the ECU is on the **Flash** page. It has four st
 > [what's been proven](supported-cars.md#whats-been-proven). For a first write on any other kind of car, use a bench ECU or have
 > another way to recover it.
 
-In a real car, the page also shows a note in amber when RayTuned hasn't written to that kind of ECU in a real car yet.
+In a real car, the page also shows a note in amber when RayTuned hasn't written to a real car of that kind yet.
 
 Practice first: choose **Simulator** in the cable list and go through all four steps. No car is changed.
 
@@ -56,7 +56,7 @@ RayTuned checks everything it can before the **Write** button works:
 | There's a complete backup | You need one to go back. Without it, you have to accept the risk |
 | [Launch control](launch-control.md), [rolling launch](rolling-launch.md), [map switching](map-switching.md), [flex fuel](flex-fuel.md) or the [DAM warning light](dam-warning-light.md) is on | Only if one is. They add code to the ECU, and have run on one car at most, so you have to say that you can recover this one |
 
-A file for a **different kind of ECU** is always refused.
+A file for a **different kind of ECU** is always refused. So is a WRX's file for an Ascent, or the other way around: that ECU would take it, and then not start.
 
 **Check again** reads the battery voltage and the engine speed again.
 
