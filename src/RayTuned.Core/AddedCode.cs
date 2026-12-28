@@ -20,7 +20,7 @@ public abstract class AddedCode
     private const string Fault = "If the added code has a fault, the engine may stall or not start. It sleeps while the engine is off, so you should still be able to write another ROM, but nobody has tried that.";
 
     /// <summary>The one calibration whose code has run on a car. All the others have only run in an emulator.</summary>
-    private const string OnACar = "LF9G002T";
+    internal const string OnACar = "LF9G002T";
     protected bool Driven => OnTheRoad && CalIds.Contains(OnACar);
     /// <summary>False for a BRZ, FR-S or 86: no boost to build, so there are no boost settings, no rolling launch and no tumble valve wires for an ethanol sensor.</summary>
     public bool Turbo { get; protected set; } = true;

@@ -7,8 +7,9 @@ lowers it, and brings it back up after some driving without knock.
 
 A BRZ, FR-S or 86 calls it **IAM**, so on those cars RayTuned calls this the **IAM warning light**.
 
-> **It has never run in a real ECU**, only in an emulator, on the real program from the ROM. Unlike a change to a table, it adds code. If
-> that code has a fault, the engine may stall or not start. The code sleeps while the engine is off, so you should still be able to write
+> **It has run on one car**, a 2020 WRX with calibration `LF9G002T`, for a few days. The check engine light flashed after a start, and the engine didn't
+> stall. Nobody has seen low DAM flash it in a car yet, because that engine hasn't knocked. On every other calibration it has only run in an
+> emulator, on the real program from the ROM. Unlike a change to a table, it adds code. If that code has a fault, the engine may stall or not start. The code sleeps while the engine is off, so you should still be able to write
 > another ROM, but nobody has tried that.
 > [What could go wrong](launch-control.md#if-something-goes-wrong). Have your backup ready, and another way to recover the ECU if you can.
 

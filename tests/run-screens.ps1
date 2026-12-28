@@ -5,7 +5,7 @@
 #     [-BrzAutoRom ZA1....bin]   the same features on one with an automatic gearbox
 #     [-OldRom LF75300H.bin]   also sets the features up on a 2015-2018 WRX ROM, which has two maps instead of four, and has the note about an ECU nobody has written yet
 #     -Rom LF9G002S.bin -Parts light,pops,cvt   the features there are for a car with a CVT
-#     -Rom LHB....bin -Parts whole   a whole 4 MB file of a 2022+ car: opened, changed, saved and brought back from the history
+#     -Rom LHB....bin -Parts whole   a file that isn't the size of its ROM, such as a whole 4 MB one of a 2022+ WRX, or a 2022+ BRZ's: opened, changed, saved and brought back from the history
 #     -Rom LT8....bin or LG7....bin -Parts sisters   the Flash page with an Ascent, or with a Legacy XT or Outback XT, which isn't written yet
 #     -Parts docs -Scale 1.5 -Out docs\screenshots   retakes the pictures in the documentation, and nothing else
 #     -Parts docs,docsbrz with -BrzRom and -BrzDefs   the pictures of a BRZ, FR-S or 86 too

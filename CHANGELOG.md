@@ -9,10 +9,10 @@
 - **DAM warning light** for the 2015–2021 WRX with a manual gearbox, on [16 calibrations](docs/launch-control.md#which-cars): the check
   engine light flashes while DAM is under 1.00, and three times after each start so you can see that it works. Turn it on under
   **ROM features**. It goes with all the others. **DAM Initial Value has to be 1, or the light flashes on every drive until DAM climbs there**,
-  and RayTuned tells you if it isn't. It has only run in an emulator so far, never in a real ECU. See
-  [DAM warning light](docs/dam-warning-light.md).
-- **Both of these also work with a CVT**, on [ten calibrations](docs/supported-cars.md#rom-features-with-a-cvt) of the 2015–2021 WRX and the
-  2016–2018 Forester XT. That's emulator only too, and the transmission's own computer isn't in the emulator.
+  and RayTuned tells you if it isn't. It has run on one 2020 WRX (`LF9G002T`) for a few days, and the light flashed after a start. Low DAM hasn't
+  flashed it in a car yet. On the other calibrations it has only run in an emulator. See [DAM warning light](docs/dam-warning-light.md).
+- **Pops and bangs and the DAM warning light also work with a CVT**, on [ten calibrations](docs/supported-cars.md#rom-features-with-a-cvt) of the 2015–2021 WRX and the
+  2016–2018 Forester XT. That's emulator only, and the transmission's own computer isn't in the emulator.
 - **Map switching and flex fuel with a CVT**, on the same ten: four maps on the 2019–2021 WRX and two on the others, changed with cruise
   Cancel while stopped. There's no launch control, rolling launch or flat-foot shift, because those need a clutch. Flex fuel takes a 0–5 V
   sensor there, not a CAN box, because the ECU needs that place for the CVT. **Emulator only, never on a car with a CVT.** See
@@ -42,6 +42,10 @@
 - **Whole 4 MB files of the 2022+ WRX open**, and of the 2023+ Ascent, Legacy XT and Outback XT. Before, only the 4,032 KB kind did. The extra
   64 KB at the front is kept as it was, and a tune is saved at the size its file was opened. These ROMs show their calibration now too, which
   they didn't at either size. RayTuned still doesn't read or write these cars.
+- **ROM files of the 2022+ BRZ and GR86 open.** They're a little smaller than RayTuned expected, and the factory leaves a second checksum blank on these
+  cars that RayTuned took for damage. That would also have made it read the car twice, and call the ROM damaged. RayTuned still doesn't write to these cars.
+- **More ROM files of the 2017–2021 non-turbo Impreza, XV, Crosstrek, Forester and Legacy open**, in [four other sizes](docs/supported-cars.md). A tune is saved
+  at the size its file was opened. Checked with 234 real files, together with the BRZ's.
 - **The 2019–2021 Ascent can be written.** The list said so before, but RayTuned couldn't find the calibration in these ROMs, so it refused them all.
   The flashing code from eight real Ascent ROMs took the write in an emulator, and each ROM started afterward. **It hasn't been tried on a real Ascent**,
   and the **Flash** page says so. Do a test write first.

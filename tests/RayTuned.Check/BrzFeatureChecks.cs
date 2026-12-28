@@ -132,7 +132,7 @@ static class BrzFeatureChecks
         check(DamLight.StartIn(doc) == 1 && DamLight.AboutStart(doc) == null, $"{id}: at 1 it has nothing more to say");
         // These cars' own world calls it IAM. Nothing a tuner reads here may say DAM.
         doc.Undo();
-        string[] said = { doc.UndoText ?? "", doc.Light!.Name, doc.Light.NotProven, doc.Light.Broken, DamLight.AboutStart(doc) ?? "", string.Join(" ", TuneChecks.Run(doc)) };
+        string[] said = { doc.UndoText ?? "", doc.Light!.Name, doc.Light.NotProvenIn(doc.Work), doc.Light.Broken, DamLight.AboutStart(doc) ?? "", string.Join(" ", TuneChecks.Run(doc)) };
         check(said[0] == "Turn on the IAM warning light" && said[4].StartsWith("This tune starts IAM at 0.70") && said.All(s => s.Contains("IAM") && !s.Contains("DAM")), $"{id}: it's the IAM warning light here, never DAM ({said.FirstOrDefault(s => !s.Contains("IAM") || s.Contains("DAM"))})");
         doc.SetDamLight(false);
         check(doc.Work.SequenceEqual(rom), $"{id}: off gives back the factory ROM");

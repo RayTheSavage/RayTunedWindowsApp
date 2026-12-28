@@ -115,7 +115,7 @@ Year | Calibrations | Without flex fuel | Maps
 
 The ones under **Without flex fuel** have everything else. [Flex fuel](flex-fuel.md) is left out of them for now.
 
-**Only `LF9G002T` has been tried in a car**, with rolling launch and map switching. On all the others they've only run in an emulator, on
+**Only `LF9G002T` has been tried in a car**, with rolling launch, map switching and the DAM warning light. On all the others they've only run in an emulator, on
 that calibration's own program. They all passed the same tests, but an emulator isn't a car. If you try one of these, have a way to
 recover the ECU, and [tell us how it went](testing.md).
 

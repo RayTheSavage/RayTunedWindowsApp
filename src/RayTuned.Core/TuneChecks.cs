@@ -26,7 +26,7 @@ public static class TuneChecks
         var warnings = new List<string>();
         if ((doc.Added?.NotProvenIn(doc.Work) ?? doc.Damaged?.NotWhole) is { } added) warnings.Add(added);
         var light = doc.LightState;
-        if (light != FeatureState.Off) warnings.Add(light == FeatureState.Damaged ? doc.Light!.Broken : doc.Light!.NotProven);
+        if (light != FeatureState.Off) warnings.Add(light == FeatureState.Damaged ? doc.Light!.Broken : doc.Light!.NotProvenIn(doc.Work));
         if (light == FeatureState.On && DamLight.AboutStart(doc) is { } start) warnings.Add($"{doc.Light!.Name}: {char.ToLowerInvariant(start[0])}{start[1..]}");
         if (doc.PopsOn) warnings.Add(doc.Pops!.About(doc.PopsNow!.Value));
         if (doc.Flex is { Limit: > FlexSettings.FactoryFuelSystem } flex) warnings.Add($"Flex fuel: runs the ethanol map on up to {flex.Limit}% ethanol. {(doc.MapSwitching!.Turbo ? "The factory fuel system can only feed the engine up to about 30%. Above that it needs more pump, and often more injector." : MapSwitching.FuelNotTested)}");

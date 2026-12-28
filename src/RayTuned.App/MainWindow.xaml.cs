@@ -430,7 +430,7 @@ public partial class MainWindow : Window
             doc.FilePath = path;
             doc.MarkSaved(bytes);
             Settings.Current.AddRecent(path);
-            Remember(HistoryKind.Saved, bytes, path, note, doc.Front);
+            Remember(HistoryKind.Saved, bytes, path, note, doc.File);
             UpdateDoc();
             return true;
         }
@@ -438,11 +438,11 @@ public partial class MainWindow : Window
     }
 
     /// <summary>Adds a ROM to the history, with the car it belongs to when one of that calibration is connected.</summary>
-    public void Remember(HistoryKind kind, byte[] rom, string file, string note = "", byte[]? front = null)
+    public void Remember(HistoryKind kind, byte[] rom, string file, string note = "", RomFile? like = null)
     {
         var info = Connection.IsConnected && !(kind == HistoryKind.Saved && Connection.Simulated) ? Connection.Info : null;
         if (kind == HistoryKind.Saved && info?.CalId?.Trim() != RomLayout.For(rom)?.CalId(rom)?.Trim()) info = null;
-        History.Add(kind, rom, file, info?.Vehicle.Name, info?.Vin?.Trim(), kind != HistoryKind.Saved && Connection.Simulated, note, front: front);
+        History.Add(kind, rom, file, info?.Vehicle.Name, info?.Vin?.Trim(), kind != HistoryKind.Saved && Connection.Simulated, note, like: like);
     }
 
     /// <summary>Opens a ROM from the history. It has no file of its own, so saving it asks for a name.</summary>

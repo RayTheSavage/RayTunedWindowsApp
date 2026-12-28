@@ -194,6 +194,20 @@ static class NewCars
 
     // ---- the Denso ones with a program of their own ----
 
+    /// <summary>Reading a 2022+ BRZ as the factory made it, with no outer checksum. One read is enough, and it opens ready to edit.</summary>
+    public static void BlankOuter(Action<bool, string> check)
+    {
+        var rom = Rom("ZF2P100X00G");
+        rom.AsSpan(0x3E3EE0, 24).Fill(0xFF);
+        var (_, s) = Car(rom);
+        var notes = new List<string>();
+        var b = s.BackupRomAsync(notes.Add).GetAwaiter().GetResult();
+        var l = RomLayout.Mpc5746;
+        check(b.Rom.AsSpan(l.CodeStart, l.CodeLength).SequenceEqual(rom.AsSpan(l.CodeStart, l.CodeLength)) && !notes.Any(n => n.Contains("read again")) && RomCheck.Classify(b.Rom).Kind == RomKind.Unverified,
+            "ZF2P100X00G: with no outer checksum, as on the real ones, it's read once and isn't taken for a damaged ROM");
+        s.CloseAsync().GetAwaiter().GetResult();
+    }
+
     public static void Denso(Action<bool, string> check, string cal)
     {
         var rom = Rom(cal);

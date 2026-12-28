@@ -13,7 +13,7 @@ namespace RayTuned.Core;
 /// of them. That's why it isn't an <see cref="AddedCode"/>, which a ROM has one of at most.
 ///
 /// Data/dam-light.json holds RayTuned's own code and the addresses. How it works and how it was tested is in RayTuned-Notes,
-/// ecu-features/check-engine-light.md. It has only run in an emulator.
+/// ecu-features/check-engine-light.md. It has run on one car, and in an emulator on every other calibration.
 /// </summary>
 public sealed class DamLight
 {
@@ -30,8 +30,17 @@ public sealed class DamLight
     public static string StartTableIn(TuneDocument doc) => doc.Table(StartTable) == null && doc.Table(OtherStartTable) != null ? OtherStartTable : StartTable;
     public string Broken => $"This ROM has part of the {Name} in it, but not as RayTuned writes it. Don't write it to a car. Start again from a ROM without it.";
     /// <summary>Said wherever a ROM with it is saved or written.</summary>
-    public string NotProven => $"The {Name} is on. {Tried}";
-    public const string Tried = "It has only run in an emulator, never in a real ECU. If the added code has a fault, the engine may stall or not start. Have your backup ready.";
+    public string NotProvenIn(byte[] rom) => $"The {Name} is on. {Tried(rom)}";
+
+    /// <summary>
+    /// How far it has got on a car, and what a fault could do. It goes by the calibration and not by the code, because the one that has run on a car
+    /// shares its code with a car with a CVT, which hasn't.
+    /// </summary>
+    public string Tried(byte[] rom) =>
+        (AddedCode.CalIdOf(rom)?.Trim() == AddedCode.OnACar ? "It has run on one 2020 WRX for a few days, and the check engine light flashed after a start. Nobody has seen low DAM flash it in a car yet."
+        : Word == "DAM" ? "It has run on one 2020 WRX. In this ROM it has only run in an emulator, never in a real ECU."
+        : "It has only run in an emulator, never in a real ECU.")
+        + " If the added code has a fault, the engine may stall or not start. Have your backup ready.";
     /// <summary>How the ECU stores a DAM of 1.00.</summary>
     private const int Full = 16;
 

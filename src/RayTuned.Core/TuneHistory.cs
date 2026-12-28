@@ -34,8 +34,10 @@ public sealed class HistoryEntry
     public string File { get; set; } = "";
     public string Sha { get; set; } = "";
     public int Size { get; set; }
-    /// <summary>The hash of what the file had ahead of the ROM, which is kept beside it. Null for a file that is only the ROM. See <see cref="RomFile"/>.</summary>
+    /// <summary>The hash of what the file had besides the ROM, which is kept beside it. Null when it had nothing else. See <see cref="RomFile"/>.</summary>
     public string? Front { get; set; }
+    /// <summary>How long the file was, if that isn't the size of the ROM.</summary>
+    public int? FileSize { get; set; }
     public string Note { get; set; } = "";
     /// <summary>What changed since <see cref="Against"/>. Null until it has been worked out, or when there's nothing to compare with.</summary>
     public List<HistoryChange>? Changes { get; set; }
@@ -79,20 +81,21 @@ public sealed class TuneHistory
     }
 
     /// <summary>Adds an entry with its ROM. A save of exactly what was saved last isn't a new entry. Never throws: a full disk mustn't look like a failed write to the car.</summary>
-    public HistoryEntry? Add(HistoryKind kind, byte[] rom, string file, string? car = null, string? vin = null, bool simulated = false, string note = "", DateTime? when = null, byte[]? front = null)
+    public HistoryEntry? Add(HistoryKind kind, byte[] rom, string file, string? car = null, string? vin = null, bool simulated = false, string note = "", DateTime? when = null, RomFile? like = null)
     {
         HistoryEntry e;
         try
         {
             var sha = Hash(rom);
+            var around = like?.Outside;
             e = new HistoryEntry
             {
                 When = when ?? DateTime.Now, Kind = kind, Car = car, VinEnd = LogMeta.EndOf(vin), Simulated = simulated,
-                CalId = RomLayout.For(rom)?.CalId(rom)?.Trim() ?? "", File = file, Sha = sha, Size = rom.Length, Note = note.Trim(), Front = front == null ? null : Hash(front),
+                CalId = RomLayout.For(rom)?.CalId(rom)?.Trim() ?? "", File = file, Sha = sha, Size = rom.Length, Note = note.Trim(), Front = around == null ? null : Hash(around), FileSize = like == null || like.Size == rom.Length ? null : like.Size,
             };
             lock (_lock)
             {
-                if (kind == HistoryKind.Saved && _all.LastOrDefault(x => x.Kind == HistoryKind.Saved && x.CalId == e.CalId) is { } last && last.Sha == sha && last.File == file && last.Front == e.Front)
+                if (kind == HistoryKind.Saved && _all.LastOrDefault(x => x.Kind == HistoryKind.Saved && x.CalId == e.CalId) is { } last && last.Sha == sha && last.File == file && last.Front == e.Front && SizeOf(last) == SizeOf(e))
                 {
                     if (e.Note.Length == 0) return last;
                     last.Note = last.Note.Length == 0 ? e.Note : last.Note + "\n" + e.Note;
@@ -103,7 +106,7 @@ public sealed class TuneHistory
                 {
                     Directory.CreateDirectory(Folder);
                     Keep(rom, sha);
-                    if (front != null) Keep(front, e.Front!);
+                    if (around != null) Keep(around, e.Front!);
                     _all.Add(e);
                     Save();
                 }
@@ -130,7 +133,10 @@ public sealed class TuneHistory
 
     /// <summary>The file of an entry, as it was. Null if any of it is gone or damaged.</summary>
     public RomFile? FileOf(HistoryEntry e) =>
-        Rom(e) is not { } rom ? null : e.Front == null ? new(rom) : Kept(e.Front, RomFile.FrontSize) is { } front ? new(rom, front) : null;
+        Rom(e) is not { } rom ? null : e.Front == null ? new(rom, SizeOf(e)) : Kept(e.Front, SizeOf(e) - e.Size) is { } around ? new(rom, SizeOf(e), around) : null;
+
+    /// <summary>How long the entry's file was. One from before <see cref="HistoryEntry.FileSize"/> that has more than the ROM is a whole 4 MB file.</summary>
+    private static int SizeOf(HistoryEntry e) => e.FileSize ?? (e.Front == null ? e.Size : 0x400000);
 
     private byte[]? Kept(string sha, int size)
     {

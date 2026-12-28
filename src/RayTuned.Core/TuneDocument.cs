@@ -12,8 +12,8 @@ public sealed class TuneDocument
     /// <summary>Where the tune lives. Moves to the new file after a Save As.</summary>
     public string FilePath { get; set; }
     public byte[] Original { get; }
-    /// <summary>What the file has ahead of the ROM, on a whole 4 MB file of a 2022+ car. It's never shown or changed. Null for every other file.</summary>
-    public byte[]? Front { get; }
+    /// <summary>The file as it was opened: its size, and what it has besides the ROM, which is never shown or changed.</summary>
+    public RomFile File { get; }
     /// <summary>The factory ROM this tune is built on (the file itself for a stock ROM).</summary>
     public byte[] Stock { get; }
     public byte[] Work { get; }
@@ -27,12 +27,13 @@ public sealed class TuneDocument
     public event Action? Changed;
 
     /// <param name="stockCopies">This PC's factory ROM copies: a tune of one of them is compared against it.</param>
-    public TuneDocument(string filePath, RomFile file, ResolvedDefinition definition, StockStore? stockCopies = null) : this(filePath, file.Rom, definition, stockCopies) => Front = file.Front;
+    public TuneDocument(string filePath, RomFile file, ResolvedDefinition definition, StockStore? stockCopies = null) : this(filePath, file.Rom, definition, stockCopies) => File = file;
 
     /// <param name="stockCopies">This PC's factory ROM copies: a tune of one of them is compared against it.</param>
     public TuneDocument(string filePath, byte[] rom, ResolvedDefinition definition, StockStore? stockCopies = null)
     {
         FilePath = filePath;
+        File = new(rom);
         Original = rom;
         (_plain, _gearTable) = GearTorque.AddTo(definition, rom);
         Definition = _plain;
@@ -56,7 +57,7 @@ public sealed class TuneDocument
 
     private TuneDocument(TuneDocument from)
     {
-        Front = from.Front;
+        File = from.File;
         (FilePath, Original, Stock, Status, Definition, Saved, SavedFile) = (from.FilePath, from.Original, from.Stock, from.Status, from.Definition, from.Saved, from.SavedFile);
         (_gearTable, _plain, _with, _stockWith, MapSwitching, Launch, Rolling, _damaged, Added, _tablesOf) = (from._gearTable, from._plain, new(from._with), new(from._stockWith), from.MapSwitching, from.Launch, from.Rolling, from._damaged, from.Added, from._tablesOf);
         (Light, Pops) = (from.Light, from.Pops);
@@ -362,7 +363,7 @@ public sealed class TuneDocument
     };
 
     /// <summary>The bytes for a file of this ROM, the size this one was opened at.</summary>
-    public byte[] ToFile(byte[] rom) => new RomFile(rom, Front).ToBytes();
+    public byte[] ToFile(byte[] rom) => (File with { Rom = rom }).ToBytes();
 
     /// <summary>True if <paramref name="file"/> is the untouched ROM this was opened from and it isn't on the factory list.
     /// There may be no other copy of it, so a save mustn't replace it without asking.</summary>

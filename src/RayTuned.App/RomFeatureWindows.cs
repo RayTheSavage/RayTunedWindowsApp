@@ -390,7 +390,7 @@ public sealed class DamLightWindow : RomFeatureWindow
         InTheCar(("Flashing", $"{dam} is under 1.00. Lift, and look for the knock in a log. It stops when {dam} is back at 1.00."),
             ("At every start", "It flashes three times once the engine runs, which shows that it works."),
             ("A misfire", $"The car flashes the same light for a bad misfire. Lift then too, and check for codes. Low {dam} doesn't store one."));
-        Warn(DamLight.Tried);
+        Warn(doc.Light!.Tried(doc.Work));
         Fill();
     }
 

@@ -245,8 +245,8 @@ public sealed class FlashView : ScrollViewer, IWorkspace
     {
         try
         {
-            if (new FileInfo(path).Length > 8_000_000) throw new InvalidDataException("it's too big to be an ECU ROM.");
-            var bytes = File.ReadAllBytes(path);
+            if (new FileInfo(path).Length > RomFile.MostBytes) throw new InvalidDataException("it's too big to be an ECU ROM.");
+            var bytes = RomFile.Read(path).Rom;
             if (RomLayout.For(bytes) is not { Method: not EcuMethod.None } l) throw new InvalidDataException("it isn't a full ROM of a car RayTuned reads and writes.");
             if (Conn.Info?.Layout is { } car && car != l) throw new InvalidDataException($"it's a {l.SizeText} ROM, but the connected car's is {car.SizeText}.");
             SetBackup(new RomBackup(bytes, null), path);
@@ -373,7 +373,7 @@ public sealed class FlashView : ScrollViewer, IWorkspace
     private List<string>? _tuneNotes;
     /// <summary>Whether the chosen file has map switching, launch control or rolling launch in it. Worked out with the notes.</summary>
     private (AddedCode? Code, FeatureState State) _tuneAdded;
-    private string? _tuneNotProven;
+    private string? _tuneNotProven, _tuneLightNotProven;
     /// <summary>The same for the DAM warning light, which can be there beside any of them.</summary>
     private (DamLight? Code, FeatureState State) _tuneLight;
 
@@ -390,6 +390,7 @@ public sealed class FlashView : ScrollViewer, IWorkspace
         _tuneAdded = AddedCode.In(file);
         _tuneNotProven = _tuneAdded.Code?.NotProvenIn(file);
         _tuneLight = DamLight.For(file) is { } light ? (light, light.StateOf(file)) : (null, FeatureState.Off);
+        _tuneLightNotProven = _tuneLight.Code?.NotProvenIn(file);
         _okAdded = false;
         _ = Task.Run(() =>
         {
@@ -450,7 +451,7 @@ public sealed class FlashView : ScrollViewer, IWorkspace
             CheckTune(file);
             var (code, state) = _tuneAdded;
             // Everything that adds code gets its line, and the last of them the one question that goes for all.
-            var added = new[] { state == FeatureState.On ? _tuneNotProven : null, _tuneLight.State == FeatureState.On ? _tuneLight.Code!.NotProven : null }.OfType<string>().ToList();
+            var added = new[] { state == FeatureState.On ? _tuneNotProven : null, _tuneLight.State == FeatureState.On ? _tuneLightNotProven : null }.OfType<string>().ToList();
             foreach (var a in added) Line(null, a, a == added[^1] ? Ack("I have a way to recover this ECU if it doesn't start", _okAdded, v => _okAdded = v) : null);
             if (state == FeatureState.Damaged) Line(false, code!.NotWhole);
             if (_tuneLight.State == FeatureState.Damaged) Line(false, _tuneLight.Code!.Broken);

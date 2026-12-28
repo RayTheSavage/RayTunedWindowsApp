@@ -37,6 +37,10 @@ changed it. The car's VIN isn't needed.
 - **Own ROM only** means the first 32 KB of the file must match what's in the car, because that part is never erased.
 - **A 2022+ WRX ROM**, or one of a 2023+ Ascent, Legacy XT or Outback XT, opens as a whole 4 MB file or as the 4,032 KB kind without the first
   64 KB. It's saved at the size you opened. RayTuned can't get it out of the car or put it back yet, so that takes another tool.
+- **ROM files with a Denso MPC5743R or MPC5746R come in several sizes**, and all of these open. A tune is saved at the size you opened.
+  - 2022+ BRZ and GR86: 4,062,976 or 4,079,616 bytes
+  - 2019–2021 Impreza, XV, Crosstrek, Forester and Legacy (MPC5746R): 4,013,824, 4,079,616 or 4,194,304 bytes
+  - 2017–2021 Impreza, XV, Crosstrek and Forester (MPC5743R): 1,523,456, 1,572,864 or 1,589,248 bytes
 - **Not yet** covers every car from 2022 on. RayTuned also refuses to write any car whose VIN says 2022 or later.
 - **The 2020–2021 Legacy XT and Outback XT** aren't written yet either. Their ECU has the same chip as the 2019–2021 WRX's, but it has to be written a
   different way, which hasn't been worked out. RayTuned says so on the **Flash** page and sends nothing.
@@ -89,7 +93,7 @@ RayTuned is at version 0.2.1. Here is exactly how far it has been tested.
 | [Boost by gear](boost-by-gear.md) | **Worked on a real 2020 WRX**, going by the owner's logs. For the 2015–2021 WRX with a manual gearbox. It's a factory table, with no code added. The other years haven't been tried on a car, but their programs use the table the same way |
 | [Flex fuel](flex-fuel.md) | **Never run in a real ECU.** It passes every test in an emulator that runs each 2015–2021 WRX ROM's own program, and with a CVT the 2016–2018 Forester XT's too, with each kind of ethanol sensor the car can have. The same goes for the [BRZ, FR-S and 86](brz-frs-86.md#flex-fuel). No sensor or CAN box has been connected to a car with it yet |
 | [Pops and bangs](pops-and-bangs.md) | **Never run on a car**, so nobody has heard the levels or measured the heat. It's only factory tables, with no code added. In an emulator that runs each 2015–2021 WRX ROM's own program, and with a CVT the 2016–2018 Forester XT's too, the fuel cut and the timing do what each level says, alone and with each of the others. The same goes for the [BRZ, FR-S and 86](brz-frs-86.md#pops-and-bangs) |
-| [DAM warning light](dam-warning-light.md) | **Never run in a real ECU.** It passes every test in an emulator that runs each 2015–2021 WRX ROM's own program, and with a CVT the 2016–2018 Forester XT's too, alone and with each of the others. The same goes for the [BRZ, FR-S and 86](brz-frs-86.md) |
+| [DAM warning light](dam-warning-light.md) | **Ran on a real 2020 WRX** for a few days, with calibration `LF9G002T`: the check engine light flashed after a start. Low DAM hasn't flashed it in a car yet, because that engine hasn't knocked. On the others it has only run in an emulator. It passes every test in an emulator that runs each 2015–2021 WRX ROM's own program, and with a CVT the 2016–2018 Forester XT's too, alone and with each of the others. The same goes for the [BRZ, FR-S and 86](brz-frs-86.md) |
 | Writing the ECU | **Worked on a real 2020 WRX.** A whole tune went in over USB in just over three minutes, and the ECU's own checksum was right. It hasn't been tried on any other kind of car. Those follow FastECU's method, and pass every check against a simulated ECU. The flashing code from real 2019–2021 Ascent ROMs also took a whole write in an emulator, and the ROM started afterward |
 
 The 2020 WRX has calibration `LF9G002T`. It was read and logged on December 23, 2026. The log used an OBDX Pro VX through

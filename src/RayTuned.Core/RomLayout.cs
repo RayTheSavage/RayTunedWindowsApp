@@ -180,6 +180,12 @@ public sealed class RomLayout
         CalId = rom => DensoAt(rom, 0x16040, false),
     };
 
+    /// <summary>
+    /// The MPC5746R calibrations whose factory ROMs have no outer checksum: every 2022+ BRZ and GR86, and a 2020 Legacy. The
+    /// definitions have no table for one on just these.
+    /// </summary>
+    private static readonly string[] NoOuter = { "XF2", "ZF2", "ZSU", "XE1J301" };
+
     /// <summary>2019–2021 non-turbo cars and the 2022+ BRZ / GR86: Denso MPC5746R, 4 MB.</summary>
     public static readonly RomLayout Mpc5746 = new()
     {
@@ -191,7 +197,7 @@ public sealed class RomLayout
         CodeStart = 0x10000,
         CodeLength = 0x3D3F00,
         CpuBase = MpcBase,
-        Checksum = new SubaruDbwChecksum(0x3E3E00, 0x3E3EE0, MpcBase),
+        Checksum = new SubaruDbwChecksum(0x3E3E00, 0x3E3EE0, MpcBase, rom => DensoAt(rom, 0x1C040, true) is { } cal && NoOuter.Any(p => cal.StartsWith(p, StringComparison.Ordinal))),
         DoNotTouch = new[] { (0x000000, 0x00FFFF), (0x3E3E00, 0x3E3FFF) },
         CalId = rom => DensoAt(rom, 0x1C040, true),
     };

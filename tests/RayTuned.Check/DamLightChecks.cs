@@ -115,7 +115,9 @@ static class DamLightChecks
         // ---- the DAM the tune starts with
         doc.SetDamLight(true);
         check(DamLight.StartIn(doc) is { } start && Math.Abs(start - 0.6875) < 1e-9, $"{id}: the factory ROM starts DAM at 0.69 ({DamLight.StartIn(doc)})");
-        check(DamLight.AboutStart(doc) is { } about && about.Contains("0.69") && about.Contains("Set DAM Initial Value to 1") && TuneChecks.Run(doc).Any(w => w.StartsWith("DAM warning light: this tune starts DAM at 0.69")) && TuneChecks.Run(doc).Contains(doc.Light!.NotProven), $"{id}: and it's said that the light will flash because of that");
+        check(DamLight.AboutStart(doc) is { } about && about.Contains("0.69") && about.Contains("Set DAM Initial Value to 1") && TuneChecks.Run(doc).Any(w => w.StartsWith("DAM warning light: this tune starts DAM at 0.69")) && TuneChecks.Run(doc).Contains(doc.Light!.NotProvenIn(doc.Work)), $"{id}: and it's said that the light will flash because of that");
+        var tried = light.NotProvenIn(doc.Work);
+        check(tried.StartsWith("The DAM warning light is on. It has run on one 2020 WRX") && tried.EndsWith("Have your backup ready.") && tried.Contains("never in a real ECU") == (id != "LF9G002T") && tried.Contains("Nobody has seen low DAM flash it") == (id == "LF9G002T"), $"{id}: it says how far it has been tried on a car ({tried[29..80]}…)");
         if (doc.Table(DamLight.StartTable) is { } t)
         {
             doc.SetValues(t, new[] { (0, 1.0) }, "test");

@@ -174,7 +174,7 @@ internal static class Maps
         await InDialog<DamLightWindow>(() => Click(Row()!), async w =>
         {
             Check(Says(w, "This tune starts DAM at 0.69, so the light will flash on every drive until DAM climbs to 1.00. Set DAM Initial Value to 1 to stop that."), "light: its window says the starting DAM has to be 1, and what it is now");
-            Check(Says(w, "never in a real ECU") && Says(w, "It flashes three times once the engine runs"), "light: and what hasn't been proven, and how to tell that it works");
+            Check(Says(w, "It has run on one 2020 WRX") && Says(w, "In this ROM it has only run in an emulator, never in a real ECU") == (doc.Status.CalId != "LF9G002T") && Says(w, "It flashes three times once the engine runs"), "light: and what hasn't been proven, and how to tell that it works");
             await Shot(w, "120-light-dialog-off");
             Click(ButtonNamed(w, "Turn on")!);
         });
@@ -802,7 +802,7 @@ internal static class Maps
         Check(!write.IsEnabled, what + ": it can't be written until that's ticked");
         Check(Says(main.Flash, "Flex fuel has only run in an emulator, never in a real ECU") == (what is "flex" or "cvt") && Says(main.Flash, "flex fuel are on. None of it has run in a real ECU") == what.StartsWith("brz"), what + ": it says so if flex fuel is on, which hasn't run in a real ECU");
         bool brz = what.StartsWith("brz");
-        Check(Says(main.Flash, $"The {(brz ? "IAM" : "DAM")} warning light is on. It has only run in an emulator") == (brz || what == "light") && (!brz || OnlyIam(main.Flash)), what + ": it says so if the DAM (or IAM) warning light is on, which hasn't run in a real ECU");
+        Check(Says(main.Flash, brz ? "The IAM warning light is on. It has only run in an emulator, never in a real ECU" : "The DAM warning light is on. It has run on one 2020 WRX") == (brz || what == "light") && (!brz || OnlyIam(main.Flash)), what + ": it says so if the DAM (or IAM) warning light is on, and how far that has been tried");
         Box()!.IsChecked = true;
         Box()!.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         await Until(() => write.IsEnabled, what + ": ticking it allows the write", 10);

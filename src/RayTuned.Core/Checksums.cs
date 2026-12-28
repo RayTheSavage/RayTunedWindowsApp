@@ -92,9 +92,12 @@ public sealed class SubaruDbwChecksum : IChecksum
     private readonly int _table;
     private readonly int? _outer;
     private readonly uint _base;
+    private readonly Func<byte[], bool>? _outerCanBeBlank;
 
-    public SubaruDbwChecksum(int tableAddress, int? outerAddress, uint cpuBase = 0)
+    /// <param name="outerCanBeBlank">Whether the factory left the outer entries of this ROM blank. On any other, a blank one is damage.</param>
+    public SubaruDbwChecksum(int tableAddress, int? outerAddress, uint cpuBase = 0, Func<byte[], bool>? outerCanBeBlank = null)
     {
+        _outerCanBeBlank = outerCanBeBlank;
         _table = tableAddress;
         _outer = outerAddress;
         _base = cpuBase;
@@ -130,13 +133,16 @@ public sealed class SubaruDbwChecksum : IChecksum
 
     private static bool Unused(byte[] r, int at) => Bytes.U32(r, at) == 0 && Bytes.U32(r, at + 4) == 0 && Bytes.U32(r, at + 8) == Magic;
 
-    /// <summary>The entries that cover the table itself. The first is always there; the second only counts if it's filled in.</summary>
+    /// <summary>The entries that cover the table itself. The first is always there, but on the ROMs the factory left it blank on; the second only counts if it's filled in.</summary>
     private List<Entry> Outer(byte[] r)
     {
         var list = new List<Entry>();
         if (_outer is int o)
             for (int i = 0; i < MaxOuter && o + 12 * (i + 1) <= r.Length; i++)
-                if (i == 0 || (!Unused(r, o + 12 * i) && Bytes.U32(r, o + 12 * i) != 0xFFFFFFFF)) list.Add(Read(r, o + 12 * i));
+            {
+                bool blank = Bytes.U32(r, o + 12 * i) == 0xFFFFFFFF;
+                if (i == 0 ? !blank || _outerCanBeBlank?.Invoke(r) != true : !blank && !Unused(r, o + 12 * i)) list.Add(Read(r, o + 12 * i));
+            }
         return list;
     }
 
