@@ -50,6 +50,7 @@ Unless a message says that the ECU was erased, nothing in the car has changed.
 | **The file is for calibration …, but this ECU has …** | The file isn't made for this car. Only go on if you know exactly why it differs |
 | **… a different kind of ECU** | The file can't go into this car |
 | **… is encrypted by another tuning tool** | RayTuned writes only plain ROMs. Read the ROM from the car, or use a file saved by RayTuned |
+| **… so it can't tell how to read it** | The ECU didn't report a calibration or an ID that RayTuned knows. Send a [problem report](testing.md) with that message, and the car can be added |
 | **RayTuned doesn't write to 2022 and newer cars yet** | There's no way around this one |
 | **RayTuned couldn't confirm the ECU's type, so it won't write** | Turn the ignition off for ten seconds, connect again and retry. If it stays, please open an issue |
 | **The ECU refused the programming session** | The voltage is out of range, or the engine is running or the car is moving |

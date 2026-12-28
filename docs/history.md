@@ -24,4 +24,4 @@ A version is compared with the ROM that was read from the car, or with what was 
 reading the car's ROM before your first change.
 
 The list names a car by its model and the last six characters of its VIN. The full VIN isn't kept. Tunes saved before you've
-connected to a car are listed under their calibration ID.
+connected to a car are listed under their calibration ID, and so is a car that doesn't report a VIN.

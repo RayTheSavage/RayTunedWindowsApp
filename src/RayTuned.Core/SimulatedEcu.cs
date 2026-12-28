@@ -197,9 +197,13 @@ public sealed class SimulatedEcu
     /// <summary>The only services an ECU stuck in its onboard kernel still answers; everything else gets silence.</summary>
     private static readonly HashSet<int> KernelServices = new() { 0x10, 0x11, 0x27, 0x31, 0x34, 0x37, 0x3E, 0xB6 };
 
+    /// <summary>A test's own answer to a request, in place of the usual one: null leaves it to the simulator, and an empty one is no answer.</summary>
+    public Func<byte[], byte[]?>? Answer { get; set; }
+
     private byte[] HandleCore(byte[] req)
     {
         if (req.Length == 0) return B(0x7F, 0x00, 0x13);
+        if (Answer?.Invoke(req) is { } own) return own;
         if (FlexMark is { } mark && !_inKernel && req.Length == 7 && req.U(0) == 0x23 && req.U(1) == 0x14 && (req.U(2) << 24 | req.U(3) << 16 | req.U(4) << 8 | req.U(5)) == mark.At && req.U(6) == mark.Bytes.Length) return Concat(B(0x63), mark.Bytes);
         if (Denso?.Handle(req, out _later) is { } denso) return denso;
         if (Sh7058?.Handle(req) is { } sh7058) return sh7058;

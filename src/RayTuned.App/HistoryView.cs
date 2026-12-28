@@ -75,7 +75,7 @@ public sealed class HistoryView : Grid, IWorkspace
         var cars = History.Cars();
         var key = (_car.SelectedItem as ComboBoxItem)?.Tag as string;
         // The connected car first; otherwise the one looked at last.
-        if (key == null && _main.Connection is { IsConnected: true, Info: { } info }) key = _main.Connection.Simulated ? "sim" : info.Vin?.Trim() is { Length: >= 6 } v ? "vin:" + v[^6..] : null;
+        if (key == null && _main.Connection is { IsConnected: true, Info: { } info }) key = _main.Connection.Simulated ? "sim" : LogMeta.EndOf(info.Vin) is { } end ? "vin:" + end : info.CalId is { } cal ? "cal:" + cal.Trim() : null;
         _loading = true;
         _car.Items.Clear();
         foreach (var c in cars) _car.Items.Add(new ComboBoxItem { Content = c.Name, Tag = c.Key });

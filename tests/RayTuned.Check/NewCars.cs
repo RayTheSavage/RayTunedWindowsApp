@@ -15,12 +15,12 @@ static class NewCars
         void Text(int at) { System.Text.Encoding.ASCII.GetBytes(cal).CopyTo(rom, at); rom[at + cal.Length] = 0; rom[at - 1] = 0; }
         switch (l.Id)
         {
-            case "sh7059" or "wrx25mb":
+            case "sh7059" or "wrx2mb" or "wrx25mb":
                 Array.Fill(rom, (byte)0xFF);
                 for (int i = 0x90000; i < 0x90000 + 5000; i++) rom[i] = (byte)(i * 7);
                 Bytes.Put16(rom, l.CodeStart, 0x5555);
                 Bytes.Put16(rom, l.Size - 0x0E, 0xAAAA);
-                if (l.Id == "wrx25mb") { Bytes.Put16(rom, 0x6010, 0xABCD); Bytes.Put16(rom, 0x006C, 0xABCD); Bytes.Put16(rom, l.Size - 0x20, 0x5AA5); Bytes.Put16(rom, l.Size - 0x1E, 0x5AA5); }
+                if (l.Id != "sh7059") { Bytes.Put16(rom, 0x6010, 0xABCD); Bytes.Put16(rom, 0x006C, 0xABCD); Bytes.Put16(rom, l.Size - 0x20, 0x5AA5); Bytes.Put16(rom, l.Size - 0x1E, 0x5AA5); }
                 Text(l.Id == "sh7059" ? 0x28000 : 0x39CF5);
                 break;
             case "rh850": Text(0x1611); break;

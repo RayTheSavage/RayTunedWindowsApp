@@ -1,7 +1,8 @@
 # Supported cars
 
 What counts is the **calibration ID** in the ECU, not the year on the title. RayTuned reads the ID when you connect, and shows
-it for every ROM you open. The years here are a guide.
+it for every ROM you open. The years here are a guide. If the ECU doesn't report one, RayTuned goes by its ECU ID, as long as a tune hasn't
+changed it. The car's VIN isn't needed.
 
 ## Turbo
 

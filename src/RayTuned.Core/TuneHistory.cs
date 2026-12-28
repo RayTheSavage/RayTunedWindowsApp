@@ -85,7 +85,7 @@ public sealed class TuneHistory
             var sha = Hash(rom);
             e = new HistoryEntry
             {
-                When = when ?? DateTime.Now, Kind = kind, Car = car, VinEnd = vin is { Length: >= 6 } v ? v[^6..] : null, Simulated = simulated,
+                When = when ?? DateTime.Now, Kind = kind, Car = car, VinEnd = LogMeta.EndOf(vin), Simulated = simulated,
                 CalId = RomLayout.For(rom)?.CalId(rom)?.Trim() ?? "", File = file, Sha = sha, Size = rom.Length, Note = note.Trim(),
             };
             lock (_lock)
@@ -195,7 +195,7 @@ public sealed class TuneHistory
                 var list = g.OrderByDescending(e => e.When).ToList();
                 var known = list.FirstOrDefault(e => e.Car != null);
                 string name = g.Key == "sim" ? "Simulator, not a car"
-                    : known != null ? known.Car + (known.VinEnd != null ? $", VIN ending {known.VinEnd}" : "")
+                    : known != null ? known.Car + (LogMeta.EndOf(known.VinEnd) is { } end ? $", VIN ending {end}" : known.CalId.Length > 0 ? $", {known.CalId}" : "")
                     : list[0].CalId.Length > 0 ? $"{list[0].CalId}, no car connected yet" : "Other files";
                 return new HistoryCar(g.Key, name, list);
             }).OrderBy(c => c.Key == "sim").ThenByDescending(c => c.Entries[0].When).ToList();
@@ -210,7 +210,7 @@ public sealed class TuneHistory
         var owners = _all.Where(x => !x.Simulated && x.CalId == e.CalId).Select(Own).Where(k => k != null).Distinct().Take(2).ToList();
         return owners.Count == 1 ? owners[0]! : "cal:" + e.CalId;
 
-        static string? Own(HistoryEntry x) => x.VinEnd != null ? "vin:" + x.VinEnd : null;
+        static string? Own(HistoryEntry x) => LogMeta.EndOf(x.VinEnd) is { } end ? "vin:" + end : null;
     }
 
     /// <summary>

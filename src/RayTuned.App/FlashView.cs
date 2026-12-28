@@ -220,7 +220,7 @@ public sealed class FlashView : ScrollViewer, IWorkspace
 
     /// <summary>The program, the car and the cable, for the first line of a read or a write in the log.</summary>
     private string Setup(EcuSession s) =>
-        $"RayTuned {App.Version}{(App.Build is { } b ? $" ({b})" : "")}, {s.Info?.Vehicle.Name ?? "a car that isn't identified"}, {s.Info?.CalId ?? s.Info?.RomId ?? "no calibration reported"}, {Conn.Mode ?? (Conn.Adapter ?? Conn.Selected)?.Name}{(_volts is double v ? $", {v:0.0} V" : "")}";
+        $"RayTuned {App.Version}{(App.Build is { } b ? $" ({b})" : "")}, {s.Info?.Vehicle.Name ?? "a car that isn't identified"}, {s.Info?.CalId ?? s.Info?.RomId ?? "no calibration reported"}{(s.Info?.CalIdFromEcuId == true ? $" (by its ECU ID, {s.Info.RomId})" : "")}, {Conn.Mode ?? (Conn.Adapter ?? Conn.Selected)?.Name}{(_volts is double v ? $", {v:0.0} V" : "")}";
 
     private void SetBackup(RomBackup b, string path)
     {
@@ -304,7 +304,7 @@ public sealed class FlashView : ScrollViewer, IWorkspace
         else
         {
             _car.Children.Add(Ui.Row("Car", info.Vehicle.Name));
-            _car.Children.Add(Ui.Row("Calibration", info.CalId ?? info.RomId ?? "Not reported"));
+            _car.Children.Add(Ui.Row("Calibration", info.CalIdFromEcuId ? $"{info.CalId}, going by its ECU ID" : info.CalId ?? info.RomId ?? "Not reported"));
             _car.Children.Add(Ui.Row("Cable", Conn.Mode ?? ""));
             _car.Children.Add(Ui.Row("Battery", _volts is double v ? $"{v:0.0} V" : _checking ? "Reading…" : "Not reported", _volts is double b && b < WritePreflight.MinVolts ? "Bad" : _volts == null ? "Warn" : "Text"));
             _car.Children.Add(Ui.Row("Engine", _rpm is int r ? r > 0 ? $"Running, {r} rpm" : "Off" : _checking ? "Reading…" : "Not reported", _rpm > 0 ? "Bad" : "Text"));
@@ -468,7 +468,7 @@ public sealed class FlashView : ScrollViewer, IWorkspace
             if (string.IsNullOrWhiteSpace(ecu)) Line(null, "The ECU didn't report its calibration, so the file can't be matched to it.", Ack($"I'm sure {image.CalId} is right for this car", _okCal, v => _okCal = v));
             else if (EcuFlasher.IsOtherKindOfEcu(ecu, image)) Line(false, $"The file is for {image.Layout.Car}, but this ECU has {ecu}, a different kind of ECU.");
             else if (EcuFlasher.IsDifferentCalId(ecu, image.CalId)) Line(null, $"The file is for calibration {image.CalId}, but this ECU has {ecu}. The wrong one can stop the car from running.", Ack($"I'm sure {image.CalId} is right for this car", _okCal, v => _okCal = v));
-            else Line(true, $"The file matches this ECU's calibration, {ecu}.");
+            else Line(true, $"The file matches this ECU's calibration, {ecu}{(Conn.Info?.CalIdFromEcuId == true ? ", going by its ECU ID" : "")}.");
         }
 
         Line(session.Link.Wired && session.Link.CanWriteTunes, session.Link.Wired ? "Connected by a wired cable." : "Writing needs a wired cable, never Bluetooth.");

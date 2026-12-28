@@ -11,7 +11,9 @@ public sealed record EcuInfo(
     /// <summary>Calibration ID read over OBD-II Mode 09 (e.g. "LF75300H") when the ECU answers it, else null.</summary>
     string? CalId = null,
     /// <summary>The 5-byte ECU id from UDS 22 F182 when it answered at connect (the SUBUDS logger key), else null.</summary>
-    string? UdsEcuId = null)
+    string? UdsEcuId = null,
+    /// <summary>The ECU didn't say which calibration it has, so <see cref="CalId"/> is the one its ECU ID belongs to.</summary>
+    bool CalIdFromEcuId = false)
 {
     /// <summary>The car, worked out automatically from the VIN.</summary>
     public Vehicle Vehicle => VehicleDetector.Detect(Vin);
@@ -94,16 +96,24 @@ public sealed class EcuSession
             udsId = await TryAsync(SubUds.QuickIdAsync(Ecu, 500, ct), ct).ConfigureAwait(false);
             if (udsId == null) ssm = await TryAsync(Ssm.InitAsync(Ecu, ct), ct).ConfigureAwait(false);
         }
+        var romId = udsId ?? ssm?.RomId;
         var calId = await TryAsync(Obd2.ReadCalIdAsync(Ecu, ct), ct).ConfigureAwait(false);
+        if (calId == null)
+        {
+            await Task.Delay(60, ct).ConfigureAwait(false); // an answer can get lost, and how the ECU is read depends on this one
+            calId = await TryAsync(Obd2.ReadCalIdAsync(Ecu, ct), ct).ConfigureAwait(false);
+        }
+        var byId = calId == null ? EcuIds.CalibrationOf(romId) : null;
 
         Info = new EcuInfo(
             TransportName: Link.DisplayName,
             Vin: vin,
-            RomId: udsId ?? ssm?.RomId,
+            RomId: romId,
             SsmInitHex: ssm?.RawHex,
             SupportedPids: pids,
-            CalId: calId,
-            UdsEcuId: udsId);
+            CalId: calId ?? byId,
+            UdsEcuId: udsId,
+            CalIdFromEcuId: byId != null);
         return Info;
     }
 
@@ -119,8 +129,20 @@ public sealed class EcuSession
             { Method: EcuMethod.DensoKernel } l => DensoFlasher.BackupAsync(Ecu, l, onNote, onProgress, ct),
             { Method: EcuMethod.DensoUpload } => DensoSh7058Flasher.BackupAsync(Ecu, onNote, onProgress, ct),
             { Method: EcuMethod.None } => throw new RomReadException("Reading this ECU isn't possible yet."),
-            _ => RomReader.BackupAsync(Ecu, onNote, onProgress, ct),
+            _ => PlainBackupAsync(onNote, onProgress, ct),
         };
+
+    /// <summary>The plain SSM read, for an ECU whose kind isn't known. If it's refused, the reason says what's missing.</summary>
+    private async Task<RomBackup> PlainBackupAsync(Action<string>? onNote, Action<string, double>? onProgress, CancellationToken ct)
+    {
+        try { return await RomReader.BackupAsync(Ecu, onNote, onProgress, ct).ConfigureAwait(false); }
+        catch (RomReadException e) when (e.SidRefused)
+        {
+            var id = Info?.RomId is { } r ? $" ({r})" : "";
+            var why = Info?.CalId is { } c ? $"RayTuned doesn't know this ECU's calibration, {c}," : $"This ECU didn't say which calibration it has, and RayTuned doesn't know its ID{id},";
+            throw new RomReadException($"{why} so it can't tell how to read it. Nothing in the car changed.", sidRefused: true);
+        }
+    }
 
     public Task CloseAsync() => Link.CloseAsync();
 

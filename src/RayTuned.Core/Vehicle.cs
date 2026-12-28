@@ -65,7 +65,7 @@ public static class VehicleDetector
 
     public static Vehicle Detect(string? vin)
     {
-        if (vin == null || vin.Length != 17) return new Vehicle(Platform.Unknown, null, "Unknown vehicle");
+        if (vin == null || vin.Length != 17 || Obd2.IsFiller(vin)) return new Vehicle(Platform.Unknown, null, "Unknown vehicle");
         var v = vin.ToUpperInvariant();
         int? year = Years.TryGetValue(v[9], out var y) ? y : null;
         string yp = year is int yy ? $"{yy} " : "";

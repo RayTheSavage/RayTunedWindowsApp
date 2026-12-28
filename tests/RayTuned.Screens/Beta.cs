@@ -65,12 +65,39 @@ internal static class Beta
         }
         await main.ConnectAsync();   // connected, so this disconnects
         Check(!Shows(main.Flash, NotWritten), "note: it goes when the car does");
+        await ById(main, bytes, rom);
         main.SelectSimulator();
         await main.ConnectAsync();
         await Task.Delay(300);
         Check(main.Connection.IsConnected && !Shows(main.Flash, NotWritten), "note: the simulator doesn't get it");
         await main.ConnectAsync();
         main.Go("tune");
+    }
+
+    /// <summary>A car with zeros for a VIN that doesn't say which calibration it has either: the Flash page says how it was found.</summary>
+    private static async Task ById(MainWindow main, byte[] bytes, string rom)
+    {
+        var cal = RomLayout.For(bytes)!.CalId(bytes)!;
+        if (EcuIds.ForCalibration(cal) is not { Length: > 0 } id) return;
+        var ecu = new SimulatedEcu(() => bytes)
+        {
+            EngineRpm = 0, NoSsm = true,
+            Answer = q => q switch
+            {
+                [0x09, 0x02] => new byte[] { 0x49, 2, 1 }.Concat(Encoding.ASCII.GetBytes(new string('0', 17))).ToArray(),
+                [0x09, 0x04] => new byte[] { 0x7F, 9, 0x12 },
+                [0x22, 0xF1, 0x82] => new byte[] { 0x62, 0xF1, 0x82 }.Concat(Convert.FromHexString(id)).ToArray(),
+                _ => null,
+            },
+        };
+        var cable = (ComboBox)main.FindName("CmbCable");
+        var pretend = new AdapterChoice { Name = "Test cable (COM9)", Detail = "", Wired = true, Create = () => new SimulatedTransport(ecu) };
+        cable.ItemsSource = new[] { pretend, Adapters.Simulator }; cable.SelectedItem = pretend;
+        await main.ConnectAsync();
+        await Until(() => Shows(main.Flash, $"The file matches this ECU's calibration, {cal}, going by its ECU ID."), "no VIN: the file is matched by the ECU ID, and the page says so", 10);
+        Check(Shows(main.Flash, $"{cal}, going by its ECU ID") && Shows(main.Flash, "Unknown vehicle") && !Shows(main.Flash, "VIN 000"), "no VIN: so does the ECU card, and zeros aren't shown as a VIN");
+        await Shot(main, "82-by-ecu-id");
+        await main.ConnectAsync();
     }
 
     public static async Task Run(MainWindow main, string rom)

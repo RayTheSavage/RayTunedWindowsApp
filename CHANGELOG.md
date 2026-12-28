@@ -35,6 +35,10 @@
   eight for now. **Emulator only, never on a car.**
 - **Target boost and wastegate duty on the 2017 and 2018 WRX** came from a place 2 bytes off, on a car that isn't in the logger definitions. A car
   that is, which is nearly every one, was right all along.
+- **A car that doesn't report its calibration can be read and written.** RayTuned finds it by its ECU ID instead, and the **Flash** page says so.
+  Before, it tried an older way of reading that some ECUs refuse. A tune changes the ID, so this works while the ECU has a factory one. If
+  RayTuned can't place the ID either, the message now has it, so that car can be added. **Tested on a pretend ECU, not on a car.**
+- **A VIN of all zeros counts as no VIN.** The car was shown as another make, and every car like it would have shared one tune history.
 
 ## 0.2.1
 

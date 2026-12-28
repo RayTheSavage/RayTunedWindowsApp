@@ -27,8 +27,8 @@ public sealed record LogMeta(
     /// <summary>Moments marked in the log, by hand or by an alarm, in time order.</summary>
     public IReadOnlyList<LogMarker> Markers { get; init; } = Array.Empty<LogMarker>();
 
-    /// <summary>The last six characters of a VIN, or null if it's too short to be one.</summary>
-    public static string? EndOf(string? vin) => vin?.Trim() is { Length: >= 6 } v ? v[^6..] : null;
+    /// <summary>The last six characters of a VIN, or null if it's too short to be one or ends in six zeros, which is what an ECU with no VIN can send.</summary>
+    public static string? EndOf(string? vin) => vin?.Trim() is { Length: >= 6 } v && v[^6..] != "000000" ? v[^6..] : null;
 
     /// <summary>Does this log's calibration match the ROM identified by <paramref name="romId"/>/<paramref name="calId"/>?
     /// Returns null when there isn't enough on either side to judge (so the caller stays quiet rather than crying wolf).</summary>

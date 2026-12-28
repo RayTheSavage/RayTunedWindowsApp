@@ -73,9 +73,15 @@ public static class Obd2
         var resp = await ecu.RequestAsync(CanBytes.Of(0x09, 0x02), 1000, ct: ct).ConfigureAwait(false);
         if (resp.Length < 4 || resp.U(0) != 0x49) return null;
         var text = new string(Encoding.ASCII.GetString(resp, 3, resp.Length - 3).Where(char.IsLetterOrDigit).ToArray());
-        if (text.Length == 0) return null;
+        if (IsFiller(text)) return null;
         return text.Length <= 17 ? text : text[^17..];
     }
+
+    /// <summary>
+    /// True for the same character all the way through, or nothing at all. Some ECUs answer with a VIN of zeros, which is no VIN:
+    /// taken as one, it would be every such car's.
+    /// </summary>
+    public static bool IsFiller(string text) => text.All(c => c == text[0]);
 
     /// <summary>Calibration ID (Mode 09 PID 04), e.g. "LF9G002T". Some ECUs answer this even when SSM's own CalID read doesn't.</summary>
     public static async Task<string?> ReadCalIdAsync(EcuClient ecu, CancellationToken ct = default)
@@ -83,6 +89,6 @@ public static class Obd2
         var resp = await ecu.RequestAsync(CanBytes.Of(0x09, 0x04), 1000, ct: ct).ConfigureAwait(false);
         if (resp.Length < 4 || resp.U(0) != 0x49 || resp.U(1) != 0x04) return null;
         var s = Encoding.ASCII.GetString(resp, 3, resp.Length - 3).Trim('\u0000', ' ');
-        return s.Length == 0 ? null : s;
+        return IsFiller(s) ? null : s;
     }
 }

@@ -101,6 +101,8 @@ public static class EcuIds
 {
     // Capitals matter: LF9C000A and LF9C000a are two calibrations.
     private static readonly Dictionary<string, string> ByCal = new(StringComparer.Ordinal);
+    // The other way round. An ID two calibrations share would say nothing about which it is, so that's null.
+    private static readonly Dictionary<string, string?> ById = new(StringComparer.Ordinal);
     /// <summary>Every ID the table has.</summary>
     public static IReadOnlySet<string> All { get; }
 
@@ -116,11 +118,15 @@ public static class EcuIds
             var (cal, id) = (line[..comma].Trim(), line[(comma + 1)..].Trim());
             if (cal.Length > 0) ByCal[cal] = id;
             if (id.Length > 0) all.Add(id);
+            if (cal.Length > 0 && id.Length > 0) ById[id] = ById.TryGetValue(id, out var other) && other != cal ? null : cal;
         }
         All = all;
     }
 
     /// <summary>The calibration's ECU ID, "" when the logger files cover it but its ID isn't known, or null.</summary>
     public static string? ForCalibration(string calId) => ByCal.GetValueOrDefault(calId);
+
+    /// <summary>The calibration a stock ECU ID belongs to, or null. Only the exact ID counts: a tune changes it, and a similar one can be another car's.</summary>
+    public static string? CalibrationOf(string? ecuId) => ecuId == null ? null : ById.GetValueOrDefault(ecuId.Trim().ToUpperInvariant());
     public static IReadOnlyDictionary<string, string> Calibrations => ByCal;
 }

@@ -105,7 +105,7 @@ public sealed class AppConnection
             LastInfo = info;
             LastMode = Mode;
             State = ConnState.Connected;
-            Journal.Add($"Connected to {(choice.Simulated ? "the simulator, " : "")}{info.Vehicle.Name}, {info.CalId ?? info.RomId ?? "no calibration reported"}, through {Mode}{(volts is double v ? $", {v:0.0} V" : "")}");
+            Journal.Add($"Connected to {(choice.Simulated ? "the simulator, " : "")}{info.Vehicle.Name}, {info.CalId ?? info.RomId ?? "no calibration reported"}{(info.CalIdFromEcuId ? $" (by its ECU ID, {info.RomId})" : "")}, through {Mode}{(volts is double v ? $", {v:0.0} V" : "")}");
         }
         catch (Exception ex)
         {
